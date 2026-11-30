@@ -11,9 +11,15 @@ import java.nio.file.StandardCopyOption
 @Serializable
 data class OAuthClient(
     val id: String,
+    /** The name the client chose for itself, prefixed "Unverified: ". */
     val name: String,
     val redirectUris: List<String>,
     val createdAtMillis: Long,
+    /**
+     * The app its redirect URIs prove it is, such as "Claude" or "Grok", set at registration; null when they prove
+     * nothing (loopback, or callbacks of more than one app) and for clients registered before this field.
+     */
+    val verifiedApp: String? = null,
 )
 
 /** What the owner approved for one client: its scopes, until revoked. */
