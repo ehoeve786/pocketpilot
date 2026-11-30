@@ -230,6 +230,19 @@ class AuthorizationServerTest {
     }
 
     @Test
+    fun `Grok's callback can register, with or without the trailing slash`() {
+        server.register("Grok", listOf("https://grok.com/connectors-oauth-exchange-code/"))
+        server.register("Grok", listOf("https://grok.com/connectors-oauth-exchange-code"))
+        assertFailsWith<OAuthException> { server.register("x", listOf("https://grok.com.evil.example/connectors-oauth-exchange-code/")) }
+        assertFailsWith<OAuthException> { server.register("x", listOf("https://evil.grok.com/connectors-oauth-exchange-code/")) }
+        assertFailsWith<OAuthException> { server.register("x", listOf("https://grok.com/api/mcp/auth_callback")) }
+        assertFailsWith<OAuthException> { server.register("x", listOf("https://grok.com/connectors-oauth-exchange-code/extra")) }
+        assertFailsWith<OAuthException> { server.register("x", listOf("https://grok.com/")) }
+        assertFailsWith<OAuthException> { server.register("x", listOf("http://grok.com/connectors-oauth-exchange-code/")) }
+        assertFailsWith<OAuthException> { server.register("x", listOf("https://claude.ai/connectors-oauth-exchange-code/")) }
+    }
+
+    @Test
     fun `the phone cannot approve before the browser sends the code shown on it`() {
         val client = server.register("Claude", listOf(redirect))
         val id = beginFor(client.id)

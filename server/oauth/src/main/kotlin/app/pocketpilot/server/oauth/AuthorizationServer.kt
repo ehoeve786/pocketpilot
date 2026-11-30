@@ -114,7 +114,7 @@ class AuthorizationServer(
 
     // Registration (RFC 7591)
 
-    /** Registers a public client. [redirectUris] must be https, or http on a loopback address. */
+    /** Registers a public client. [redirectUris] must be an allowed https callback, or http on a loopback address. */
     @Synchronized
     fun register(
         name: String?,
@@ -123,7 +123,10 @@ class AuthorizationServer(
         if (redirectUris.isEmpty()) throw OAuthException("invalid_redirect_uri", "redirect_uris is required")
         redirectUris.forEach { uri ->
             if (!isAllowedRedirect(uri)) {
-                throw OAuthException("invalid_redirect_uri", "Redirect URIs must be https, or http on localhost: $uri")
+                throw OAuthException(
+                    "invalid_redirect_uri",
+                    "Redirect URIs must be Claude's or Grok's callback, or http on localhost: $uri",
+                )
             }
         }
         dropAbandonedClients()
@@ -519,8 +522,19 @@ class AuthorizationServer(
         private const val MAX_PAIRING_TRIES = 5
         private const val PAIRING_CODE_LENGTH = 6
         private const val PAIRING_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
-        private val CLAUDE_HOSTS = setOf("claude.ai", "claude.com")
         private const val CLAUDE_CALLBACK_PATH = "/api/mcp/auth_callback"
+        private const val GROK_CALLBACK_PATH = "/connectors-oauth-exchange-code"
+
+        /**
+         * The https callbacks that may receive a code, by host. Host and path must match exactly. Grok (web) sends its
+         * callback with a trailing slash, so both forms are listed.
+         */
+        private val HTTPS_CALLBACKS =
+            mapOf(
+                "claude.ai" to setOf(CLAUDE_CALLBACK_PATH),
+                "claude.com" to setOf(CLAUDE_CALLBACK_PATH),
+                "grok.com" to setOf(GROK_CALLBACK_PATH, "$GROK_CALLBACK_PATH/"),
+            )
 
         /** A client's name on one line, without control characters, or null when nothing is left. */
         fun cleanName(name: String?): String? =
@@ -560,12 +574,12 @@ class AuthorizationServer(
             return MessageDigest.isEqual(computed.toByteArray(), challenge.toByteArray())
         }
 
-        /** Claude's own OAuth callback, or a loopback address for tools on this phone. Nothing else may receive a code. */
+        /** Claude's or Grok's own OAuth callback, or a loopback address for tools on this phone. Nothing else may receive a code. */
         fun isAllowedRedirect(uri: String): Boolean {
             val parsed = runCatching { URI(uri) }.getOrNull() ?: return false
             if (parsed.fragment != null || parsed.host.isNullOrEmpty()) return false
             return when (parsed.scheme) {
-                "https" -> parsed.host.lowercase() in CLAUDE_HOSTS && parsed.path == CLAUDE_CALLBACK_PATH
+                "https" -> HTTPS_CALLBACKS[parsed.host.lowercase()]?.contains(parsed.path) == true
                 "http" -> parsed.host in setOf("localhost", "127.0.0.1", "[::1]", "::1")
                 else -> false
             }
