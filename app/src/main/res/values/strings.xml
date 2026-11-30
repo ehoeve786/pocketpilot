@@ -78,9 +78,9 @@
     <string name="capability_run_termux">Run Termux commands</string>
     <string name="capability_other">Other</string>
     <string name="shell_title">Shell commands</string>
-    <string name="shell_explainer">Lets Claude and Agent mode run any shell command through Shizuku, and commands in Termux. You see each command in full and approve it before it runs.</string>
+    <string name="shell_explainer">Lets AI apps and Agent mode run any shell command through Shizuku, and commands in Termux. You see each command in full and approve it before it runs.</string>
     <string name="shell_remote_title">Also for remote clients</string>
-    <string name="shell_remote_explainer">Lets clients that sign in remotely, such as the Claude app, use shell and Termux commands too. Each new command still asks you on this phone first. Off takes it away at once.</string>
+    <string name="shell_remote_explainer">Lets clients that sign in remotely, such as Claude or Grok, use shell and Termux commands too. Each new command still asks you on this phone first. Off takes it away at once.</string>
     <string name="shell_warning">Shell is on. A shell command can change or delete anything Shizuku can reach, so read each one before you allow it.</string>
     <string name="backend_accessibility">Accessibility</string>
     <string name="backend_shizuku">Shizuku</string>
@@ -90,7 +90,7 @@
     <string name="crash_copy">Copy details</string>
     <string name="crash_dismiss">Dismiss</string>
     <string name="remote_title">Remote access</string>
-    <string name="remote_off">Off. Turn on Tailscale to reach this phone from your other devices, or from Claude on the web and in the Claude app.</string>
+    <string name="remote_off">Off. Turn on Tailscale to reach this phone from your other devices, or from cloud AI apps such as Claude and Grok.</string>
     <string name="remote_turn_on">Turn on Tailscale</string>
     <string name="remote_turn_off">Turn off</string>
     <string name="remote_connecting">Connecting to Tailscale…</string>
@@ -102,7 +102,7 @@
     <string name="remote_error">Tailscale problem: %1$s</string>
     <string name="remote_connected">On your tailnet as %1$s</string>
     <string name="remote_public">Public access (Funnel)</string>
-    <string name="remote_public_explainer">Lets cloud apps such as claude.ai reach this phone. Each app still needs your approval here.</string>
+    <string name="remote_public_explainer">Lets cloud apps such as Claude and Grok reach this phone. Each app still needs your approval here.</string>
     <string name="remote_public_auto_off_label">Turn off after this long without requests</string>
     <string name="remote_public_auto_off_hours">%1$d h</string>
     <string name="remote_public_auto_off_never">Never</string>
@@ -111,7 +111,7 @@
     <string name="remote_public_starting">Opening Funnel…</string>
     <string name="remote_public_url">Connector URL</string>
     <string name="remote_copy_url">Copy URL</string>
-    <string name="remote_claude_steps">In Claude, open Settings, then Connectors, add a custom connector with this URL, and tap Connect. Approve the request when this phone asks.</string>
+    <string name="remote_claude_steps">In Claude, open Settings, then Connectors, add a custom connector with this URL, and tap Connect. In Grok, open grok.com/connectors, choose New Connector, then Custom, and paste this URL. Approve the request when this phone asks.</string>
     <string name="approvals_channel">Approvals</string>
     <string name="prompts_channel">Rule questions</string>
     <string name="prompts_text">A rule is waiting for your answer</string>
@@ -147,7 +147,7 @@
     <string name="capability_read_files">Files in shared folders</string>
     <string name="capability_home_assistant">Home Assistant</string>
     <string name="folders_title">Shared folders</string>
-    <string name="folders_explainer">Folders that Claude and Agent mode can read and write. They can\'t reach any other file.</string>
+    <string name="folders_explainer">Folders that AI apps and Agent mode can read and write. They can\'t reach any other file.</string>
     <string name="folders_none">No folders shared yet.</string>
     <string name="folders_add">Share a folder</string>
     <string name="folders_remove">Stop sharing</string>
@@ -167,7 +167,7 @@
     <string name="setup_listener_reason">Lets AI apps read your notifications and reply or press their buttons. Notifications from banking and authenticator apps are never shared.</string>
     <string name="setup_listener_action">Allow notification access</string>
     <string name="setup_remote_title">Reach the phone from anywhere</string>
-    <string name="setup_remote_reason">Apps on this phone can connect right away. For the Claude app, claude.ai or a computer, turn on Tailscale or your own WireGuard network under Settings.</string>
+    <string name="setup_remote_reason">Apps on this phone can connect right away. For cloud apps such as Claude or Grok, or a computer, turn on Tailscale or your own WireGuard network under Settings.</string>
     <string name="setup_remote_action">Open remote access</string>
     <string name="setup_client_title">Connect your AI</string>
     <string name="setup_client_reason">Add PocketPilot to Claude Code with the copied command, add the remote address as a connector in the Claude app, or set up a model under the AI tab for apps without MCP, such as DeepSeek, Qwen or a local model.</string>

@@ -140,6 +140,7 @@ class AuthorizationServer(
                 name = "Unverified: " + (cleanName(name)?.take(MAX_CLIENT_NAME) ?: hostOf(redirectUris.first())),
                 redirectUris = redirectUris,
                 createdAtMillis = clock.nowMillis(),
+                verifiedApp = verifiedApp(redirectUris),
             )
         update { it.copy(clients = it.clients + client) }
         return client
@@ -176,7 +177,7 @@ class AuthorizationServer(
         ): String {
             waiting[id] =
                 PendingAuthorization(
-                    request = ConsentRequest(id, client.id, client.name, hostOf(redirectUri), emptySet(), clock.nowMillis()),
+                    request = ConsentRequest(id, client.id, shownName(client), hostOf(redirectUri), emptySet(), clock.nowMillis()),
                     redirectUri = redirectUri,
                     state = oauthState,
                     codeChallenge = "",
@@ -195,7 +196,7 @@ class AuthorizationServer(
             ConsentRequest(
                 id = id,
                 clientId = client.id,
-                clientName = client.name,
+                clientName = shownName(client),
                 redirectHost = hostOf(redirectUri),
                 requestedScopes = requested,
                 createdAtMillis = clock.nowMillis(),
@@ -424,7 +425,7 @@ class AuthorizationServer(
             val grants = state.grants.filter { it.clientId == client.id }
             ClientSummary(
                 id = client.id,
-                name = client.name,
+                name = shownName(client),
                 redirectHost = hostOf(client.redirectUris.first()),
                 scopes = grants.flatMap { it.scopes }.map(::Scope).toSet(),
                 connected = grants.isNotEmpty(),
@@ -433,10 +434,19 @@ class AuthorizationServer(
         }
 
     /**
-     * How the client shows in confirmations and the control pill: its self-chosen name with the host
-     * it signed in from, so a client calling itself "Claude" from elsewhere cannot pass for Claude.
+     * How the client shows next to its sign-in host, on the consent prompt and the Clients screen. A client whose
+     * redirect URIs are all one known app's callback is that app ("Claude", "Grok"): only that app can receive its
+     * codes, whatever name it chose. Any other client shows its self-chosen name, labelled unverified.
+     */
+    private fun shownName(client: OAuthClient): String = client.verifiedApp ?: verifiedApp(client.redirectUris) ?: client.name
+
+    /**
+     * How the client shows in confirmations, the activity log and the control pill: the app it is proven to be, or
+     * else its unverified name with the host it signed in from, so a client calling itself "Claude" from elsewhere
+     * cannot pass for Claude.
      */
     private fun principalName(client: OAuthClient): String {
+        (client.verifiedApp ?: verifiedApp(client.redirectUris))?.let { return it }
         val host = hostOf(client.redirectUris.first())
         return if (client.name == host) host else "${client.name} ($host)"
     }
@@ -535,6 +545,26 @@ class AuthorizationServer(
                 "claude.com" to setOf(CLAUDE_CALLBACK_PATH),
                 "grok.com" to setOf(GROK_CALLBACK_PATH, "$GROK_CALLBACK_PATH/"),
             )
+
+        /** The app each host in [HTTPS_CALLBACKS] belongs to, as the phone names it. */
+        private val APP_NAMES =
+            mapOf(
+                "claude.ai" to "Claude",
+                "claude.com" to "Claude",
+                "grok.com" to "Grok",
+            )
+
+        /** The app every one of [redirectUris] belongs to, by its exact callback; null when they do not all name one app. */
+        fun verifiedApp(redirectUris: List<String>): String? =
+            redirectUris
+                .map { uri ->
+                    val parsed = runCatching { URI(uri) }.getOrNull() ?: return null
+                    if (parsed.scheme != "https" || parsed.fragment != null || parsed.rawQuery != null) return null
+                    val host = parsed.host?.lowercase() ?: return null
+                    if (HTTPS_CALLBACKS[host]?.contains(parsed.path) != true) return null
+                    APP_NAMES[host] ?: return null
+                }.distinct()
+                .singleOrNull()
 
         /** A client's name on one line, without control characters, or null when nothing is left. */
         fun cleanName(name: String?): String? =

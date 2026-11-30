@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="feature_clients_title">Connected apps</string>
-    <string name="feature_clients_none">No remote apps yet. When an app such as Claude connects, you approve it on this phone.</string>
+    <string name="feature_clients_none">No remote apps yet. When an app such as Claude or Grok connects, you approve it on this phone.</string>
     <string name="feature_clients_last_used">Last used %1$s</string>
     <string name="feature_clients_remove">Remove</string>
     <string name="feature_clients_remove_title">Remove %1$s?</string>

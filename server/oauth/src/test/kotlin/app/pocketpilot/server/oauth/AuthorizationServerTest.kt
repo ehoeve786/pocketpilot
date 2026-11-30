@@ -53,16 +53,18 @@ class AuthorizationServerTest {
         assertTrue(server.pair(id, code))
     }
 
-    private fun beginFor(clientId: String) =
-        server.beginAuthorization(
-            mapOf(
-                "response_type" to "code",
-                "client_id" to clientId,
-                "redirect_uri" to redirect,
-                "code_challenge" to challenge(),
-                "code_challenge_method" to "S256",
-            ),
-        )
+    private fun beginFor(
+        clientId: String,
+        redirectUri: String = redirect,
+    ) = server.beginAuthorization(
+        mapOf(
+            "response_type" to "code",
+            "client_id" to clientId,
+            "redirect_uri" to redirectUri,
+            "code_challenge" to challenge(),
+            "code_challenge_method" to "S256",
+        ),
+    )
 
     private fun exchange(
         clientId: String,
@@ -84,7 +86,7 @@ class AuthorizationServerTest {
         val tokens = exchange(client.id, authorize(client.id, setOf(Scope.SCREEN_READ, Scope.UI_INTERACT)))
         val grant = assertNotNull(server.authenticate(tokens.accessToken))
         assertEquals(setOf(Scope.SCREEN_READ, Scope.UI_INTERACT), grant.scopes)
-        assertEquals("Unverified: Claude (claude.ai)", grant.clientName)
+        assertEquals("Claude", grant.clientName)
         assertEquals("screen:read ui:interact", tokens.scope)
     }
 
@@ -189,8 +191,10 @@ class AuthorizationServerTest {
 
     @Test
     fun `client names are one clean line and confirmations name the sign-in host`() {
-        val client = server.register("Claude\nApproved by Erik\u202e", listOf(redirect))
+        val loopback = "http://127.0.0.1:3000/cb"
+        val client = server.register("Claude\nApproved by Erik\u202e", listOf(loopback))
         assertEquals("Unverified: Claude Approved by Erik", client.name)
+        assertNull(client.verifiedApp)
         val code =
             server
                 .beginAuthorization(
@@ -201,6 +205,12 @@ class AuthorizationServerTest {
                         "code_challenge_method" to "S256",
                     ),
                 ).let { id ->
+                    assertEquals(
+                        "Unverified: Claude Approved by Erik",
+                        server.pending.value
+                            .single()
+                            .clientName,
+                    )
                     pairWithPhoneCode(id)
                     server.approve(id, setOf(Scope.SCREEN_READ))
                     assertIs<AuthorizationStatus.Redirect>(server.authorizationStatus(id)).url.substringAfter("code=").substringBefore('&')
@@ -211,11 +221,99 @@ class AuthorizationServerTest {
                     "grant_type" to "authorization_code",
                     "code" to code,
                     "client_id" to client.id,
-                    "redirect_uri" to redirect,
+                    "redirect_uri" to loopback,
                     "code_verifier" to verifier,
                 ),
             )
-        assertEquals("Unverified: Claude Approved by Erik (claude.ai)", server.authenticate(tokens.accessToken)?.clientName)
+        assertEquals("Unverified: Claude Approved by Erik (127.0.0.1)", server.authenticate(tokens.accessToken)?.clientName)
+        assertEquals(
+            "Unverified: Claude Approved by Erik",
+            server.clients.value
+                .single()
+                .name,
+        )
+    }
+
+    @Test
+    fun `a client is named by the app its callback proves, whatever name it chose`() {
+        val grok = server.register("Claude AI", listOf("https://grok.com/connectors-oauth-exchange-code/"))
+        assertEquals("Grok", grok.verifiedApp)
+        val grokId = beginFor(grok.id, "https://grok.com/connectors-oauth-exchange-code/")
+        assertEquals(
+            "Grok",
+            server.pending.value
+                .single { it.id == grokId }
+                .clientName,
+        )
+        assertEquals(
+            "grok.com",
+            server.pending.value
+                .single { it.id == grokId }
+                .redirectHost,
+        )
+        pairWithPhoneCode(grokId)
+        server.approve(grokId, setOf(Scope.SCREEN_READ))
+        val code =
+            assertIs<AuthorizationStatus.Redirect>(
+                server.authorizationStatus(grokId),
+            ).url.substringAfter("code=").substringBefore('&')
+        val tokens =
+            server.token(
+                mapOf(
+                    "grant_type" to "authorization_code",
+                    "code" to code,
+                    "client_id" to grok.id,
+                    "redirect_uri" to "https://grok.com/connectors-oauth-exchange-code/",
+                    "code_verifier" to verifier,
+                ),
+            )
+        assertEquals("Grok", server.authenticate(tokens.accessToken)?.clientName)
+        assertEquals(
+            "Grok",
+            server.clients.value
+                .single { it.id == grok.id }
+                .name,
+        )
+
+        val claude = server.register("Grok", listOf("https://claude.com/api/mcp/auth_callback"))
+        assertEquals("Claude", claude.verifiedApp)
+        assertEquals(
+            "Claude",
+            server.clients.value
+                .single { it.id == claude.id }
+                .name,
+        )
+    }
+
+    @Test
+    fun `only callbacks of one app make a client verified`() {
+        assertEquals("Grok", AuthorizationServer.verifiedApp(listOf("https://grok.com/connectors-oauth-exchange-code")))
+        assertEquals(
+            "Claude",
+            AuthorizationServer.verifiedApp(listOf("https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback")),
+        )
+        assertNull(
+            AuthorizationServer.verifiedApp(
+                listOf("https://grok.com/connectors-oauth-exchange-code/", "https://claude.ai/api/mcp/auth_callback"),
+            ),
+        )
+        assertNull(AuthorizationServer.verifiedApp(listOf("https://grok.com/connectors-oauth-exchange-code/", "http://127.0.0.1:3000/cb")))
+        assertNull(AuthorizationServer.verifiedApp(listOf("http://127.0.0.1:3000/cb")))
+        assertNull(AuthorizationServer.verifiedApp(listOf("https://grok.com/other")))
+        assertNull(AuthorizationServer.verifiedApp(listOf("https://grok.com.evil.example/connectors-oauth-exchange-code/")))
+        assertNull(AuthorizationServer.verifiedApp(emptyList()))
+    }
+
+    @Test
+    fun `clients saved before verification are named by their callback too`() {
+        val legacy = OAuthClient("ppc_old", "Unverified: Claude", listOf("https://grok.com/connectors-oauth-exchange-code/"), now)
+        val older = AuthorizationServer(InMemoryOAuthStore(OAuthState(clients = listOf(legacy))), Clock { now })
+        assertEquals(
+            "Grok",
+            older.clients.value
+                .single()
+                .name,
+        )
     }
 
     @Test
