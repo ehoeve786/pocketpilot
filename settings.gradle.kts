@@ -13,6 +13,8 @@ pluginManagement {
     }
 }
 
+apply(from = "gradle/force-patched-versions.settings.gradle.kts")
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
