@@ -5,6 +5,8 @@ pluginManagement {
     }
 }
 
+apply(from = "../gradle/force-patched-versions.settings.gradle.kts")
+
 dependencyResolutionManagement {
     repositories {
         google {
