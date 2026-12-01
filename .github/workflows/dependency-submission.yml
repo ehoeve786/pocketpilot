@@ -1,0 +1,49 @@
+name: Dependency submission
+
+# GitHub's managed Gradle submission runs `./gradlew help` without accepting Android SDK
+# licences, so configuring :capability:shizuku fails and Dependabot never sees the graph.
+# This job installs the pinned NDK and CMake the same way CI does, then submits.
+#
+# The managed job keeps failing until it is turned off: Settings → Advanced Security →
+# Dependency graph → Automatic dependency submission → Disabled. The Go graph job is separate.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: dependency-submission-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    name: Submit the Gradle dependency graph
+    # A fork pull request's token cannot submit a snapshot.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0 # the app's version is the commit count
+
+      - uses: ./.github/actions/setup-build
+        with:
+          # CI on main is the cache writer. This job only reads it.
+          cache-read-only: true
+
+      # The graph plugin records nothing when configuration is reused from the configuration
+      # cache, and this build fails the build on configuration-cache problems.
+      - name: Generate and submit the dependency graph
+        uses: gradle/actions/dependency-submission@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          cache-read-only: true
+          # A saved graph artifact is not required, and a full artifact quota must not fail the job.
+          dependency-graph: generate-and-submit
+          additional-arguments: --no-configuration-cache
