@@ -17,7 +17,7 @@ Shizuku and Accessibility control, remote access (Tailscale and WireGuard), the 
 
 ## Key layout
 
-Gradle paths mirror folders (`core/policy` is `:core:policy`). The table matches [README.md](README.md); open that file for the one-line description of each module.
+Gradle paths mirror folders (`core/policy` is `:core:policy`). The table is the short map from [README.md](README.md). [Repository structure](#repository-structure) names each module and the files agents open most often.
 
 | Path | What lives there |
 |---|---|
@@ -33,6 +33,117 @@ Gradle paths mirror folders (`core/policy` is `:core:policy`). The table matches
 | `gradle/libs.versions.toml` | The only place dependency versions are declared |
 | `gradle/verification-metadata.xml` | Dependency verification checksums |
 | `gradle/force-patched-versions.settings.gradle.kts` | Forced minimums for transitive Dependabot alerts ([#227](https://github.com/ehoeve786/pocketpilot/pull/227)), applied from `settings.gradle.kts` |
+
+## Repository structure
+
+Module level, plus notable files. Source packages under `src/main/kotlin` are omitted except those files. Build output, `.gradle`, and the wrapper jar's contents are omitted. Every path below is in the tree.
+
+```text
+.
+├── AGENTS.md                          # this file; update it in the same commit as any other change
+├── CLAUDE.md                          # module rules, build limits, resource prefixes, test targets
+├── README.md                          # public product and build overview
+├── CHANGELOG.md                       # product history, including work older than Recent work
+├── LICENSE                            # Apache-2.0
+├── .editorconfig                      # ktlint_official
+├── .gitignore
+├── settings.gradle.kts                # includes every module; applies gradle/force-patched-versions.settings.gradle.kts
+├── build.gradle.kts                   # root plugin classpath, including pocketpilot.module.graph
+├── gradle.properties                  # configuration cache on and failing; AndroidX
+├── gradlew
+├── gradlew.bat
+├── app/                               # :app — activity, Hilt graph, MCP foreground service, automation host
+│   ├── build.gradle.kts
+│   ├── src/main/AndroidManifest.xml
+│   └── src/main/kotlin/app/pocketpilot/
+│       ├── MainActivity.kt            # single activity
+│       ├── PocketPilotApplication.kt  # Hilt application; starts Shizuku and the privileged process
+│       ├── FlavorModule.kt            # binds PolicyProfile.OSS; place alerts use the platform
+│       ├── automation/AndroidAutomationHost.kt  # phone side of the rules engine (tools, speech, flashlight)
+│       └── server/PocketPilotService.kt         # foreground service for the MCP server, Tailscale, and WireGuard
+├── core/                              # domain and engine; Gradle path :core:<name>
+│   ├── model/                         # pure Kotlin types: tools, sessions, scopes, PolicyProfile
+│   ├── common/                        # pure Kotlin helpers: clock, ULID, accessibility listen plan
+│   ├── orchestrator/                  # tool registry and call dispatcher
+│   ├── capabilities/                  # picks Accessibility or Shizuku per call
+│   ├── policy/                        # rate limits, Allow/Ask/Block, app deny list
+│   ├── tools/                         # MCP tool handlers (screen, UI, apps, settings, files, shell, home)
+│   ├── automation/                    # rules engine: catalog, triggers, conditions, actions; main unit-test target
+│   ├── audit/                         # tool-call audit events and redaction
+│   ├── imaging/                       # crop, redact, scale, dHash
+│   └── designsystem/                  # shared Compose theme, bento cards, status tiles
+├── capability/                        # phone access; implementations depend only on api, model, and common
+│   ├── api/                           # interfaces: screen, apps, files, notifications, settings, shell, home, termux
+│   ├── accessibility/                 # Accessibility service: snapshots, gestures, overlays, floating text
+│   ├── screencapture/                 # bitmap encoder (WebP, JPEG, PNG)
+│   ├── files/                         # Storage Access Framework file store
+│   ├── notifications/                 # notification listener
+│   ├── apps/                          # package-manager launch and listing
+│   ├── device/                        # device info, location, sensors, audio
+│   └── shizuku/                       # shell-user process, wireless-debugging client, native pairing
+│       ├── src/main/kotlin/app/pocketpilot/capability/shizuku/PrivilegedMain.kt     # entry of PocketPilot's own shell process
+│       ├── src/main/kotlin/app/pocketpilot/capability/shizuku/PrivilegedStarter.kt  # pairs wireless debugging and starts PrivilegedMain
+│       ├── src/main/kotlin/app/pocketpilot/capability/shizuku/adb/AdbClient.kt      # adb client used to start that process
+│       └── src/main/cpp/
+│           ├── CMakeLists.txt         # builds libpocketpilot_adb against BoringSSL and libc++
+│           └── adb_pairing.cpp        # SPAKE2 pairing
+├── server/
+│   ├── mcp/                           # MCP SDK mapping of tool calls
+│   ├── http/                          # Streamable HTTP server and local bearer auth
+│   └── oauth/                         # OAuth 2.1 server for remote clients (PKCE, refresh, lockout)
+├── network/
+│   ├── api/                           # provider interface, secret store, healthy-link poll interval
+│   ├── tailscale/                     # embedded Tailscale (tsnet via gonet)
+│   ├── wireguard/                     # userspace WireGuard (via gonet)
+│   ├── certificates/                  # Let's Encrypt certificates through Cloudflare DNS
+│   ├── public-access/                 # relay setups for GL.iNet, nginx, and Caddy
+│   ├── ssh/                           # SSH servers rules can run; the client is Go
+│   │   └── src/main/kotlin/app/pocketpilot/network/ssh/SshServers.kt
+│   └── gonet/                         # one gomobile AAR; a process holds a single Go runtime
+│       ├── build.gradle.kts           # gomobileBind task; the AAR stays inside this module
+│       └── go/                        # Go sources; `go test ./...` runs here
+│           ├── go.mod
+│           ├── go.sum
+│           └── ssh.go                 # SSH client for the "Run an SSH command" action
+├── agent/                             # Agent mode
+│   ├── providers-api/                 # ModelProvider contract
+│   ├── model-registry/                # bundled model descriptors and user overrides
+│   ├── runtime/                       # plan, act, observe loop, budgets, transcripts; main unit-test target
+│   └── providers/
+│       ├── anthropic/
+│       ├── gemini/
+│       ├── openai/
+│       └── openai-compatible/         # DeepSeek, Qwen, OpenRouter, Groq, Mistral, Ollama, LM Studio, llama.cpp
+├── feature/                           # Compose screens; feature modules do not depend on each other
+│   ├── agent/                         # Agent mode card and chat
+│   ├── automations/                   # rule list, builder, share, SSH settings
+│   ├── approvals/                     # confirmation prompts
+│   ├── clients/                       # connected apps and the kill switch
+│   ├── network/                       # "your own network" card
+│   └── onboarding/                    # first-run setup guide
+├── build-logic/                       # included build of convention plugins
+│   ├── settings.gradle.kts
+│   └── convention/
+│       ├── src/main/kotlin/ModuleGraphConventionPlugin.kt   # registers checkModuleGraph on the root project
+│       ├── src/main/kotlin/app/pocketpilot/buildlogic/ModuleGraphRules.kt  # spec section 2 dependency rules
+│       └── src/test/kotlin/app/pocketpilot/buildlogic/ModuleGraphRulesTest.kt
+├── .github/
+│   ├── actions/setup-build/action.yml # JDK, Go, gomobile, pinned NDK and CMake, SDK licences
+│   └── workflows/
+│       ├── ci.yml                     # lint, tests, module graph, debug APK; release APK on pull requests
+│       ├── dependency-submission.yml  # Gradle graph after setup-build (#225)
+│       ├── release-build.yml          # manual signed release APK
+│       └── verification-metadata.yml  # manual rewrite of gradle/verification-metadata.xml
+└── gradle/
+    ├── libs.versions.toml             # the only version catalog; AGP, Kotlin, and KSP move together
+    ├── verification-metadata.xml      # dependency checksums, including .module files
+    ├── force-patched-versions.settings.gradle.kts  # transitive Dependabot pins (#227)
+    └── wrapper/
+        ├── gradle-wrapper.properties  # Gradle 9.7.1
+        └── gradle-wrapper.jar
+```
+
+Convention plugin sources (`AndroidApplicationConventionPlugin`, `AndroidLibraryConventionPlugin`, `JvmLibraryConventionPlugin`, `HiltConventionPlugin`, `KotlinSerializationConventionPlugin`, and the Compose variants) live next to `ModuleGraphConventionPlugin.kt`. Other `.go` files under `network/gonet/go/` are the Tailscale, WireGuard, certificate, and proxy bindings that `ssh.go` sits beside.
 
 ## Recent work
 
@@ -101,7 +212,7 @@ The non-negotiables are in [CLAUDE.md](CLAUDE.md). Short form:
 
 ## How agents should work here
 
-- Every change to this repo must update `AGENTS.md` in the same commit and pull request, before committing. Refresh recent work, key files, features, known issues, and conventions so this file still matches the tree.
+- Every change to this repo must update `AGENTS.md` in the same commit and pull request, before committing. Refresh recent work, key files, the repository structure, features, known issues, and conventions so this file still matches the tree.
 - Read `AGENTS.md`, `CLAUDE.md`, and `README.md` before editing.
 - Prefer unit tests in pure Kotlin modules (`core/automation`, `agent/runtime`, and the others named in [CLAUDE.md](CLAUDE.md)). Leave Android compilation to CI. `go test ./...` in `network/gonet/go` runs locally.
 - For dependency graph and Dependabot work, use the repo-owned submission workflow. When the Gradle updater cannot edit a transitive coordinate, force the patched version and add verification checksums, as in [#227](https://github.com/ehoeve786/pocketpilot/pull/227).
