@@ -1,9 +1,13 @@
 package app.pocketpilot.automation
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.os.PowerManager
 import android.view.Gravity
+import androidx.core.content.ContextCompat
 import app.pocketpilot.capability.accessibility.A11yFloatingText
 import app.pocketpilot.core.automation.AutomationFailure
 import app.pocketpilot.core.automation.ColorText
@@ -15,12 +19,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.resume
 
 /**
  * The "Floating text" action: shows, changes and hides texts over other apps. A text with a live part, such as
- * `{stopwatch:name}`, is drawn again once a second while it shows and the screen is on; other texts never wake anything.
+ * `{stopwatch:name}`, is drawn again once a second while it shows and the screen is on. With the screen off it waits
+ * for the screen to turn on, instead of waking once a second all night. Other texts never wake anything.
  */
 class FloatingTexts(
     context: Context,
@@ -30,7 +37,8 @@ class FloatingTexts(
     private val startRule: (String) -> Unit,
     private val clock: Clock = Clock.System,
 ) {
-    private val power = context.getSystemService(PowerManager::class.java)
+    private val appContext = context.applicationContext
+    private val power = appContext.getSystemService(PowerManager::class.java)
 
     /** The live texts that show, by identifier, as written with their live parts still in. */
     private val live = ConcurrentHashMap<String, String>()
@@ -147,9 +155,13 @@ class FloatingTexts(
         ticker =
             scope.launch {
                 while (isActive && live.isNotEmpty()) {
+                    // With the screen off nobody can see it, and a once-a-second timer would wake the phone all night.
+                    if (!power.isInteractive) {
+                        awaitScreenOn()
+                        continue
+                    }
                     // Wakes on the next whole second, so a countdown changes in step with a clock.
                     delay(MS_PER_SECOND - clock.nowMillis() % MS_PER_SECOND)
-                    // With the screen off nobody can see it; the next tick after it turns on catches up.
                     if (!power.isInteractive) continue
                     // The Accessibility service went away and took the texts with it: nothing is left to redraw.
                     if (!A11yFloatingText.available()) {
@@ -162,6 +174,31 @@ class FloatingTexts(
     }
 
     private fun render(template: String): String = LiveText.render(template, clock.nowMillis(), stopwatches(), ZoneId.systemDefault())
+
+    /** Suspends until the screen turns on. A turn-on that wins the race with registering the receiver is not missed. */
+    private suspend fun awaitScreenOn() {
+        if (power.isInteractive) return
+        suspendCancellableCoroutine { cont ->
+            val receiver =
+                object : BroadcastReceiver() {
+                    override fun onReceive(
+                        context: Context,
+                        intent: Intent,
+                    ) {
+                        runCatching { appContext.unregisterReceiver(this) }
+                        if (cont.isActive) cont.resume(Unit)
+                    }
+                }
+            ContextCompat.registerReceiver(
+                appContext,
+                receiver,
+                IntentFilter(Intent.ACTION_SCREEN_ON),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            cont.invokeOnCancellation { runCatching { appContext.unregisterReceiver(receiver) } }
+            if (power.isInteractive) receiver.onReceive(appContext, Intent(Intent.ACTION_SCREEN_ON))
+        }
+    }
 
     private fun color(
         value: String?,

@@ -86,54 +86,89 @@ class A11yScreenReader(
 
     override suspend fun hasSelectionBarOf(label: String): Boolean =
         withContext(Dispatchers.Default) {
+            if (label.isBlank()) return@withContext false
             val service = A11yBridge.require()
-            orderedWindows(service).any { window ->
-                window.root?.let { root ->
-                    try {
-                        hasBarUnder(root, label)
-                    } finally {
-                        root.releasePooled()
-                    }
-                } == true
+            // The framework finds the tab by its label. Walking every node, as a full snapshot does, is what made
+            // a rule that checks the selected tab (such as Courier's Open Runs) expensive on every poll.
+            searchWindows(service) { root ->
+                val matches = root.findAccessibilityNodeInfosByText(label)
+                try {
+                    matches.any { node -> node.contentDescription?.toString() == label && barBeside(node, root) }
+                } finally {
+                    // The root is returned to the pool by searchWindows. A match can be that same node.
+                    matches.forEach { if (it !== root) it.releasePooled() }
+                }
+            }
+        }
+
+    override suspend fun containsText(text: String): Boolean =
+        withContext(Dispatchers.Default) {
+            if (text.isBlank()) return@withContext false
+            val service = A11yBridge.require()
+            searchWindows(service) { root ->
+                val pkg = root.packageName?.toString().orEmpty()
+                if (privacy.hidesPackage(pkg)) return@searchWindows false
+                val matches = root.findAccessibilityNodeInfosByText(text)
+                try {
+                    matches.any { it.shows(text) }
+                } finally {
+                    matches.forEach { if (it !== root) it.releasePooled() }
+                }
+            }
+        }
+
+    /** True when [node] shows [text] in its text or its description. Password fields are left out, as a snapshot leaves them out. */
+    private fun AccessibilityNodeInfo.shows(text: String): Boolean {
+        if (isPassword) return false
+        // A hint is not the field's text, matching what a snapshot reports.
+        val shown = if (isShowingHintText) null else this.text
+        return textOrBlank(shown).contains(text, ignoreCase = true) ||
+            textOrBlank(contentDescription).contains(text, ignoreCase = true) ||
+            textOrBlank(hintText).contains(text, ignoreCase = true)
+    }
+
+    private fun textOrBlank(value: CharSequence?): String = value?.toString().orEmpty()
+
+    /** True when [block] is true for any window, each root handed back afterwards. */
+    private inline fun searchWindows(
+        service: AccessibilityService,
+        block: (AccessibilityNodeInfo) -> Boolean,
+    ): Boolean =
+        orderedWindows(service).any { window ->
+            val root = window.root ?: return@any false
+            try {
+                block(root)
+            } finally {
+                root.releasePooled()
             }
         }
 
     /**
-     * Finds the tab with content description [label] and looks for a bar beside it in the same row. The bar
-     * matches the tab's width and ends at the tab's bottom edge, so no screen size is assumed.
+     * The tab [node] has its selection bar when a text-less sibling spans the tab's width and ends at its bottom
+     * edge, so no screen size is assumed.
      */
-    private fun hasBarUnder(
+    private fun barBeside(
         node: AccessibilityNodeInfo,
-        label: String,
+        root: AccessibilityNodeInfo,
     ): Boolean {
-        if (node.contentDescription?.toString() == label) {
-            val tab = Rect().also(node::getBoundsInScreen)
-            val row = node.parent ?: return false
-            try {
-                return (0 until row.childCount).any { i ->
-                    val sibling = row.getChild(i) ?: return@any false
-                    try {
-                        val bar = Rect().also(sibling::getBoundsInScreen)
-                        sibling.text == null &&
-                            bar.left == tab.left &&
-                            bar.right == tab.right &&
-                            bar.bottom == tab.bottom &&
-                            bar.height() in 1..SELECTION_BAR_MAX_HEIGHT
-                    } finally {
-                        sibling.releasePooled()
-                    }
+        val tab = Rect().also(node::getBoundsInScreen)
+        val row = node.parent ?: return false
+        try {
+            return (0 until row.childCount).any { i ->
+                val sibling = row.getChild(i) ?: return@any false
+                try {
+                    val bar = Rect().also(sibling::getBoundsInScreen)
+                    sibling.text == null &&
+                        bar.left == tab.left &&
+                        bar.right == tab.right &&
+                        bar.bottom == tab.bottom &&
+                        bar.height() in 1..SELECTION_BAR_MAX_HEIGHT
+                } finally {
+                    if (sibling !== root) sibling.releasePooled()
                 }
-            } finally {
-                row.releasePooled()
             }
-        }
-        return (0 until node.childCount).any { i ->
-            val child = node.getChild(i) ?: return@any false
-            try {
-                hasBarUnder(child, label)
-            } finally {
-                child.releasePooled()
-            }
+        } finally {
+            if (row !== root) row.releasePooled()
         }
     }
 

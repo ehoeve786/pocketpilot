@@ -6,7 +6,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * The wait between a provider's status reads. While connecting it reads every [startingMs]. Once connected it starts
  * at [connectedMs] and doubles the wait while nothing changes, up to [idleMaxMs], so a link that stays up is read
- * a few times a minute instead of every few seconds. A change, or a [poke] after the owner changed something, goes
+ * about once every few minutes instead of every few seconds. A change, or a [poke] after the owner changed something, goes
  * back to [connectedMs]. Used by one poller at a time.
  */
 class StatusPoll(
@@ -47,6 +47,6 @@ class StatusPoll(
     companion object {
         const val STARTING_MS = 1_000L
         const val CONNECTED_MS = 5_000L
-        const val IDLE_MAX_MS = 60_000L
+        const val IDLE_MAX_MS = 180_000L
     }
 }

@@ -23,6 +23,16 @@ interface ScreenReader : CapabilityBackend {
      */
     suspend fun hasSelectionBarOf(label: String): Boolean = false
 
+    /**
+     * True when [text] is on screen, ignoring case, in some view's text or description. Password fields are left out.
+     * Readers that can search the tree should do that instead of taking a snapshot: a rule that checks the screen
+     * on a loop would otherwise walk every node each time.
+     */
+    suspend fun containsText(text: String): Boolean =
+        snapshot().elements.any { element ->
+            listOfNotNull(element.text, element.description).any { it.contains(text, ignoreCase = true) }
+        }
+
     /** The app in front, from the most recent window change. */
     suspend fun foreground(): ForegroundApp?
 
