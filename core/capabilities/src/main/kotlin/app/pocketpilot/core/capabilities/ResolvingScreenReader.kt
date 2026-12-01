@@ -53,4 +53,7 @@ class ResolvingScreenReader(
     /** Asks every backend that is on, since only some (Accessibility) can walk the layout for the bar. */
     override suspend fun hasSelectionBarOf(label: String): Boolean =
         backends.filter { it.available.value }.any { it.hasSelectionBarOf(label) }
+
+    /** The first backend that is on, as a snapshot would, so a second one is not asked to dump the screen too. */
+    override suspend fun containsText(text: String): Boolean = backends.firstAvailable().containsText(text)
 }

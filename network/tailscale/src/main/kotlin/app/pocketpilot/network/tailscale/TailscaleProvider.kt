@@ -98,6 +98,7 @@ class TailscaleProvider(
                     val before = state.value to mutablePublic.value
                     if (!refresh()) break
                     // The status call into the node and its JSON cost battery; a link that stays up is read less often.
+                    // The tunnel itself keeps running between reads.
                     poll.await(connected = state.value is NetworkState.Connected, changed = (state.value to mutablePublic.value) != before)
                 }
             }

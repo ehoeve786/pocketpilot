@@ -1,11 +1,15 @@
 package app.pocketpilot.capability.accessibility
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import app.pocketpilot.core.common.A11yListen
 import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.model.ToolException
 import kotlinx.coroutines.delay
@@ -45,6 +49,7 @@ object A11yBridge {
     /** Receives the key presses the service sees, for the hardware-button triggers. Null stops listening. */
     fun listenToKeys(listener: ((KeyEvent) -> Unit)?) {
         keyListener = listener
+        applyListenPlan()
     }
 
     internal fun onKey(event: KeyEvent) {
@@ -57,6 +62,7 @@ object A11yBridge {
     /** Receives (package, label) for each view the owner taps, for the "screen.click" trigger. Null stops listening. */
     fun listenToClicks(listener: ((String, String) -> Unit)?) {
         clickListener = listener
+        applyListenPlan()
     }
 
     /** Counts screen events, so watchers can react when the screen changes. */
@@ -114,6 +120,7 @@ object A11yBridge {
     internal fun attach(service: PocketPilotA11yService) {
         current.value = service
         connectedFlow.value = true
+        applyListenPlan()
     }
 
     internal fun detach(service: PocketPilotA11yService) {
@@ -129,6 +136,40 @@ object A11yBridge {
      */
     fun listenToWindows(listener: ((String) -> Unit)?) {
         windowListener = listener
+        applyListenPlan()
+    }
+
+    /**
+     * "Text appears on screen" is watching. Content changes are then delivered about twice per [readMillis], and
+     * not at all while the screen is off. False stops that watch.
+     */
+    fun setWatchingScreenText(
+        watching: Boolean,
+        readMillis: Long,
+    ) {
+        if (watchingText == watching && screenReadMillis == readMillis) return
+        watchingText = watching
+        screenReadMillis = readMillis
+        applyListenPlan()
+    }
+
+    /** The screen turned on or off. A text watch does not ask for redraws while it is off. */
+    fun setScreenInteractive(interactive: Boolean) {
+        if (screenInteractive == interactive) return
+        screenInteractive = interactive
+        applyListenPlan()
+    }
+
+    /**
+     * A gesture or a screen wait is in progress. Content changes stay on for [holdMs] so the screen can settle,
+     * then the idle plan comes back. A later call keeps them on until the later deadline.
+     */
+    fun noteScreenUse(holdMs: Long = A11yListen.ACTIVE_HOLD_MS) {
+        val until = SystemClock.uptimeMillis() + holdMs.coerceAtLeast(1)
+        if (until > activeUntilElapsedMs) activeUntilElapsedMs = until
+        applyListenPlan()
+        main.removeCallbacks(endScreenUse)
+        main.postDelayed(endScreenUse, (activeUntilElapsedMs - SystemClock.uptimeMillis()).coerceAtLeast(1))
     }
 
     /**
@@ -194,8 +235,13 @@ object A11yBridge {
         if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             current.value?.let { service -> appPackage(service)?.let { windowPackage.value = it } }
         }
-        lastChangeAt = SystemClock.uptimeMillis()
-        changes.value += 1
+        // Our own overlays (a countdown, the control pill) redraw on a timer. Counting that as the screen changing
+        // would keep a text watch walking the app in front once a second even when that app is still.
+        val own = event.packageName?.toString() == current.value?.packageName
+        if (!own) {
+            lastChangeAt = SystemClock.uptimeMillis()
+            changes.value += 1
+        }
     }
 
     /** The running service, or null while it is off. */
@@ -220,7 +266,12 @@ object A11yBridge {
     internal fun appPackage(service: AccessibilityService): String? {
         val apps = service.windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
         val window = apps.firstOrNull { it.isActive || it.isFocused } ?: apps.maxByOrNull { it.layer }
-        return window?.root?.packageName?.toString()
+        val root = window?.root ?: return null
+        return try {
+            root.packageName?.toString()
+        } finally {
+            root.releasePooled()
+        }
     }
 
     /** The class of the last window that opened in [packageName], usually its activity. */
@@ -229,8 +280,10 @@ object A11yBridge {
     internal suspend fun awaitIdle(
         quietMs: Long,
         timeoutMs: Long,
-    ): Boolean =
-        withTimeoutOrNull(timeoutMs) {
+    ): Boolean {
+        // Content changes have to be arriving before the quiet wait starts, or a screen that is still moving looks idle.
+        noteScreenUse(timeoutMs + A11yListen.ACTIVE_HOLD_MS)
+        return withTimeoutOrNull(timeoutMs) {
             while (true) {
                 val quietFor = SystemClock.uptimeMillis() - lastChangeAt
                 if (quietFor >= quietMs) break
@@ -238,17 +291,65 @@ object A11yBridge {
             }
             true
         } ?: false
+    }
 
     internal suspend fun awaitChange(
         timeoutMs: Long,
         quietMs: Long,
     ): Boolean {
+        noteScreenUse(timeoutMs + A11yListen.ACTIVE_HOLD_MS)
         val start = changes.value
         val deadline = SystemClock.uptimeMillis() + timeoutMs
         withTimeoutOrNull(timeoutMs) { changes.first { it > start } } ?: return false
         // The quiet wait comes out of the same budget, so the whole call takes at most timeoutMs.
         awaitIdle(quietMs, (deadline - SystemClock.uptimeMillis()).coerceAtLeast(1))
         return true
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val endScreenUse = Runnable { applyListenPlan() }
+
+    @Volatile private var screenInteractive = true
+
+    @Volatile private var watchingText = false
+
+    @Volatile private var screenReadMillis = 1_000L
+
+    @Volatile private var activeUntilElapsedMs = 0L
+
+    /**
+     * Asks the system only for the events something is using. Called whenever that changes and when the service
+     * connects, so a restart comes back in the idle plan instead of the old always-on one.
+     */
+    @Synchronized
+    private fun applyListenPlan() {
+        val service = current.value ?: return
+        val info = service.serviceInfo ?: return
+        val plan =
+            A11yListen.plan(
+                screenInteractive = screenInteractive,
+                watchingText = watchingText,
+                windowListener = windowListener != null,
+                clickListener = clickListener != null,
+                keyListener = keyListener != null,
+                activeUntilElapsedMs = activeUntilElapsedMs,
+                nowElapsedMs = SystemClock.uptimeMillis(),
+                screenReadMillis = screenReadMillis,
+            )
+        var types = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        if (plan.contentChanges) types = types or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        if (plan.clicks) types = types or AccessibilityEvent.TYPE_VIEW_CLICKED
+        val flags =
+            if (plan.keys) {
+                info.flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+            } else {
+                info.flags and AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS.inv()
+            }
+        if (info.eventTypes == types && info.notificationTimeout == plan.notificationTimeoutMs && info.flags == flags) return
+        info.eventTypes = types
+        info.notificationTimeout = plan.notificationTimeoutMs
+        info.flags = flags
+        service.serviceInfo = info
     }
 }
 

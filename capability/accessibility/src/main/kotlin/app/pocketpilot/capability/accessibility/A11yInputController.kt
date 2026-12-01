@@ -34,6 +34,8 @@ class A11yInputController(
     override val available: StateFlow<Boolean> = A11yBridge.connected
 
     override suspend fun tap(target: Target) {
+        // Turn content changes on before the gesture, so the settle that follows can see the screen move.
+        A11yBridge.noteScreenUse()
         val service = A11yBridge.require()
         when (target) {
             is Target.AtPoint -> {
@@ -54,6 +56,7 @@ class A11yInputController(
         target: Target,
         durationMs: Long,
     ) {
+        A11yBridge.noteScreenUse()
         val service = A11yBridge.require()
         when (target) {
             is Target.AtPoint -> {
@@ -77,6 +80,7 @@ class A11yInputController(
         toY: Int,
         durationMs: Long,
     ) {
+        A11yBridge.noteScreenUse()
         val service = A11yBridge.require()
         val path = point(service, fromX, fromY).apply { lineTo(toX.toFloat(), toY.toFloat()) }
         checkOnScreen(service, toX, toY)
@@ -88,6 +92,7 @@ class A11yInputController(
         direction: SwipeDirection,
         durationMs: Long,
     ) {
+        A11yBridge.noteScreenUse()
         val service = A11yBridge.require()
         val bounds = visibleBounds(service, reader.resolve(target))
         val insetX = bounds.width() * EDGE_INSET
@@ -114,6 +119,7 @@ class A11yInputController(
         target: Target.OnElement?,
         submit: Boolean,
     ) {
+        A11yBridge.noteScreenUse()
         val service = A11yBridge.require()
         var field = target?.let(reader::resolve) ?: focusedInput(service)
         // Checked before any click, so a button beside a password field cannot be pressed on its behalf.
@@ -138,6 +144,7 @@ class A11yInputController(
     }
 
     override suspend fun pressKey(key: Key) {
+        A11yBridge.noteScreenUse()
         val service = A11yBridge.require()
         when (key) {
             Key.BACK -> {
@@ -171,6 +178,7 @@ class A11yInputController(
     }
 
     override suspend fun globalAction(action: GlobalAction) {
+        A11yBridge.noteScreenUse()
         val service = A11yBridge.require()
         val id =
             when (action) {

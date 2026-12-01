@@ -14,10 +14,10 @@ class StatusPollTest {
     }
 
     @Test
-    fun anUnchangedLinkIsReadLessAndLessOftenUpToAMinute() {
+    fun anUnchangedLinkIsReadLessAndLessOftenUpToThreeMinutes() {
         val poll = StatusPoll()
-        val waits = List(7) { poll.next(connected = true, changed = false) }
-        assertEquals(listOf(5_000L, 10_000L, 20_000L, 40_000L, 60_000L, 60_000L, 60_000L), waits)
+        val waits = List(8) { poll.next(connected = true, changed = false) }
+        assertEquals(listOf(5_000L, 10_000L, 20_000L, 40_000L, 80_000L, 160_000L, 180_000L, 180_000L), waits)
     }
 
     @Test

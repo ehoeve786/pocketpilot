@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
 
 /**
  * READ_NOTIFICATIONS through [PocketPilotNotificationListener]. Group summaries and ongoing
@@ -57,6 +58,14 @@ object ListenerNotificationSource : NotificationSource {
     /** Notifications as they arrive and go, for automation triggers. Group summaries and empty ones are left out. */
     val events: SharedFlow<NotificationChange> = changes.asSharedFlow()
 
+    /**
+     * Packages a rule is listening for, in lower case, or null for every package. Other packages are not read.
+     */
+    @Volatile var watchedPackages: Set<String>? = null
+
+    /** The last title and text posted for a key, so an ongoing notification that did not change is not read again. */
+    private val postedText = LinkedHashMap<String, Pair<String?, String?>>()
+
     internal fun onPosted(sbn: StatusBarNotification) = emit(sbn, removed = false)
 
     internal fun onRemoved(sbn: StatusBarNotification) = emit(sbn, removed = true)
@@ -66,22 +75,61 @@ object ListenerNotificationSource : NotificationSource {
         removed: Boolean,
     ) {
         if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
-        // Nothing listens for changes, so there is no point reading every extra of the notification.
+        // Nothing listens for changes, so there is no point reading the notification. Tools read the list themselves.
         if (changes.subscriptionCount.value == 0) return
+        if (sbn.packageName == current.value?.packageName) return
+        val watched = watchedPackages
+        if (watched != null && sbn.packageName.lowercase(Locale.ROOT) !in watched) return
         val notification =
-            runCatching { sbn.toPhoneNotification() }.getOrElse {
+            runCatching { sbn.toEvent() }.getOrElse {
                 Log.w(TAG, "A notification could not be read and is skipped: ${it.javaClass.simpleName}")
                 return
             }
-        if (notification.title == null && notification.text == null) return
+        if (!removed && notification.title == null && notification.text == null) return
+        if (!removed && !changedSinceLastPost(notification)) return
+        if (removed) forgetPosted(notification.key)
         if (!changes.tryEmit(NotificationChange(notification, removed))) {
             Log.w(TAG, "Notification changes are arriving faster than rules read them; this one was dropped")
         }
     }
 
+    /** True when this post says something the last one for the same notification did not. Repeated updates are skipped. */
+    private fun changedSinceLastPost(notification: PhoneNotification): Boolean {
+        val signature = notification.title to notification.text
+        synchronized(postedText) {
+            val same = postedText[notification.key] == signature
+            if (!same) {
+                postedText[notification.key] = signature
+                while (postedText.size > MAX_POSTED) postedText.remove(postedText.keys.first())
+            }
+            return !same
+        }
+    }
+
+    private fun forgetPosted(key: String) {
+        synchronized(postedText) { postedText.remove(key) }
+    }
+
+    /** Title and text only. The full extras are what a tool lists; a trigger does not use them, and they are the costly part. */
+    private fun StatusBarNotification.toEvent(): PhoneNotification {
+        val extras = notification.extras
+        val text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT)
+        return PhoneNotification(
+            key = key,
+            packageName = packageName,
+            title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+            text = text?.toString(),
+            postedAtMillis = postTime,
+            clearable = isClearable,
+            opens = notification.contentIntent != null,
+            actions = emptyList(),
+        )
+    }
+
     private const val TAG = "PocketPilot"
     private const val CHANGE_BUFFER = 64
     private const val MAX_EXTRA_CHARS = 2_000
+    private const val MAX_POSTED = 64
 
     override suspend fun active(): List<PhoneNotification> =
         listener()

@@ -84,6 +84,7 @@ class TriggerSources(
     private val lastActionFire = HashMap<String, Long>()
     private var mediaWatch: MediaWatch? = null
     private var screenText: Pair<Triple<Set<String>, Set<String>?, Long>, Job>? = null
+    private var notifications: Job? = null
 
     /** How often "Text appears on screen" reads the screen while it changes; set from the owner's settings. */
     var screenReadMillis = AutomationSettings.DEFAULT_SCREEN_READ_MILLIS
@@ -116,6 +117,7 @@ class TriggerSources(
         }
         lastGps = gpsOn()
         lastLocationOn = context.getSystemService(LocationManager::class.java).isLocationEnabled
+        A11yBridge.setScreenInteractive(context.getSystemService(PowerManager::class.java).isInteractive)
         receiver =
             systemReceiver().also {
                 register(it, systemFilter())
@@ -143,19 +145,6 @@ class TriggerSources(
                 shizukuState.collect { now ->
                     if (previous == ShizukuState.CONNECTED && now == ShizukuState.NOT_RUNNING) emit(TriggerEvent("shizuku.stopped"))
                     previous = now
-                }
-            }
-        jobs +=
-            scope.launch {
-                ListenerNotificationSource.events.collect { change ->
-                    val n = change.notification
-                    if (hidden(n.packageName) || n.packageName == context.packageName) return@collect
-                    emit(
-                        TriggerEvent(
-                            if (change.removed) "notification.removed" else "notification.posted",
-                            mapOf("package" to n.packageName, "title" to n.title.orEmpty(), "text" to n.text.orEmpty(), "key" to n.key),
-                        ),
-                    )
                 }
             }
     }
@@ -212,6 +201,7 @@ class TriggerSources(
             texts = screenTextParams.mapNotNull { it["text"]?.trim() }.toSet(),
             apps = appsOf(screenTextParams.map { it["apps"] }),
         )
+        watchNotifications(params("notification.posted") + params("notification.removed"))
     }
 
     @Synchronized
@@ -234,6 +224,10 @@ class TriggerSources(
         mediaWatch = null
         screenText?.second?.cancel()
         screenText = null
+        A11yBridge.setWatchingScreenText(false, screenReadMillis)
+        notifications?.cancel()
+        notifications = null
+        ListenerNotificationSource.watchedPackages = null
         listOfNotNull(receiver, packageReceiver).forEach { runCatching { context.unregisterReceiver(it) } }
         receiver = null
         packageReceiver = null
@@ -416,6 +410,8 @@ class TriggerSources(
         if (screenText?.first == key) return
         screenText?.second?.cancel()
         screenText = null
+        // Content changes are delivered about twice per check while this watch is on, and not at all when it is off.
+        A11yBridge.setWatchingScreenText(texts.isNotEmpty(), period)
         if (texts.isEmpty()) return
         // Only apps a rule can fire in have their window read; elsewhere the walk over every view is skipped.
         val readable = { pkg: String ->
@@ -426,6 +422,8 @@ class TriggerSources(
                 var shown = emptySet<String>()
                 var lastPackage: String? = null
                 A11yBridge.changeCount.sample(period).collect {
+                    // The screen is off: nothing new can be read, and a map left in front would keep this walking.
+                    if (!context.getSystemService(PowerManager::class.java).isInteractive) return@collect
                     val (pkg, onScreen) = A11yBridge.frontWindowText(wanted = readable) ?: return@collect
                     if (pkg != lastPackage) {
                         shown = emptySet()
@@ -443,6 +441,34 @@ class TriggerSources(
                 }
             }
         screenText = key to job
+    }
+
+    /**
+     * Notification posted and removed. The listener stays connected for tools, but its events are read only while a
+     * rule uses them: an ongoing notification (a map, a download) otherwise wakes this process on every update.
+     * When every such rule names its apps, other packages are not read at all.
+     */
+    private fun watchNotifications(params: List<Map<String, String>>) {
+        notifications?.cancel()
+        notifications = null
+        if (params.isEmpty()) {
+            ListenerNotificationSource.watchedPackages = null
+            return
+        }
+        ListenerNotificationSource.watchedPackages = appsOf(params.map { it["apps"] })
+        notifications =
+            scope.launch {
+                ListenerNotificationSource.events.collect { change ->
+                    val n = change.notification
+                    if (hidden(n.packageName) || n.packageName == context.packageName) return@collect
+                    emit(
+                        TriggerEvent(
+                            if (change.removed) "notification.removed" else "notification.posted",
+                            mapOf("package" to n.packageName, "title" to n.title.orEmpty(), "text" to n.text.orEmpty(), "key" to n.key),
+                        ),
+                    )
+                }
+            }
     }
 
     private fun granted(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
@@ -485,10 +511,12 @@ class TriggerSources(
             ) {
                 when (intent.action) {
                     Intent.ACTION_SCREEN_ON -> {
+                        A11yBridge.setScreenInteractive(true)
                         emit(TriggerEvent("screen.on"))
                     }
 
                     Intent.ACTION_SCREEN_OFF -> {
+                        A11yBridge.setScreenInteractive(false)
                         emit(TriggerEvent("screen.off"))
                     }
 

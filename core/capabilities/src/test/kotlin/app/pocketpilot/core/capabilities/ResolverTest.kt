@@ -36,6 +36,8 @@ class ResolverTest {
     ) : ScreenReader {
         override val available = MutableStateFlow(on)
         var selectedTabs = emptySet<String>()
+        var texts = emptySet<String>()
+        var textReads = 0
         private val cache = SnapshotCache<Unit>()
         private var count = 0
 
@@ -65,6 +67,11 @@ class ResolverTest {
         override suspend fun awaitChange(timeoutMs: Long) = true
 
         override suspend fun hasSelectionBarOf(label: String) = label in selectedTabs
+
+        override suspend fun containsText(text: String): Boolean {
+            textReads++
+            return text in texts
+        }
     }
 
     private class Input(
@@ -139,6 +146,22 @@ class ResolverTest {
             assertFalse(reader.hasSelectionBarOf("My Runs"))
             a11yReader.available.value = false
             assertFalse(reader.hasSelectionBarOf("Open Runs"))
+        }
+
+    @Test
+    fun `a text check asks only the first reader that is on`() =
+        runTest {
+            val (reader, _) = resolvers()
+            a11yReader.available.value = true
+            a11yReader.texts = setOf("No Runs Available")
+            assertTrue(reader.containsText("No Runs Available"))
+            assertEquals(1, a11yReader.textReads)
+            assertEquals(0, shizukuReader.textReads)
+
+            a11yReader.available.value = false
+            shizukuReader.texts = setOf("Open Runs")
+            assertTrue(reader.containsText("Open Runs"))
+            assertEquals(1, shizukuReader.textReads)
         }
 
     @Test
