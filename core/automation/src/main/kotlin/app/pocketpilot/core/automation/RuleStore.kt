@@ -99,7 +99,12 @@ class RuleStore(
     fun update(transform: (AutomationData) -> AutomationData) {
         val before = state.value
         val next = protect(transform(view.value), before)
-        if (next == before) return
+        if (next == before) {
+            // Only a credential's value changed: the file holds the same reference, but the rules must show the new value.
+            val opened = open(next)
+            if (opened != view.value) view.value = opened
+            return
+        }
         state.value = next
         view.value = open(next)
         val scheduler = writer
