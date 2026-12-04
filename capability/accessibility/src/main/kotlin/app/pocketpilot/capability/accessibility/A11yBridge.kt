@@ -224,11 +224,22 @@ object A11yBridge {
             }
             return
         }
+        val own = event.packageName?.toString() == current.value?.packageName
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val pkg = event.packageName?.toString()
-            val cls = event.className?.toString()
-            if (pkg != null && cls != null) lastWindowClass = pkg to cls
-            if (pkg != null) windowPackage.value = pkg
+            if (own) {
+                // Our overlays (floating buttons, texts, the pill) are not the front app. Taking them as one closed the app
+                // below, a rule hid the overlay, the app "opened" again and the overlay came back, in a loop.
+                val front = current.value?.let { appPackage(it) }
+                if (front != null) windowPackage.value = front
+                val cls = event.className?.toString()
+                // Our own activity really is in front: keep its class, as for any other app.
+                if (front != null && front == pkg && cls != null) lastWindowClass = front to cls
+            } else {
+                val cls = event.className?.toString()
+                if (pkg != null && cls != null) lastWindowClass = pkg to cls
+                if (pkg != null) windowPackage.value = pkg
+            }
         }
         // Going home or to another app can change the windows without a state event naming the new app,
         // so the front app is also read from the windows themselves.
@@ -237,7 +248,6 @@ object A11yBridge {
         }
         // Our own overlays (a countdown, the control pill) redraw on a timer. Counting that as the screen changing
         // would keep a text watch walking the app in front once a second even when that app is still.
-        val own = event.packageName?.toString() == current.value?.packageName
         if (!own) {
             lastChangeAt = SystemClock.uptimeMillis()
             changes.value += 1
