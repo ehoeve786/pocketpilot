@@ -68,6 +68,9 @@ import javax.inject.Singleton
 object AutomationModule {
     private const val NEIGHBOR_TIMEOUT_MS = 5_000L
 
+    /** Runs and variable changes wait this long to be saved together; the application flushes them on memory trims. */
+    private const val HISTORY_SAVE_DELAY_MS = 2_000L
+
     @Provides
     @Singleton
     fun ruleStore(
@@ -77,6 +80,7 @@ object AutomationModule {
         RuleStore(
             FilePersistence(File(context.noBackupFilesDir, "automations.json")),
             secrets = SecretStoreRuleSecrets(secrets),
+            historyDelayMs = HISTORY_SAVE_DELAY_MS,
         )
 
     @Provides
