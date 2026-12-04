@@ -21,18 +21,23 @@ class PocketPilotA11yService : AccessibilityService() {
 
     /**
      * Pulling the shade down raises no event that reliably reaches us, so the shade is checked on a timer while
-     * floating buttons are on screen, as well as on each window event. The timer stops once the last button goes,
-     * so the service does not wake the main thread four times a second all day; [startShadeCheck] starts it again.
+     * floating buttons are on screen, as well as on each window event. The timer stops once the last button goes and
+     * while the screen is off, where the shade cannot be down; [startShadeCheck] or the next window event starts it again.
      */
     private val shadeCheck =
         object : Runnable {
             override fun run() {
-                if (A11yOverlay.buttonsShown() == 0) return
-                // The shade cannot be down with the screen off, so the system calls are skipped then.
-                if (power.isInteractive) hideButtonsWhileShadeIsDown()
+                if (A11yOverlay.buttonsShown() == 0 || !power.isInteractive) {
+                    shadeTimerRunning = false
+                    return
+                }
+                hideButtonsWhileShadeIsDown()
                 main.postDelayed(this, SHADE_CHECK_INTERVAL_MS)
             }
         }
+
+    /** Only touched on the main thread. */
+    private var shadeTimerRunning = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -41,8 +46,11 @@ class PocketPilotA11yService : AccessibilityService() {
 
     /** Starts the shade timer, or restarts it if it is already running. Called on the main thread when buttons go up. */
     internal fun startShadeCheck() {
-        main.removeCallbacks(shadeCheck)
-        main.post(shadeCheck)
+        main.post {
+            main.removeCallbacks(shadeCheck)
+            shadeTimerRunning = true
+            shadeCheck.run()
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
@@ -52,6 +60,8 @@ class PocketPilotA11yService : AccessibilityService() {
             (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED || event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
         ) {
             hideButtonsWhileShadeIsDown()
+            // The timer stopped while the screen was off; the first window event after it turns on starts it again.
+            if (!shadeTimerRunning && power.isInteractive) startShadeCheck()
         }
     }
 
@@ -101,12 +111,16 @@ class PocketPilotA11yService : AccessibilityService() {
         /** Views that only exist on the open notification shade, by their full resource ids. */
         val SHADE_VIEW_IDS = listOf("$SYSTEM_UI_PACKAGE:id/qs_container", "$SYSTEM_UI_PACKAGE:id/notification_stack_scroller")
 
-        /** How often the shade is checked; short enough that the buttons step aside before a finger reaches them. */
-        const val SHADE_CHECK_INTERVAL_MS = 250L
+        /**
+         * How often the shade is checked between window events, which catch most shade moves on their own. 250 ms read
+         * the active window four times a second for as long as the buttons were up, often a whole driving shift.
+         */
+        const val SHADE_CHECK_INTERVAL_MS = 750L
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         main.removeCallbacks(shadeCheck)
+        shadeTimerRunning = false
         A11yBridge.detach(this)
         return super.onUnbind(intent)
     }

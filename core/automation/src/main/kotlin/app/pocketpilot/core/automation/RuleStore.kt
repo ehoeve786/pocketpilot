@@ -7,6 +7,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 /** Where the store keeps its JSON. */
 interface Persistence {
@@ -43,14 +47,34 @@ class FilePersistence(
     }
 }
 
-/** Keeps rules, global variables, settings and the run history, and saves every change at once. */
+/**
+ * Keeps rules, global variables, settings and the run history. A change to rules or settings is saved at once; runs and
+ * global variables, which change all the time, are saved together at most every [historyDelayMs] (see [flush]).
+ */
 class RuleStore(
     private val persistence: Persistence,
     private val clock: Clock = Clock.System,
     private val ids: UlidGenerator = UlidGenerator(clock),
     /** Keeps credential values out of the rules file. Null keeps them in the file, as a plain store does. */
     private val secrets: RuleSecrets? = null,
+    /** How long a run or variable change may wait to be saved with the next ones; 0 saves each at once. */
+    private val historyDelayMs: Long = 0,
 ) {
+    /**
+     * Credential values by secret name, as last read from or written to [secrets]. Each change otherwise decrypted every
+     * credential again and encrypted every one again, a Keystore call each.
+     */
+    private val secretValues = HashMap<String, String>()
+
+    private val writer: ScheduledExecutorService? =
+        if (historyDelayMs > 0) {
+            Executors.newSingleThreadScheduledExecutor { Thread(it, "RuleStore").apply { isDaemon = true } }
+        } else {
+            null
+        }
+    private var pendingWrite: ScheduledFuture<*>? = null
+    private var unsaved = false
+
     /** As saved: credential values are references when [secrets] is set. */
     private val state = MutableStateFlow(load())
 
@@ -75,10 +99,49 @@ class RuleStore(
     fun update(transform: (AutomationData) -> AutomationData) {
         val before = state.value
         val next = protect(transform(view.value), before)
-        if (next == before) return
+        if (next == before) {
+            // Only a credential's value changed: the file holds the same reference, but the rules must show the new value.
+            val opened = open(next)
+            if (opened != view.value) view.value = opened
+            return
+        }
         state.value = next
         view.value = open(next)
-        persistence.save(AutomationJson.json.encodeToString(AutomationData.serializer(), next))
+        val scheduler = writer
+        if (scheduler != null && onlyHistoryChanged(before, next)) {
+            unsaved = true
+            if (pendingWrite == null) pendingWrite = scheduler.schedule({ flush() }, historyDelayMs, TimeUnit.MILLISECONDS)
+        } else {
+            write(next)
+        }
+    }
+
+    /** Saves a run or variable change that is still waiting. Call it before the process may end. */
+    @Synchronized
+    fun flush() {
+        if (unsaved) write(state.value)
+        pendingWrite?.cancel(false)
+        pendingWrite = null
+    }
+
+    private fun write(data: AutomationData) {
+        unsaved = false
+        persistence.save(AutomationJson.json.encodeToString(AutomationData.serializer(), data))
+    }
+
+    /** True when only the run history, the global variables or the rules' last runs differ. */
+    private fun onlyHistoryChanged(
+        before: AutomationData,
+        next: AutomationData,
+    ): Boolean {
+        fun withoutHistory(data: AutomationData) =
+            data.copy(
+                runs = emptyList(),
+                variables = emptyMap(),
+                variableTypes = emptyMap(),
+                rules = data.rules.map { it.copy(lastRun = null) },
+            )
+        return withoutHistory(before) == withoutHistory(next)
     }
 
     /**
@@ -263,7 +326,10 @@ class RuleStore(
         val runs = data.runs.map { run -> run.copy(variables = run.variables.filterKeys { !isSecretVariable(it) }) }
         val result = data.copy(rules = rules, variables = variables, runs = runs)
         val kept = referencesIn(result)
-        referencesIn(before).filterNot { it in kept }.forEach(store::remove)
+        referencesIn(before).filterNot { it in kept }.forEach { name ->
+            store.remove(name)
+            secretValues.remove(name)
+        }
         return result
     }
 
@@ -275,7 +341,11 @@ class RuleStore(
         if (value.isBlank() || value.startsWith(SECRET_REF)) {
             value
         } else {
-            store.put(name, value)
+            // The screens hold opened values, so an unchanged credential comes back here on every change.
+            if (secretValues[name] != value) {
+                store.put(name, value)
+                secretValues[name] = value
+            }
             SECRET_REF + name
         }
 
@@ -283,8 +353,13 @@ class RuleStore(
     private fun open(data: AutomationData): AutomationData {
         val store = secrets ?: return data
 
-        fun resolve(value: String): String =
-            if (value.startsWith(SECRET_REF)) store.get(value.removePrefix(SECRET_REF)).orEmpty() else value
+        fun resolve(value: String): String {
+            if (!value.startsWith(SECRET_REF)) return value
+            val name = value.removePrefix(SECRET_REF)
+            secretValues[name]?.let { return it }
+            // A missing secret is not cached, so one written later by another path is still read.
+            return store.get(name)?.also { secretValues[name] = it }.orEmpty()
+        }
         return data.copy(
             rules =
                 data.rules.map { rule ->

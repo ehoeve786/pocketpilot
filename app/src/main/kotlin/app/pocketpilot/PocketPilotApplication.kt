@@ -4,6 +4,7 @@ import android.app.Application
 import app.pocketpilot.automation.AutomationRuntime
 import app.pocketpilot.capability.shizuku.PrivilegedStarter
 import app.pocketpilot.capability.shizuku.ShizukuConnection
+import app.pocketpilot.core.automation.RuleStore
 import app.pocketpilot.diagnostics.CrashReports
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +21,8 @@ class PocketPilotApplication : Application() {
 
     @Inject lateinit var appScope: CoroutineScope
 
+    @Inject lateinit var ruleStore: dagger.Lazy<RuleStore>
+
     val crashReports by lazy { CrashReports(this) }
 
     override fun onCreate() {
@@ -34,6 +37,12 @@ class PocketPilotApplication : Application() {
             // an update, an alarm or the owner opening the app.
             automations.get().init()
         }
+    }
+
+    /** Runs and variables are saved a moment after they change; a trim can come just before the process is ended. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (!isPrivilegedProcess()) ruleStore.get().flush()
     }
 
     private fun isPrivilegedProcess(): Boolean = getProcessName().endsWith(":privileged")

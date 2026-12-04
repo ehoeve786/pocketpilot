@@ -47,6 +47,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -413,7 +416,7 @@ class TriggerSources(
         // Content changes are delivered about twice per check while this watch is on, and not at all when it is off.
         A11yBridge.setWatchingScreenText(texts.isNotEmpty(), period)
         if (texts.isEmpty()) return
-        // Only apps a rule can fire in have their window read; elsewhere the walk over every view is skipped.
+        // Only apps a rule can fire in have their window searched; elsewhere nothing is read.
         val readable = { pkg: String ->
             pkg != context.packageName && !hidden(pkg) && (apps == null || pkg.lowercase(Locale.ROOT) in apps)
         }
@@ -422,18 +425,14 @@ class TriggerSources(
                 var shown = emptySet<String>()
                 var lastPackage: String? = null
                 A11yBridge.changeCount.sample(period).collect {
-                    // The screen is off: nothing new can be read, and a map left in front would keep this walking.
+                    // The screen is off: nothing new can be read, and a map left in front would keep this searching.
                     if (!context.getSystemService(PowerManager::class.java).isInteractive) return@collect
-                    val (pkg, onScreen) = A11yBridge.frontWindowText(wanted = readable) ?: return@collect
+                    val (pkg, now) = A11yBridge.frontWindowMatches(texts, wanted = readable) ?: return@collect
                     if (pkg != lastPackage) {
                         shown = emptySet()
                         lastPackage = pkg
                     }
                     if (pkg == context.packageName || hidden(pkg)) return@collect
-                    val now =
-                        texts
-                            .mapNotNull { wanted -> onScreen.firstOrNull { it.contains(wanted, ignoreCase = true) }?.let { wanted to it } }
-                            .toMap()
                     (now.keys - shown).forEach { wanted ->
                         emit(TriggerEvent("screen.text", mapOf("text" to now.getValue(wanted).take(MAX_EXTRA_VALUE), "package" to pkg)))
                     }
@@ -884,15 +883,24 @@ class TriggerSources(
         audioCallback = callback
     }
 
-    /** App opened and closed, from the windows the Accessibility service sees; the keyboard and system UI are not apps. */
+    /**
+     * App opened and closed, from the windows the Accessibility service sees; the keyboard and system UI are not apps.
+     * The front app has to hold for [FRONT_SETTLE_MS] first, so a flicker to another window and back, or a rule that
+     * reacts to its own change, does not send a close and an open each time.
+     */
+    @OptIn(FlowPreview::class)
     private suspend fun watchFrontApp() {
         var front: String? = null
-        A11yBridge.frontPackage.collect { pkg ->
-            if (pkg == null || pkg == front || pkg in IGNORED || pkg == keyboardPackage()) return@collect
-            front?.let { if (!hidden(it)) emit(TriggerEvent("app.closed", mapOf("package" to it))) }
-            front = pkg
-            if (!hidden(pkg)) emit(TriggerEvent("app.opened", mapOf("package" to pkg)))
-        }
+        A11yBridge.frontPackage
+            .filterNotNull()
+            .filter { pkg -> pkg !in IGNORED && pkg != keyboardPackage() }
+            .debounce(FRONT_SETTLE_MS)
+            .collect { pkg ->
+                if (pkg == front) return@collect
+                front?.let { if (!hidden(it)) emit(TriggerEvent("app.closed", mapOf("package" to it))) }
+                front = pkg
+                if (!hidden(pkg)) emit(TriggerEvent("app.opened", mapOf("package" to pkg)))
+            }
     }
 
     private fun keyboardPackage(): String? =
@@ -940,6 +948,9 @@ class TriggerSources(
                 "com.android.packageinstaller",
             )
         const val SETTLE_MS = 2_000L
+
+        /** How long a new front app must stay before it counts as opened; short enough not to feel late. */
+        const val FRONT_SETTLE_MS = 400L
         const val MAX_EXTRAS = 20
         const val MAX_EXTRA_VALUE = 2_000
         const val WATCH_ACTION_INTERVAL_MS = 5_000L

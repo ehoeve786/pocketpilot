@@ -69,51 +69,44 @@ object A11yBridge {
     val changeCount: StateFlow<Long> = changes.asStateFlow()
 
     /**
-     * The package of the window in front and the texts on it, or null while the service is off.
-     * Password fields are left out. When [wanted] refuses the package, its texts are not read and the list is
-     * empty: walking the window's views is the costly part, and a caller only interested in some apps skips it.
+     * The package of the window in front and, for each of [texts] it shows, the text it was found in; null while the
+     * service is off. Each text is searched for by the framework, as the "text on screen" condition does, instead of
+     * walking every view: an app that redraws all the time, such as a live map, made that walk run every check.
+     * Password fields and hint text are left out. When [wanted] refuses the package, nothing is searched.
      */
-    fun frontWindowText(
-        maxNodes: Int = MAX_TEXT_NODES,
+    fun frontWindowMatches(
+        texts: Set<String>,
         wanted: (String) -> Boolean = { true },
-    ): Pair<String, List<String>>? {
+    ): Pair<String, Map<String, String>>? {
         val root = current.value?.rootInActiveWindow ?: return null
-        val pkg = root.packageName?.toString()
-        if (pkg == null || !wanted(pkg)) {
-            root.releasePooled()
-            return pkg?.let { it to emptyList() }
-        }
-        val texts = mutableListOf<String>()
-        val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
         try {
-            var visited = 0
-            while (queue.isNotEmpty() && visited < maxNodes) {
-                val node = queue.removeFirst()
-                visited++
+            val pkg = root.packageName?.toString() ?: return null
+            if (!wanted(pkg)) return pkg to emptyMap()
+            val found = LinkedHashMap<String, String>()
+            for (text in texts) {
+                if (text.isBlank()) continue
+                val matches = root.findAccessibilityNodeInfosByText(text)
                 try {
-                    if (!node.isPassword) {
-                        node.text
-                            ?.toString()
-                            ?.takeIf { it.isNotBlank() }
-                            ?.let(texts::add)
-                        node.contentDescription
-                            ?.toString()
-                            ?.takeIf { it.isNotBlank() }
-                            ?.let(texts::add)
-                    }
-                    for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
+                    matches.firstNotNullOfOrNull { it.shownText(text) }?.let { found[text] = it }
                 } finally {
-                    node.releasePooled()
+                    // A match can be the root itself, which the outer finally hands back.
+                    matches.forEach { if (it !== root) it.releasePooled() }
                 }
             }
+            return pkg to found
         } finally {
-            // Nodes left in the queue when the walk stopped early were fetched but never read.
-            queue.forEach { it.releasePooled() }
+            root.releasePooled()
         }
-        return pkg to texts
     }
 
-    private const val MAX_TEXT_NODES = 600
+    /** The node's text or description when it holds [text]; null for a password field or a hint. */
+    private fun AccessibilityNodeInfo.shownText(text: String): String? {
+        if (isPassword) return null
+        val shown = if (isShowingHintText) null else this.text?.toString()
+        return shown?.takeIf { it.contains(text, ignoreCase = true) }
+            ?: contentDescription?.toString()?.takeIf { it.contains(text, ignoreCase = true) }
+    }
+
     private const val MAX_TEXT_DEPTH = 40
     private const val MAX_TEXTS = 300
 
@@ -158,6 +151,8 @@ object A11yBridge {
         if (screenInteractive == interactive) return
         screenInteractive = interactive
         applyListenPlan()
+        // The shade timer stops with the screen off; floating buttons still up need it again.
+        if (interactive && A11yOverlay.buttonsShown() > 0) current.value?.startShadeCheck()
     }
 
     /**

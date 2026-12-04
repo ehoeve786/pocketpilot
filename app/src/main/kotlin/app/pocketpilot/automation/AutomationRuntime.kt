@@ -424,6 +424,8 @@ class AutomationRuntime(
             sources.stop()
             AutomationService.stop(context)
             host.release()
+            // Without the service the process may be ended soon; waiting runs and variables are saved now.
+            store.flush()
         }
         if (on) {
             AutomationService.update(context, rules.size)

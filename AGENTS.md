@@ -184,9 +184,20 @@ Dependabot's Gradle updater edits direct dependencies only, so these transitive 
 
 Left unfixed: `logback-core` 1.3.16. Only ktlint-cli uses it, via logback-classic 1.3.16. The advisories that still include 1.3.16 are patched on the 1.5 line, and classic 1.3.x cannot take core 1.5.x.
 
-### Unmerged — overlay front-app loop
+### [#229](https://github.com/ehoeve786/pocketpilot/pull/229) — overlay front-app loop (`7ef8ac6`)
 
-`A11yBridge.onEvent` set the front package from a `TYPE_WINDOW_STATE_CHANGED` raised by PocketPilot's own overlay windows. With a rule that shows floating buttons when an app opens and hides them when it closes, that made `app.closed` / `app.opened` fire every 1–6 s while the app stayed in front (on device: ~1.1 Ah, 35% of battery, ~1.7 cores busy). Own-package state events now resolve the front app from application windows (`appPackage`). Needs an on-device check: Uber Driver open with the floating-button rules on, and the Activity tab showing no repeated open/close runs.
+`A11yBridge.onEvent` set the front package from a `TYPE_WINDOW_STATE_CHANGED` raised by PocketPilot's own overlay windows. With a rule that shows floating buttons when an app opens and hides them when it closes, that made `app.closed` / `app.opened` fire every 1–6 s while the app stayed in front (on device: ~1.1 Ah, 35% of battery, ~1.7 cores busy). Own-package state events now resolve the front app from application windows (`appPackage`). Checked on device after install: the dispatcher threads were idle and Uber Driver opened once per visit.
+
+### Unmerged — background battery follow-ups
+
+From a review of `7ef8ac6`:
+
+- `RuleStore` saves rule and settings changes at once, but runs and global variables wait up to 2 s (`historyDelayMs`, set in `AutomationModule`) and are saved together. `flush()` runs on memory trims and when the last rule turns off. Credential values are cached by secret name, so a change no longer decrypts and re-encrypts every credential through the Keystore.
+- The "text on screen" trigger searches for each wanted text (`A11yBridge.frontWindowMatches`, `findAccessibilityNodeInfosByText`) instead of walking up to 600 views each check. Hint text is now left out, as the condition already does.
+- The notification-shade timer for floating buttons runs every 750 ms instead of 250 ms and stops while the screen is off; screen-on or the next window event starts it again.
+- App opened/closed triggers wait until the front app has held for 400 ms (`FRONT_SETTLE_MS`), and a switch away and back inside that time sends nothing.
+
+Needs an on-device check: floating buttons step aside when the shade is pulled down; Courier and Uber text rules still fire; app open/close rules fire once per visit, about 0.4 s later than before.
 
 ## Known issues
 
