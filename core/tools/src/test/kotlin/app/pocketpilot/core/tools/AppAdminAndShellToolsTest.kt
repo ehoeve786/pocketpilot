@@ -370,4 +370,52 @@ class AppAdminAndShellToolsTest {
             )
             assertTrue(asked.isEmpty())
         }
+
+    private fun batteryReader(drainLine: String) =
+        object : SystemReader {
+            override val backendId = "fake"
+            override val available = MutableStateFlow(true)
+
+            override suspend fun read(
+                argv: List<String>,
+                filter: String,
+                timeoutMs: Long,
+            ): ShellResult =
+                when {
+                    argv[0] != "dumpsys" -> ShellResult(0, "package:com.example.game uid:10234\npackage:android uid:1000\n", "")
+                    filter == "drain" -> ShellResult(0, "     WiFi Battery drain: 4.76mAh\n$drainLine\n", "")
+                    else -> ShellResult(0, "    UID u0a234: 600.0 fg: 50.0\n    UID 1000: 300.0\n    UID u0a5: 100.0\n", "")
+                }
+        }
+
+    @Test
+    fun `battery usage gives the real drain and stays quiet when the estimates fit it`() =
+        runTest {
+            val reader = batteryReader("    Capacity: 5000, Rated: 4855, Typical: 5000, Computed drain: 1000, actual drain: 950")
+            val result = dispatcher(BatteryUsageTool(reader)).dispatch(session, "device.battery_usage", args("top" to 2))
+            assertEquals(
+                "Battery use since the last full charge: the battery drained about 950 mAh, " +
+                    "and the estimates for apps and the system add up to about 1000 mAh:\n" +
+                    "com.example.game: 600.0 mAh (60%)\nAndroid system: 300.0 mAh (30%)",
+                result.text(),
+            )
+        }
+
+    @Test
+    fun `battery usage warns when the estimates cannot be right`() =
+        runTest {
+            // An older format gives the drain as a range; its middle is used.
+            val reader = batteryReader("    Capacity: 5000, Computed drain: 1000, actual drain: 400-500")
+            val text = dispatcher(BatteryUsageTool(reader)).dispatch(session, "device.battery_usage", args("top" to 1)).text()
+            assertTrue(text.startsWith("Battery use since the last full charge: the battery drained about 450 mAh"), text)
+            assertTrue(text.contains("com.example.game: 600.0 mAh (60%), more than the whole drain, so not plausible"), text)
+            assertTrue(text.contains("Warning: the estimates add up to 2.2 times what the battery drained"), text)
+        }
+
+    @Test
+    fun `actual drain is unknown when the dump has none or it is zero`() {
+        assertEquals(null, BatteryUsage.actualDrain("Discharge: 0 mAh\n"))
+        assertEquals(null, BatteryUsage.actualDrain("Capacity: 5000, Computed drain: 0, actual drain: 0"))
+        assertEquals(125.0, BatteryUsage.actualDrain("Capacity: 5000, Computed drain: 125, actual drain: 125"))
+    }
 }

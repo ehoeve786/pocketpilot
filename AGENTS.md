@@ -188,7 +188,7 @@ Left unfixed: `logback-core` 1.3.16. Only ktlint-cli uses it, via logback-classi
 
 `A11yBridge.onEvent` set the front package from a `TYPE_WINDOW_STATE_CHANGED` raised by PocketPilot's own overlay windows. With a rule that shows floating buttons when an app opens and hides them when it closes, that made `app.closed` / `app.opened` fire every 1–6 s while the app stayed in front (on device: ~1.1 Ah, 35% of battery, ~1.7 cores busy). Own-package state events now resolve the front app from application windows (`appPackage`). Checked on device after install: the dispatcher threads were idle and Uber Driver opened once per visit.
 
-### Unmerged — background battery follow-ups
+### [#230](https://github.com/ehoeve786/pocketpilot/pull/230) — background battery follow-ups (`e0cfd37`)
 
 From a review of `7ef8ac6`:
 
@@ -198,6 +198,10 @@ From a review of `7ef8ac6`:
 - App opened/closed triggers wait until the front app has held for 400 ms (`FRONT_SETTLE_MS`), and a switch away and back inside that time sends nothing.
 
 Needs an on-device check: floating buttons step aside when the shade is pulled down; Courier and Uber text rules still fire; app open/close rules fire once per visit, about 0.4 s later than before.
+
+### Unmerged — battery usage cross-check
+
+`device.battery_usage` reads the real drain since the last charge (the `actual drain` of `dumpsys batterystats --charged`, a second read filtered to "drain") and says it beside the per-app estimates. It marks an app whose estimate is above the whole drain and warns when the estimates add up to more than 1.5 times the drain. On the owner's S23 Ultra (Android 17) the estimates summed to 32,499 mAh against 2,966 mAh drained, with PocketPilot's uid CPU time jumping by about 300,000 s in minutes while its process CPU stayed small: the per-uid accounting on that build overcounts. Isolated uids (`u0iNN`) stay left out; the comment now says so.
 
 ## Known issues
 

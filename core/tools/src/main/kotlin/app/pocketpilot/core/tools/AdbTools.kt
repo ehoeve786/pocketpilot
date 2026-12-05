@@ -268,7 +268,7 @@ class BatteryUsageTool(
             "Battery use by app",
             "Lists the apps that used the most battery since the phone was last fully charged, with estimated mAh " +
                 "and their share of what apps used, read through Shizuku without opening any app. Use it instead of " +
-                "Settings > Battery.",
+                "Settings > Battery. It also gives what the battery really drained and warns when the estimates cannot be right.",
             """"top":{"type":"integer","minimum":1,"maximum":50,"description":"How many apps, default 10"}""",
             "",
             RiskTier.READ,
@@ -294,7 +294,12 @@ class BatteryUsageTool(
             BatteryUsage.packagesByUid(
                 reader.read(listOf("cmd", "package", "list", "packages", "-U"), "", LIST_TIMEOUT_MS).stdout,
             )
-        return ToolResult.success(BatteryUsage.format(usage, packages, top))
+        // What the battery really lost, to check the per-app estimates against. Without it the list is still shown.
+        val drained =
+            runCatching {
+                BatteryUsage.actualDrain(reader.read(listOf("dumpsys", "batterystats", "--charged"), "drain", DRAIN_TIMEOUT_MS).stdout)
+            }.getOrNull()
+        return ToolResult.success(BatteryUsage.format(usage, packages, top, drained))
     }
 
     private companion object {
@@ -302,6 +307,7 @@ class BatteryUsageTool(
         const val MAX_TOP = 50
         const val STATS_TIMEOUT_MS = 45_000L
         const val LIST_TIMEOUT_MS = 15_000L
+        const val DRAIN_TIMEOUT_MS = 15_000L
     }
 }
 
@@ -312,6 +318,12 @@ internal object BatteryUsage {
     private val APP_UID = Regex("u(\\d+)a(\\d+)")
     private val SYSTEM_UID = Regex("u(\\d+)s(\\d+)")
     private val PACKAGE = Regex("^package:(\\S+) uid:(\\d+)")
+
+    /** "Capacity: 5000, ..., Computed drain: 125, actual drain: 125"; older versions give a range, "actual drain: 120-130". */
+    private val ACTUAL_DRAIN = Regex("actual drain: ([0-9.]+)(?:-([0-9.]+))?", RegexOption.IGNORE_CASE)
+
+    /** Estimates this far above the real drain mean the phone's accounting is off, not that apps used that much. */
+    private const val IMPLAUSIBLE_RATIO = 1.5
     private val SYSTEM_NAMES =
         mapOf(
             0 to "Kernel and root processes",
@@ -339,6 +351,14 @@ internal object BatteryUsage {
         return result.toList().filter { it.second > 0 }.sortedByDescending { it.second }
     }
 
+    /** mAh the battery really lost since the last full charge, or null when it is not reported or still zero. */
+    fun actualDrain(dump: String): Double? {
+        val match = ACTUAL_DRAIN.find(dump) ?: return null
+        val low = match.groupValues[1].toDoubleOrNull() ?: return null
+        val high = match.groupValues[2].toDoubleOrNull() ?: low
+        return ((low + high) / 2).takeIf { it > 0 }
+    }
+
     /** `cmd package list packages -U` as uid to package names. */
     fun packagesByUid(list: String): Map<Int, List<String>> =
         list
@@ -346,20 +366,38 @@ internal object BatteryUsage {
             .mapNotNull { PACKAGE.find(it.trim()) }
             .groupBy({ it.groupValues[2].toInt() }, { it.groupValues[1] })
 
+    /**
+     * The [top] uids by name. With [drained], the real loss since the last charge, it is said when the estimates cannot
+     * be right: their sum well above the drain, or one app above all of it. Some builds overcount an app's CPU time.
+     */
     fun format(
         usage: List<Pair<Int, Double>>,
         packages: Map<Int, List<String>>,
         top: Int,
+        drained: Double? = null,
     ): String {
         val total = usage.sumOf { it.second }
         return buildString {
-            append("Battery use since the last full charge, about ${"%.0f".format(Locale.ROOT, total)} mAh by apps and the system:")
+            if (drained == null) {
+                append("Battery use since the last full charge, about ${whole(total)} mAh by apps and the system:")
+            } else {
+                append("Battery use since the last full charge: the battery drained about ${whole(drained)} mAh, ")
+                append("and the estimates for apps and the system add up to about ${whole(total)} mAh:")
+            }
             for ((uid, mah) in usage.take(top)) {
                 append("\n").append(name(uid, packages)).append(": ")
                 append("%.1f mAh (%.0f%%)".format(Locale.ROOT, mah, mah * 100 / total))
+                if (drained != null && mah > drained) append(", more than the whole drain, so not plausible")
+            }
+            if (drained != null && total > drained * IMPLAUSIBLE_RATIO) {
+                append("\nWarning: the estimates add up to %.1f times what the battery drained, ".format(Locale.ROOT, total / drained))
+                append("so Android's accounting on this phone is off. Compare apps with each other, and check a suspect app ")
+                append("with top or dumpsys cpuinfo before acting on its mAh.")
             }
         }
     }
+
+    private fun whole(value: Double): String = "%.0f".format(Locale.ROOT, value)
 
     private fun name(
         uid: Int,
@@ -380,7 +418,7 @@ internal object BatteryUsage {
         text.toIntOrNull()?.let { return it }
         APP_UID.matchEntire(text)?.let { return it.groupValues[1].toInt() * PER_USER + FIRST_APP_UID + it.groupValues[2].toInt() }
         SYSTEM_UID.matchEntire(text)?.let { return it.groupValues[1].toInt() * PER_USER + it.groupValues[2].toInt() }
-        // Isolated processes ("u0i12") are counted under their app as well.
+        // Isolated processes ("u0i12") are left out: the dump does not say which app each belongs to.
         return null
     }
 }
