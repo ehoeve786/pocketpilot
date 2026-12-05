@@ -549,17 +549,19 @@ internal object BatteryUsage {
                 append("%.1f mAh (%.0f%%)".format(Locale.ROOT, mah, mah * 100 / total))
                 if (drained != null && mah > drained) append(", more than the whole drain, so not plausible")
                 when (val verdict = cpu[uid]) {
-                    is CpuVerdict.Impossible ->
+                    is CpuVerdict.Impossible -> {
                         append(
                             ", but Android counts ${minutes(verdict.countedS)} of CPU for it, more than all cores could " +
                                 "give in the time on battery (${minutes(verdict.maxS)}), so this figure is wrong",
                         )
+                    }
 
-                    is CpuVerdict.Overcounted ->
+                    is CpuVerdict.Overcounted -> {
                         append(
                             ", but Android counts ${minutes(verdict.countedS)} of CPU for it while its running processes " +
                                 "would use about ${minutes(verdict.paceS)} at their current pace, so this figure is likely overcounted",
                         )
+                    }
 
                     null -> {}
                 }
