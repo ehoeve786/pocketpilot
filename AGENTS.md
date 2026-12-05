@@ -199,9 +199,13 @@ From a review of `7ef8ac6`:
 
 Needs an on-device check: floating buttons step aside when the shade is pulled down; Courier and Uber text rules still fire; app open/close rules fire once per visit, about 0.4 s later than before.
 
-### Unmerged — battery usage cross-check
+### [#231](https://github.com/ehoeve786/pocketpilot/pull/231) — battery usage cross-check (`c5d54de`)
 
 `device.battery_usage` reads the real drain since the last charge (the `actual drain` of `dumpsys batterystats --charged`, a second read filtered to "drain") and says it beside the per-app estimates. It marks an app whose estimate is above the whole drain and warns when the estimates add up to more than 1.5 times the drain. On the owner's S23 Ultra (Android 17) the estimates summed to 32,499 mAh against 2,966 mAh drained, with PocketPilot's uid CPU time jumping by about 300,000 s in minutes while its process CPU stayed small: the per-uid accounting on that build overcounts. Isolated uids (`u0iNN`) stay left out; the comment now says so.
+
+### Unmerged — battery usage CPU counter check
+
+`device.battery_usage` also checks the CPU time batterystats counts for each listed uid (`l,cpu` from `--checkin`), beside the time on battery (`l,bt`) and `nproc`. Above cores × time on battery it says the figure is wrong. For an app whose CPU count is at least 300 s, it also adds up what the app's running processes use at their current pace (`top -u <uids> -o PID,ETIME,TIME+,NAME`, processes at least 60 s old, TIME+ ÷ ELAPSED × time on battery). Above 10 times that, it says the figure is likely overcounted: an app that was busy earlier and has since calmed down can trip this, so the wording says "likely". On the owner's phone: PocketPilot counted 925 s against about 46 s at its pace (flagged), and DoorDash 186 s against about 238 s (not flagged). The drain read and these checks run side by side, each within 18 s, and the list is still shown when they fail. Kernel and shared uids get only the cores × time check.
 
 ## Known issues
 

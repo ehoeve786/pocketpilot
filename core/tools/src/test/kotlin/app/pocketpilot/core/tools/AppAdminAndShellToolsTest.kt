@@ -371,7 +371,12 @@ class AppAdminAndShellToolsTest {
             assertTrue(asked.isEmpty())
         }
 
-    private fun batteryReader(drainLine: String) =
+    /** A phone with 8 cores, 20 minutes on battery. */
+    private fun batteryReader(
+        drainLine: String,
+        cpuLines: String = "",
+        top: String = "",
+    ): SystemReader =
         object : SystemReader {
             override val backendId = "fake"
             override val available = MutableStateFlow(true)
@@ -382,6 +387,10 @@ class AppAdminAndShellToolsTest {
                 timeoutMs: Long,
             ): ShellResult =
                 when {
+                    argv[0] == "nproc" -> ShellResult(0, "8\n", "")
+                    argv[0] == "top" -> ShellResult(0, if (argv.contains("10234")) top else "", "")
+                    filter == ",l,cpu," -> ShellResult(0, cpuLines, "")
+                    filter == ",l,bt," -> ShellResult(0, "9,0,l,bt,0,1200000,1000000,1200000,1000000,1796508296840,789832\n", "")
                     argv[0] != "dumpsys" -> ShellResult(0, "package:com.example.game uid:10234\npackage:android uid:1000\n", "")
                     filter == "drain" -> ShellResult(0, "     WiFi Battery drain: 4.76mAh\n$drainLine\n", "")
                     else -> ShellResult(0, "    UID u0a234: 600.0 fg: 50.0\n    UID 1000: 300.0\n    UID u0a5: 100.0\n", "")
@@ -411,6 +420,60 @@ class AppAdminAndShellToolsTest {
             assertTrue(text.contains("com.example.game: 600.0 mAh (60%), more than the whole drain, so not plausible"), text)
             assertTrue(text.contains("Warning: the estimates add up to 2.2 times what the battery drained"), text)
         }
+
+    @Test
+    fun `battery usage flags a cpu count that cannot be right`() =
+        runTest {
+            val drain = "    Capacity: 5000, Computed drain: 1000, actual drain: 950"
+            // 20 minutes on 8 cores give at most 9600 s.
+            val reader = batteryReader(drain, cpuLines = "9,10234,l,cpu,6000000,4000000,0\n9,1000,l,cpu,200000,100000,0\n")
+            val text = dispatcher(BatteryUsageTool(reader)).dispatch(session, "device.battery_usage", args("top" to 2)).text()
+            assertTrue(
+                text.contains(
+                    "com.example.game: 600.0 mAh (60%), but Android counts 166 min of CPU for it, more than all cores could " +
+                        "give in the time on battery (160 min), so this figure is wrong",
+                ),
+                text,
+            )
+            assertTrue(text.contains("Android system: 300.0 mAh (30%)\nNote: some phones overcount"), text)
+        }
+
+    @Test
+    fun `battery usage flags a cpu count far above the app's pace`() =
+        runTest {
+            val drain = "    Capacity: 5000, Computed drain: 1000, actual drain: 950"
+            val top =
+                "  PID     ELAPSED     TIME+ NAME\n" +
+                    "31725       10:00   0:15.00 com.example.game\n" +
+                    "31840       10:00   0:05.00 com.example.game:worker\n" +
+                    "31900       00:20   0:20.00 com.example.game:fresh\n" +
+                    "  605    12:09:47   0:20.82 zygote64\n"
+            val reader = batteryReader(drain, cpuLines = "9,10234,l,cpu,320000,605000,0\n", top = top)
+            val text = dispatcher(BatteryUsageTool(reader)).dispatch(session, "device.battery_usage", args("top" to 1)).text()
+            // 20 s of CPU in 10 minutes is 40 s over 20 minutes on battery; the 20 s old process is too young to count.
+            assertTrue(
+                text.contains(
+                    "com.example.game: 600.0 mAh (60%), but Android counts 15 min of CPU for it while its running processes " +
+                        "would use about 40 s at their current pace, so this figure is likely overcounted",
+                ),
+                text,
+            )
+        }
+
+    @Test
+    fun `a busy app with a matching pace is not flagged`() {
+        val live = BatteryUsage.liveProcesses("31725  1-02:00:00  1:30:00 com.example.game\n")
+        assertEquals(listOf(BatteryUsage.LiveProcess("com.example.game", 93_600, 5_400.0)), live)
+        val packages = mapOf(10234 to listOf("com.example.game"))
+        // 20 minutes on battery at 5400 s per 26 h is about 69 s; 400 s is under ten times that.
+        assertEquals(emptyMap(), BatteryUsage.checkCpu(setOf(10234), mapOf(10234 to 400_000L), 1_200_000, 8, live, packages))
+        assertEquals(
+            BatteryUsage.CpuVerdict.Overcounted(700, 69),
+            BatteryUsage.checkCpu(setOf(10234), mapOf(10234 to 700_000L), 1_200_000, 8, live, packages)[10234],
+        )
+        // Without running processes there is nothing to compare with.
+        assertEquals(emptyMap(), BatteryUsage.checkCpu(setOf(10234), mapOf(10234 to 700_000L), 1_200_000, 8, emptyList(), packages))
+    }
 
     @Test
     fun `actual drain is unknown when the dump has none or it is zero`() {
