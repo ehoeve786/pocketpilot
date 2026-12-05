@@ -17,7 +17,11 @@ import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.model.ToolResult
 import app.pocketpilot.core.model.ToolSpec
 import app.pocketpilot.core.orchestrator.ToolHandler
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
+import kotlin.coroutines.cancellation.CancellationException
 
 private const val OUTPUT_PROPS =
     """"grep":{"type":"string","description":"Keep only output lines containing this text (ignoring case); saves tokens"},
@@ -268,7 +272,8 @@ class BatteryUsageTool(
             "Battery use by app",
             "Lists the apps that used the most battery since the phone was last fully charged, with estimated mAh " +
                 "and their share of what apps used, read through Shizuku without opening any app. Use it instead of " +
-                "Settings > Battery. It also gives what the battery really drained and warns when the estimates cannot be right.",
+                "Settings > Battery. It also gives what the battery really drained, and warns when the estimates or an app's " +
+                "CPU count cannot be right.",
             """"top":{"type":"integer","minimum":1,"maximum":50,"description":"How many apps, default 10"}""",
             "",
             RiskTier.READ,
@@ -294,20 +299,62 @@ class BatteryUsageTool(
             BatteryUsage.packagesByUid(
                 reader.read(listOf("cmd", "package", "list", "packages", "-U"), "", LIST_TIMEOUT_MS).stdout,
             )
-        // What the battery really lost, to check the per-app estimates against. Without it the list is still shown.
-        val drained =
-            runCatching {
-                BatteryUsage.actualDrain(reader.read(listOf("dumpsys", "batterystats", "--charged"), "drain", DRAIN_TIMEOUT_MS).stdout)
-            }.getOrNull()
-        return ToolResult.success(BatteryUsage.format(usage, packages, top, drained))
+        // The checks run side by side and each one may fail: without them the list is still shown.
+        val (drained, cpu) =
+            coroutineScope {
+                // What the battery really lost, to check the per-app estimates against.
+                val drain =
+                    async {
+                        optional { BatteryUsage.actualDrain(read(listOf("dumpsys", "batterystats", "--charged"), "drain")) }
+                    }
+                // Some builds overcount an app's CPU time, which then dominates its mAh.
+                val counters = async { optional { cpuCheck(usage.take(top).map { it.first }.toSet(), packages) } }
+                drain.await() to counters.await().orEmpty()
+            }
+        return ToolResult.success(BatteryUsage.format(usage, packages, top, drained, cpu))
     }
+
+    private suspend fun cpuCheck(
+        uids: Set<Int>,
+        packages: Map<Int, List<String>>,
+    ): Map<Int, BatteryUsage.CpuVerdict> {
+        val checkin = listOf("dumpsys", "batterystats", "--charged", "--checkin")
+        val counted = BatteryUsage.cpuByUid(read(checkin, ",l,cpu,"))
+        val realtime = BatteryUsage.batteryRealtimeMs(read(checkin, ",l,bt,")) ?: return emptyMap()
+        val cores = read(listOf("nproc"), "").trim().toIntOrNull()?.takeIf { it > 0 } ?: return emptyMap()
+        // Only the listed apps' processes, which keeps the output small.
+        val apps = BatteryUsage.appUids(uids, packages)
+        val live =
+            if (apps.isEmpty()) {
+                emptyList()
+            } else {
+                val argv = listOf("top", "-b", "-n", "1", "-u", apps.joinToString(","), "-o", "PID,ETIME,TIME+,NAME")
+                BatteryUsage.liveProcesses(read(argv, ""))
+            }
+        return BatteryUsage.checkCpu(uids, counted, realtime, cores, live, packages)
+    }
+
+    private suspend fun read(
+        argv: List<String>,
+        filter: String,
+    ): String = reader.read(argv, filter, CHECK_TIMEOUT_MS).stdout
+
+    private suspend fun <T> optional(block: suspend () -> T?): T? =
+        try {
+            withTimeoutOrNull(CHECK_BUDGET_MS) { block() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
 
     private companion object {
         const val DEFAULT_TOP = 10
         const val MAX_TOP = 50
         const val STATS_TIMEOUT_MS = 45_000L
         const val LIST_TIMEOUT_MS = 15_000L
-        const val DRAIN_TIMEOUT_MS = 15_000L
+        const val CHECK_TIMEOUT_MS = 10_000L
+        const val CHECK_BUDGET_MS = 18_000L
     }
 }
 
@@ -359,6 +406,118 @@ internal object BatteryUsage {
         return ((low + high) / 2).takeIf { it > 0 }
     }
 
+    /** Why an app's CPU count, and so its mAh, cannot be trusted. Seconds are CPU seconds since the last charge. */
+    sealed interface CpuVerdict {
+        /** More CPU than every core running flat out for the whole time on battery. */
+        data class Impossible(
+            val countedS: Long,
+            val maxS: Long,
+        ) : CpuVerdict
+
+        /** Far more than its running processes use at their current pace over the time on battery. */
+        data class Overcounted(
+            val countedS: Long,
+            val paceS: Long,
+        ) : CpuVerdict
+    }
+
+    /** A running process from `top -o PID,ETIME,TIME+,NAME`. */
+    data class LiveProcess(
+        val name: String,
+        val elapsedS: Long,
+        val cpuS: Double,
+    )
+
+    /** "9,10285,l,cpu,321103,604492,0": user and system CPU ms. */
+    private val CPU_LINE = Regex("^9,(\\d+),l,cpu,(\\d+),(\\d+)")
+
+    /** "9,0,l,bt,startCount,batteryRealtimeMs,..." */
+    private val BT_LINE = Regex("^9,0,l,bt,[^,]*,(\\d+),")
+
+    /** "31725       06:19   0:14.25 app.pocketpilot.oss" */
+    private val TOP_LINE = Regex("^\\s*\\d+\\s+((?:\\d+-)?[\\d:]+)\\s+([\\d:.]+)\\s+(\\S+)\\s*$")
+
+    /** An overcount is only called out past this many CPU seconds and this many times the current pace. */
+    private const val OVERCOUNT_MIN_S = 300L
+    private const val OVERCOUNT_RATIO = 10
+
+    /** Processes this young say too little about an app's pace. */
+    private const val MIN_ELAPSED_S = 60L
+
+    /** CPU ms per uid from the `l,cpu` lines of `dumpsys batterystats --charged --checkin`. */
+    fun cpuByUid(checkin: String): Map<Int, Long> =
+        checkin
+            .lineSequence()
+            .mapNotNull { CPU_LINE.find(it.trim()) }
+            .associate { it.groupValues[1].toInt() to it.groupValues[2].toLong() + it.groupValues[3].toLong() }
+
+    /** Time on battery since the last charge, from the checkin `bt` line. */
+    fun batteryRealtimeMs(checkin: String): Long? =
+        checkin
+            .lineSequence()
+            .firstNotNullOfOrNull { BT_LINE.find(it.trim()) }
+            ?.groupValues
+            ?.get(1)
+            ?.toLongOrNull()
+            ?.takeIf { it > 0 }
+
+    fun liveProcesses(top: String): List<LiveProcess> =
+        top
+            .lineSequence()
+            .mapNotNull { line ->
+                val match = TOP_LINE.find(line) ?: return@mapNotNull null
+                val elapsed = clockSeconds(match.groupValues[1]) ?: return@mapNotNull null
+                val cpu = clockSeconds(match.groupValues[2]) ?: return@mapNotNull null
+                LiveProcess(match.groupValues[3], elapsed.toLong(), cpu)
+            }.toList()
+
+    /**
+     * Flags [uids] whose counted CPU cannot be right: above [cores] times the time on battery, or, for an app with
+     * running processes, over [OVERCOUNT_RATIO] times what they would use at their current pace. The second can also
+     * mean the app was busy earlier and has calmed down, so it is worded as likely rather than certain.
+     */
+    fun checkCpu(
+        uids: Set<Int>,
+        countedMs: Map<Int, Long>,
+        batteryRealtimeMs: Long,
+        cores: Int,
+        live: List<LiveProcess>,
+        packages: Map<Int, List<String>>,
+    ): Map<Int, CpuVerdict> {
+        val result = mutableMapOf<Int, CpuVerdict>()
+        for (uid in uids) {
+            val counted = (countedMs[uid] ?: continue) / 1000
+            val max = batteryRealtimeMs / 1000 * cores
+            if (counted > max) {
+                result[uid] = CpuVerdict.Impossible(counted, max)
+                continue
+            }
+            if (counted < OVERCOUNT_MIN_S || appUids(setOf(uid), packages).isEmpty()) continue
+            val names = packages[uid].orEmpty()
+            val own = live.filter { p -> p.elapsedS >= MIN_ELAPSED_S && names.any { p.name == it || p.name.startsWith("$it:") } }
+            if (own.isEmpty()) continue
+            val pace = own.sumOf { it.cpuS / it.elapsedS } * batteryRealtimeMs / 1000
+            if (counted > pace * OVERCOUNT_RATIO) result[uid] = CpuVerdict.Overcounted(counted, pace.toLong())
+        }
+        return result
+    }
+
+    /** Uids among [uids] that belong to installed apps; shared system uids run processes not named after a package. */
+    fun appUids(
+        uids: Set<Int>,
+        packages: Map<Int, List<String>>,
+    ): List<Int> = uids.filter { it % PER_USER >= FIRST_APP_UID && !packages[it].isNullOrEmpty() }.sorted()
+
+    /** "[[dd-]hh:]mm:ss[.xx]" as seconds. */
+    private fun clockSeconds(text: String): Double? {
+        val days = text.substringBefore('-', "0").toLongOrNull() ?: return null
+        val parts = text.substringAfter('-').split(':')
+        if (parts.size !in 2..3) return null
+        var seconds = 0.0
+        for (part in parts) seconds = seconds * 60 + (part.toDoubleOrNull() ?: return null)
+        return days * 86_400 + seconds
+    }
+
     /** `cmd package list packages -U` as uid to package names. */
     fun packagesByUid(list: String): Map<Int, List<String>> =
         list
@@ -375,6 +534,7 @@ internal object BatteryUsage {
         packages: Map<Int, List<String>>,
         top: Int,
         drained: Double? = null,
+        cpu: Map<Int, CpuVerdict> = emptyMap(),
     ): String {
         val total = usage.sumOf { it.second }
         return buildString {
@@ -388,16 +548,37 @@ internal object BatteryUsage {
                 append("\n").append(name(uid, packages)).append(": ")
                 append("%.1f mAh (%.0f%%)".format(Locale.ROOT, mah, mah * 100 / total))
                 if (drained != null && mah > drained) append(", more than the whole drain, so not plausible")
+                when (val verdict = cpu[uid]) {
+                    is CpuVerdict.Impossible ->
+                        append(
+                            ", but Android counts ${minutes(verdict.countedS)} of CPU for it, more than all cores could " +
+                                "give in the time on battery (${minutes(verdict.maxS)}), so this figure is wrong",
+                        )
+
+                    is CpuVerdict.Overcounted ->
+                        append(
+                            ", but Android counts ${minutes(verdict.countedS)} of CPU for it while its running processes " +
+                                "would use about ${minutes(verdict.paceS)} at their current pace, so this figure is likely overcounted",
+                        )
+
+                    null -> {}
+                }
             }
             if (drained != null && total > drained * IMPLAUSIBLE_RATIO) {
                 append("\nWarning: the estimates add up to %.1f times what the battery drained, ".format(Locale.ROOT, total / drained))
                 append("so Android's accounting on this phone is off. Compare apps with each other, and check a suspect app ")
                 append("with top or dumpsys cpuinfo before acting on its mAh.")
             }
+            if (cpu.isNotEmpty()) {
+                append("\nNote: some phones overcount an app's CPU time, which then makes up most of its mAh. ")
+                append("Check a flagged app with top before acting on it.")
+            }
         }
     }
 
     private fun whole(value: Double): String = "%.0f".format(Locale.ROOT, value)
+
+    private fun minutes(seconds: Long): String = if (seconds < 120) "$seconds s" else "${seconds / 60} min"
 
     private fun name(
         uid: Int,

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `device.battery_usage` flags an app whose counted CPU time cannot be right. That is either more than all cores could give in the time on battery, or more than ten times what its running processes use at their current pace. Some phones overcount an app's CPU time, which then makes up most of its mAh.
 - `device.battery_usage` now also says how much the battery really drained since the last charge, marks an app whose estimate is more than that whole drain, and warns when the per-app estimates add up to well over it, which some phones' accounting does.
 - Less background work for automations. Runs and global variables are saved together at most every 2 seconds instead of rewriting the rules file after each one, and stored credentials are no longer decrypted and encrypted again on every change. The "text on screen" trigger asks the app for each text instead of reading every view on screen. The check that moves floating buttons out of the notification shade's way runs less often and stops with the screen off. App opened and closed triggers wait until the new app has stayed in front for 0.4 seconds, so a brief flicker no longer runs rules.
 - Fix a battery drain with floating buttons or floating text up over another app. A window event from PocketPilot's own overlay was taken as a new front app, so the app below "closed"; a rule hid the overlay, the app "opened" again, the overlay came back, and the loop ran every second or two. The front app now comes from app windows only when the event is our own.
