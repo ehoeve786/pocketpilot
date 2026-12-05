@@ -371,6 +371,7 @@ class AppAdminAndShellToolsTest {
             assertTrue(asked.isEmpty())
         }
 
+    /** A phone with 8 cores, 20 minutes on battery. */
     private fun batteryReader(
         drainLine: String,
         cpuLines: String = "",
@@ -389,7 +390,6 @@ class AppAdminAndShellToolsTest {
                     argv[0] == "nproc" -> ShellResult(0, "8\n", "")
                     argv[0] == "top" -> ShellResult(0, if (argv.contains("10234")) top else "", "")
                     filter == ",l,cpu," -> ShellResult(0, cpuLines, "")
-                    // 20 minutes on battery.
                     filter == ",l,bt," -> ShellResult(0, "9,0,l,bt,0,1200000,1000000,1200000,1000000,1796508296840,789832\n", "")
                     argv[0] != "dumpsys" -> ShellResult(0, "package:com.example.game uid:10234\npackage:android uid:1000\n", "")
                     filter == "drain" -> ShellResult(0, "     WiFi Battery drain: 4.76mAh\n$drainLine\n", "")
