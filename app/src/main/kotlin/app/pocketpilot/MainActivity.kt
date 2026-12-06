@@ -370,6 +370,9 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         resumes.intValue++
         automationNotifier.dropChanged()
+        // A link that has been down a while is read only every half minute; the owner is looking now.
+        tailscale.readSoon()
+        wireGuard.readSoon()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

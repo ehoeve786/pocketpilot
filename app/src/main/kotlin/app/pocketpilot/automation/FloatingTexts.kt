@@ -17,6 +17,12 @@ import app.pocketpilot.core.common.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -33,6 +39,8 @@ class FloatingTexts(
     context: Context,
     private val scope: CoroutineScope,
     private val stopwatches: () -> Map<String, Stopwatch>,
+    /** The stopwatches as they change, so a text whose timers all stand still waits for one instead of redrawing. */
+    private val stopwatchChanges: Flow<Map<String, Stopwatch>>,
     /** Starts the rule with this id, for a tap or long press. */
     private val startRule: (String) -> Unit,
     private val clock: Clock = Clock.System,
@@ -44,6 +52,9 @@ class FloatingTexts(
     private val live = ConcurrentHashMap<String, String>()
     private val autoHide = ConcurrentHashMap<String, Job>()
     private var ticker: Job? = null
+
+    /** Counts changes to [live], so a ticker waiting on still timers sees a text shown or hidden meanwhile. */
+    private val liveChanges = MutableStateFlow(0)
 
     /** Runs one "Floating text" step with its settings filled in; returns what the run log shows. */
     fun handle(params: Map<String, String>): String {
@@ -101,9 +112,11 @@ class FloatingTexts(
         }
         if (!plain && LiveText.isLive(template)) {
             live[id] = template
+            liveChanges.update { it + 1 }
             tick()
         } else {
             live.remove(id)
+            liveChanges.update { it + 1 }
         }
         autoHide.remove(id)?.cancel()
         val seconds = number(params["auto_hide"], 0.0, 0.0, 86_400.0)
@@ -145,6 +158,7 @@ class FloatingTexts(
 
     private fun forget(id: String) {
         live.remove(id)
+        liveChanges.update { it + 1 }
         autoHide.remove(id)?.cancel()
     }
 
@@ -155,6 +169,15 @@ class FloatingTexts(
         ticker =
             scope.launch {
                 while (isActive && live.isNotEmpty()) {
+                    // A finished countdown or a paused stopwatch reads the same every second. It is drawn once more, then
+                    // nothing runs until a stopwatch changes or a text is shown or hidden.
+                    val texts = liveChanges.value
+                    val watches = stopwatches()
+                    if (live.values.none { LiveText.moving(it, clock.nowMillis(), watches) }) {
+                        live.forEach { (id, template) -> A11yFloatingText.setText(id, render(template)) }
+                        merge(stopwatchChanges.filter { it != watches }, liveChanges.filter { it != texts }).first()
+                        continue
+                    }
                     // With the screen off nobody can see it, and a once-a-second timer would wake the phone all night.
                     if (!power.isInteractive) {
                         awaitScreenOn()

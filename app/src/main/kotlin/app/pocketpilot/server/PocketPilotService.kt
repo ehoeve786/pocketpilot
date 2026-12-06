@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -39,6 +41,23 @@ class PocketPilotService : Service() {
 
     // One at a time, in order, so a Stop's server.stop() always finishes before a later Start's server.start().
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
+    /**
+     * A link that stays down is read less and less often. When the phone gets a network again it can come up, so the
+     * providers read their status at once instead of up to half a minute later.
+     */
+    private val networkBack =
+        object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                tailscale.readSoon()
+                wireGuard.readSoon()
+            }
+        }
+
+    override fun onCreate() {
+        super.onCreate()
+        runCatching { getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkBack) }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -81,6 +100,7 @@ class PocketPilotService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkBack) }
         pauseNetworks()
         server.stop()
         scope.cancel()

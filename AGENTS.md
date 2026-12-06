@@ -207,6 +207,21 @@ Needs an on-device check: floating buttons step aside when the shade is pulled d
 
 `device.battery_usage` also checks the CPU time batterystats counts for each listed uid (`l,cpu` from `--checkin`), beside the time on battery (`l,bt`) and `nproc`. Above cores × time on battery it says the figure is wrong. For an app whose CPU count is at least 300 s, it also adds up what the app's running processes use at their current pace (`top -u <uids> -o PID,ETIME,TIME+,NAME`, processes at least 60 s old, TIME+ ÷ ELAPSED × time on battery). Above 10 times that, it says the figure is likely overcounted: an app that was busy earlier and has since calmed down can trip this, so the wording says "likely". On the owner's phone: PocketPilot counted 925 s against about 46 s at its pace (flagged), and DoorDash 186 s against about 238 s (not flagged). The drain read and these checks run side by side, each within 18 s, and the list is still shown when they fail. Kernel and shared uids get only the cores × time check.
 
+### Unmerged — remaining background wakeups
+
+From a review of the paths #224 and #230 left alone:
+
+- `StatusPoll` slows down for a link that stays down: after 30 unchanged reads the wait doubles from the starting wait (1 s Tailscale, 3 s WireGuard) up to 30 s. A change or a `poke()` goes back to the short wait. `PocketPilotService` pokes both providers (`readSoon`) when the default network comes up, and `MainActivity.onResume` does when the app is opened.
+- The "text on screen" watch asks `A11yBridge.screenTextMayHaveChanged` before it fetches the window in front. It skips the fetch when everything since the last check was content changing in packages no rule can fire in. A window event, or an event without a package, still makes it look.
+- `Calendars` waits 1.5 s after the last calendar change before it looks up the next event, so a sync burst costs one query.
+- `ACTION_BATTERY_CHANGED` is registered only while a rule has a battery level or temperature trigger (`TriggerSources.watchBattery`). Starting the watch sends a `battery.level` event without a level, which replaces a stale level in the engine and fires nothing.
+- `PrivilegedMain` looks for the APK before each binder send (start, the app's process ended, each retry) and 10 s, 60 s and 5 min after, instead of every 10 s.
+- A `TYPE_WINDOWS_CHANGED` event reads the front app only for added, removed, active, focused or layer changes, or when it does not say what changed.
+- A floating text whose live parts all stand still (`LiveText.moving`: finished countdown, paused or unknown stopwatch) is drawn once, then the ticker waits for a stopwatch change or a text shown or hidden.
+- `PrivilegedStarter` schedules no retry after a failed start while the phone has no Wi-Fi and TCP mode is off. Wi-Fi coming back and an unlock still start it.
+
+Needs an on-device check: Tailscale login and reconnect after airplane mode; a text rule that names its apps still fires after leaving the app and coming back; a battery level rule fires on its next crossing; the privileged process exits after an update; a countdown restarts when its stopwatch does; app opened/closed rules still fire.
+
 ## Known issues
 
 As of after [#227](https://github.com/ehoeve786/pocketpilot/pull/227):

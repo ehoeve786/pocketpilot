@@ -35,6 +35,32 @@ class LiveTextTest {
     }
 
     @Test
+    fun aRunningStopwatchAndTheClockKeepMoving() {
+        assertTrue(LiveText.moving("{stopwatch:uber_order}", at(5), watches))
+        assertTrue(LiveText.moving("It is {clock}", at(5), emptyMap()))
+    }
+
+    @Test
+    fun aCountdownMovesUntilItReachesZero() {
+        val text = "Unassign in {countdown:uber_order:1200}"
+        assertTrue(LiveText.moving(text, at(0), watches))
+        assertTrue(LiveText.moving(text, at(1_199) + 500, watches))
+        assertFalse(LiveText.moving(text, at(1_200), watches))
+        assertFalse(LiveText.moving(text, at(5_000), watches))
+        // Beside a clock the text still changes every second.
+        assertTrue(LiveText.moving("$text {clock}", at(5_000), watches))
+    }
+
+    @Test
+    fun aPausedOrUnknownStopwatchDoesNotMove() {
+        val paused = mapOf("w" to Stopwatch(elapsedMillis = 65_000))
+        assertFalse(LiveText.moving("{stopwatch:w} {countdown:w:600}", at(999), paused))
+        assertFalse(LiveText.moving("{stopwatch:nope} {countdown:nope:600}", at(999), paused))
+        assertFalse(LiveText.moving("{countdown:uber_order}", at(1), watches))
+        assertFalse(LiveText.moving("No live part", at(1), watches))
+    }
+
+    @Test
     fun theClockShowsTheTimeInTheZone() {
         assertEquals("It is 00:16:40", LiveText.render("It is {clock}", 1_000_000, emptyMap(), ZoneOffset.UTC))
     }

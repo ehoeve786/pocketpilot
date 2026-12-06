@@ -47,6 +47,28 @@ object LiveText {
             }
         }
 
+    /**
+     * True while [text] will read differently a second from [nowMillis]: it shows the clock, a stopwatch that is running,
+     * or a countdown that is running and not yet at zero. A paused stopwatch and a finished countdown hold still until
+     * their stopwatch changes, so they need no redraw.
+     */
+    fun moving(
+        text: String,
+        nowMillis: Long,
+        stopwatches: Map<String, Stopwatch>,
+    ): Boolean =
+        TOKEN.findAll(text).any { match ->
+            val (kind, name, seconds) = match.destructured
+            val watch = stopwatches[name]
+            when {
+                match.value == "{clock}" -> true
+                watch?.startedAtMillis == null -> false
+                kind == "stopwatch" -> true
+                seconds.isEmpty() -> false
+                else -> seconds.toLong() * MS_PER_SECOND > watch.millis(nowMillis)
+            }
+        }
+
     /** "4:07" under an hour, "1:04:07" from an hour on. */
     fun duration(millis: Long): String {
         val total = millis / MS_PER_SECOND

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Where the running [PocketPilotA11yService] and its event stream meet the backends. The system
@@ -107,6 +108,14 @@ object A11yBridge {
             ?: contentDescription?.toString()?.takeIf { it.contains(text, ignoreCase = true) }
     }
 
+    /** The window changes that can put another app in front: [appPackage] reads which window is active, focused or on top. */
+    private const val FRONT_APP_CHANGES =
+        AccessibilityEvent.WINDOWS_CHANGE_ADDED or
+            AccessibilityEvent.WINDOWS_CHANGE_REMOVED or
+            AccessibilityEvent.WINDOWS_CHANGE_ACTIVE or
+            AccessibilityEvent.WINDOWS_CHANGE_FOCUSED or
+            AccessibilityEvent.WINDOWS_CHANGE_LAYER
+
     private const val MAX_TEXT_DEPTH = 40
     private const val MAX_TEXTS = 300
 
@@ -143,7 +152,30 @@ object A11yBridge {
         if (watchingText == watching && screenReadMillis == readMillis) return
         watchingText = watching
         screenReadMillis = readMillis
+        // A new watch reads the screen once whatever changed; a stopped one keeps nothing.
+        changedPackages.clear()
+        windowsChanged = watching
         applyListenPlan()
+    }
+
+    /** Packages whose content changed since the text watch last asked; filled only while it is watching. */
+    private val changedPackages = ConcurrentHashMap.newKeySet<String>()
+
+    /** A window opened, closed or moved since the text watch last asked, so the window in front may be another one. */
+    @Volatile
+    private var windowsChanged = false
+
+    /**
+     * False when everything since the last call was content changing in packages [wanted] refuses, such as a map
+     * redrawing in an app no rule names: the window in front then holds nothing new to search, and fetching it would
+     * wake that app for nothing. Read by the one "text appears on screen" watch.
+     */
+    fun screenTextMayHaveChanged(wanted: (String) -> Boolean): Boolean {
+        val windows = windowsChanged
+        windowsChanged = false
+        val packages = changedPackages.toList()
+        changedPackages.removeAll(packages.toSet())
+        return windows || packages.any(wanted)
     }
 
     /** The screen turned on or off. A text watch does not ask for redraws while it is off. */
@@ -238,12 +270,23 @@ object A11yBridge {
         }
         // Going home or to another app can change the windows without a state event naming the new app,
         // so the front app is also read from the windows themselves.
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+        // A window that only moved, resized or changed its title leaves the same app in front and is not looked up.
+        // An event that does not say what changed is looked up as before.
+        val windows = event.windowChanges
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED && (windows == 0 || windows and FRONT_APP_CHANGES != 0)) {
             current.value?.let { service -> appPackage(service)?.let { windowPackage.value = it } }
         }
         // Our own overlays (a countdown, the control pill) redraw on a timer. Counting that as the screen changing
         // would keep a text watch walking the app in front once a second even when that app is still.
         if (!own) {
+            if (watchingText) {
+                val pkg = event.packageName?.toString()
+                if (pkg != null && event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+                    changedPackages.add(pkg)
+                } else {
+                    windowsChanged = true
+                }
+            }
             lastChangeAt = SystemClock.uptimeMillis()
             changes.value += 1
         }

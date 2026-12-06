@@ -42,6 +42,8 @@ class Calendars(
 ) {
     private var emit: ((TriggerEvent) -> Unit)? = null
     private var observer: ContentObserver? = null
+    private val main = Handler(Looper.getMainLooper())
+    private val reschedule = Runnable { schedule() }
 
     @Volatile private var lastCheck = 0L
 
@@ -165,6 +167,7 @@ class Calendars(
         if (emit == null) {
             observer?.let { context.contentResolver.unregisterContentObserver(it) }
             observer = null
+            main.removeCallbacks(reschedule)
             cancelAlarm()
             prefs.edit().remove(KEY_LAST_CHECK).apply()
             return
@@ -179,8 +182,12 @@ class Calendars(
             catchUp = lastCheck < now
             if (!catchUp) prefs.edit().putLong(KEY_LAST_CHECK, now).apply()
             observer =
-                object : ContentObserver(Handler(Looper.getMainLooper())) {
-                    override fun onChange(selfChange: Boolean) = schedule()
+                object : ContentObserver(main) {
+                    // A sync reports many changes in a row; the next event is looked up once, after they stop.
+                    override fun onChange(selfChange: Boolean) {
+                        main.removeCallbacks(reschedule)
+                        main.postDelayed(reschedule, CHANGE_SETTLE_MS)
+                    }
                 }.also { context.contentResolver.registerContentObserver(CalendarContract.CONTENT_URI, true, it) }
         }
         if (catchUp) onAlarm() else schedule()
@@ -294,6 +301,7 @@ class Calendars(
         private const val HOUR_MS = 3_600_000L
         private const val DAY_MS = 86_400_000L
         private const val CATCH_UP_MS = 3_600_000L
+        private const val CHANGE_SETTLE_MS = 1_500L
         private const val PREFS = "calendar_trigger"
         private const val KEY_LAST_CHECK = "last_check"
         private val UTC_ZONE: ZoneId = ZoneId.of("UTC")

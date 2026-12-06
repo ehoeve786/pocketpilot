@@ -40,6 +40,7 @@ import java.net.ConnectException
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
 
 /** Where PocketPilot's own privileged process stands, shown in Settings and Doctor. */
 data class BuiltInStatus(
@@ -75,6 +76,12 @@ class PrivilegedStarter(
     private val lock = Mutex()
     private var retry: Job? = null
     private var failures = 0
+
+    /** The Wi-Fi networks the phone is on now, kept by the callback [init] registers. */
+    private val wifiNetworks = ConcurrentHashMap.newKeySet<Network>()
+
+    /** True once that callback is registered; until then the Wi-Fi state is unknown and retries run as usual. */
+    @Volatile private var wifiWatched = false
 
     private val mutableStatus = MutableStateFlow(BuiltInStatus(if (paired) BuiltInStatus.Phase.STOPPED else BuiltInStatus.Phase.NOT_PAIRED))
     val status: StateFlow<BuiltInStatus> = mutableStatus.asStateFlow()
@@ -133,10 +140,16 @@ class PrivilegedStarter(
             NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(),
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
+                    wifiNetworks += network
                     if (paired && !running()) schedule(WIFI_DELAY_MS)
+                }
+
+                override fun onLost(network: Network) {
+                    wifiNetworks -= network
                 }
             },
         )
+        wifiWatched = true
     }
 
     /**
@@ -185,7 +198,11 @@ class PrivilegedStarter(
                 failures++
                 val problem = result.exceptionOrNull()?.message ?: "Could not start"
                 mutableStatus.value = BuiltInStatus(BuiltInStatus.Phase.STOPPED, problem)
-                schedule(RETRY_DELAYS_MS[minOf(failures, RETRY_DELAYS_MS.size) - 1])
+                // Wireless debugging needs Wi-Fi, so without it a retry can only fail again. Wi-Fi coming back starts the
+                // process (see init), as does the owner unlocking the phone.
+                if (tcpMode || !wifiWatched || wifiNetworks.isNotEmpty()) {
+                    schedule(RETRY_DELAYS_MS[minOf(failures, RETRY_DELAYS_MS.size) - 1])
+                }
             }
             result
         }
