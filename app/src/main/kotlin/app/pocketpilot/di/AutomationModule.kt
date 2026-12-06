@@ -59,6 +59,8 @@ import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.ElementsIntoSet
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.io.File
 import javax.inject.Singleton
 
@@ -183,7 +185,13 @@ object AutomationModule {
         // A floating text's tap starts a rule through the runtime, which needs the host first.
         var runtime: AutomationRuntime? = null
         val floatingTexts =
-            FloatingTexts(context, scope, { store.data.value.stopwatches }, { id -> runtime?.startRule(id, "Floating text tapped") })
+            FloatingTexts(
+                context,
+                scope,
+                { store.data.value.stopwatches },
+                store.data.map { it.stopwatches }.distinctUntilChanged(),
+                { id -> runtime?.startRule(id, "Floating text tapped") },
+            )
         val host =
             AndroidAutomationHost(
                 context = context,

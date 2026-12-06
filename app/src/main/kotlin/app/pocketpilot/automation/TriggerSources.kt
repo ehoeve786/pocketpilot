@@ -93,6 +93,7 @@ class TriggerSources(
     var screenReadMillis = AutomationSettings.DEFAULT_SCREEN_READ_MILLIS
 
     private var receiver: BroadcastReceiver? = null
+    private var batteryReceiver: BroadcastReceiver? = null
     private var packageReceiver: BroadcastReceiver? = null
     private val callbacks = mutableListOf<ConnectivityManager.NetworkCallback>()
     private var audioCallback: AudioDeviceCallback? = null
@@ -176,6 +177,7 @@ class TriggerSources(
             settingsWatch = "autorotate.changed" in types || "accessibility.changed" in types,
             photosWatch = "photo.taken" in types,
         )
+        watchBattery("battery.level" in types || "battery.temperature" in types)
         watchKeys("volume.button" in types || "media.button" in types)
         watchClicks("screen.click" in types)
         watchAddresses("ip.changed" in types)
@@ -213,6 +215,7 @@ class TriggerSources(
         places.watch(emptyList())
         sensors.stop()
         hardware.stop()
+        watchBattery(false)
         watchKeys(false)
         watchClicks(false)
         watchAddresses(false)
@@ -241,6 +244,27 @@ class TriggerSources(
         audioCallback = null
         jobs.forEach { it.cancel() }
         jobs.clear()
+    }
+
+    /**
+     * Battery level and temperature. The broadcast comes with every change of level, temperature or voltage, so it is
+     * listened to only while a rule uses one of the two triggers.
+     */
+    private fun watchBattery(on: Boolean) {
+        if (!on) {
+            unregister(batteryReceiver)
+            batteryReceiver = null
+            return
+        }
+        if (batteryReceiver != null) return
+        // Registering delivers the current reading, which is the baseline: the level is already known and the first
+        // temperature only sets what later ones are compared with.
+        lastLevel = phone.batteryLevel()
+        lastCelsius = null
+        // The engine compares a level with the one before it. One left from an earlier watch is long out of date, and
+        // a crossing made while no rule listened is not a crossing now; an event without a level replaces it.
+        emit(TriggerEvent("battery.level"))
+        batteryReceiver = systemReceiver().also { register(it, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }
     }
 
     private fun unregister(receiver: BroadcastReceiver?) {
@@ -424,9 +448,15 @@ class TriggerSources(
             scope.launch {
                 var shown = emptySet<String>()
                 var lastPackage: String? = null
+                var first = true
                 A11yBridge.changeCount.sample(period).collect {
                     // The screen is off: nothing new can be read, and a map left in front would keep this searching.
                     if (!context.getSystemService(PowerManager::class.java).isInteractive) return@collect
+                    // Another app redrawing (a video, a map no rule names) leaves nothing new to find in front.
+                    // The first check of a new watch reads whatever is in front now.
+                    val changed = A11yBridge.screenTextMayHaveChanged(readable)
+                    if (!changed && !first) return@collect
+                    first = false
                     val (pkg, now) = A11yBridge.frontWindowMatches(texts, wanted = readable) ?: return@collect
                     if (pkg != lastPackage) {
                         shown = emptySet()
@@ -486,7 +516,6 @@ class TriggerSources(
                 Intent.ACTION_USER_PRESENT,
                 Intent.ACTION_POWER_CONNECTED,
                 Intent.ACTION_POWER_DISCONNECTED,
-                Intent.ACTION_BATTERY_CHANGED,
                 Intent.ACTION_AIRPLANE_MODE_CHANGED,
                 Intent.ACTION_TIMEZONE_CHANGED,
                 Intent.ACTION_TIME_CHANGED,

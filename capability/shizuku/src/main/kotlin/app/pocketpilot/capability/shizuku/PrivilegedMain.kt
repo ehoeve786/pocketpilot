@@ -17,11 +17,11 @@ import kotlin.system.exitProcess
  * `app_process` with PocketPilot's APK on the class path, so it runs as the shell user like a Shizuku user
  * service, without Shizuku. It hands a [PrivilegedService] binder to the app through [PrivilegedBinderProvider]
  * and hands it again whenever the app restarts. It exits when PocketPilot is updated or removed, since it would
- * otherwise keep running the old code.
+ * otherwise keep running the old code; it looks for the APK whenever the app's process ends.
  */
 object PrivilegedMain {
     private const val TAG = "PocketPilotPrivileged"
-    private const val APK_CHECK_MS = 10_000L
+    private val APK_RECHECKS_MS = longArrayOf(10_000L, 60_000L, 300_000L)
     private const val FIRST_RETRY_MS = 1_000L
     private const val MAX_RETRY_MS = 60_000L
 
@@ -44,20 +44,22 @@ object PrivilegedMain {
         val handler = Handler(Looper.getMainLooper())
 
         val service = PrivilegedService().apply { allowedUid = uid }
-        val sender = BinderSender(handler, packageName, token, service)
-        sender.send()
-
-        val watchApk =
-            object : Runnable {
-                override fun run() {
-                    if (!apk.exists()) {
-                        Log.i(TAG, "PocketPilot was updated or removed; exiting")
-                        exitProcess(0)
-                    }
-                    handler.postDelayed(this, APK_CHECK_MS)
+        // An update or a removal always ends the app's process, so the APK is looked for when that happens and a few
+        // times after, in case Android removes the old file late, instead of every ten seconds for as long as this runs.
+        val checkApk =
+            Runnable {
+                if (!apk.exists()) {
+                    Log.i(TAG, "PocketPilot was updated or removed; exiting")
+                    exitProcess(0)
                 }
             }
-        handler.post(watchApk)
+        val sender =
+            BinderSender(handler, packageName, token, service) {
+                checkApk.run()
+                handler.removeCallbacks(checkApk)
+                APK_RECHECKS_MS.forEach { handler.postDelayed(checkApk, it) }
+            }
+        sender.send()
         Log.i(TAG, "Started as uid ${Process.myUid()} for $packageName")
         Looper.loop()
     }
@@ -68,6 +70,8 @@ object PrivilegedMain {
         private val packageName: String,
         private val token: String,
         private val service: IBinder,
+        /** Called before each send: at the start, after the app's process died, and on every retry. */
+        private val beforeSend: () -> Unit,
     ) {
         private var wait = FIRST_RETRY_MS
 
@@ -75,6 +79,7 @@ object PrivilegedMain {
         private var appToken: IBinder? = null
 
         fun send() {
+            beforeSend()
             val reply = runCatching { ProviderCall.call("$packageName.privileged", PrivilegedBinderProvider.METHOD_SEND, bundle()) }
             val app = reply.getOrNull()?.getBinder(PrivilegedBinderProvider.EXTRA_APP)
             if (app == null) {

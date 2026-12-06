@@ -94,6 +94,9 @@ class WireGuardProvider(
         if (enabled) start()
     }
 
+    /** Reads the status again now: the phone's network came back or the owner opened the app, so a slowed read is behind. */
+    fun readSoon() = poll.poke()
+
     @Synchronized
     override fun start() {
         val config = secrets.get(SECRET_CONFIG) ?: return
