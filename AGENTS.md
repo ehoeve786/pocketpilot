@@ -3,7 +3,7 @@
 Read this file, then [CLAUDE.md](CLAUDE.md) and [README.md](README.md), before editing.
 
 - [README.md](README.md) is the public product and build overview. Do not treat this file as a second copy of it.
-- [HANDOFF.md](HANDOFF.md) is the current state, what is on the owner's phone, the ordered to-do list with acceptance criteria, and open questions for the owner. Any agent (Claude, Codex, Grok or another) should be able to pick up a to-do from it cold. Its [PocketPilot Bot work log](HANDOFF.md#pocketpilot-bot-work-log) is the dated record of that assistant's changes; the same table is [below](#pocketpilot-bot-work-log).
+- [HANDOFF.md](HANDOFF.md) is the current state, what is on the owner's phone, the ordered to-do list with acceptance criteria, and open questions for the owner. Any agent (Claude, Codex, Grok or another) should be able to pick up a to-do from it cold. TODO 10 proposes an inter-agent relay (`agent.post`, `agent.read`) on the existing MCP server and is not built. Its [PocketPilot Bot work log](HANDOFF.md#pocketpilot-bot-work-log) is the dated record of that assistant's changes; the same table is [below](#pocketpilot-bot-work-log).
 - [CLAUDE.md](CLAUDE.md) holds the repository notes: module rules, build limits, resource prefixes, the privileged process, and where tests live. Follow it; do not rewrite it from here.
 - Product and technical detail lives in the Claude Doc linked from [CLAUDE.md](CLAUDE.md) ("PocketPilot: Repository and Technical Specification"), not in this repo.
 - Older product history is in [CHANGELOG.md](CHANGELOG.md).

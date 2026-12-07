@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-07 17:53 Z**, this change (AGENTS.md Conventions), written on `main` at `d0c9afc` ([#236](https://github.com/ehoeve786/pocketpilot/pull/236)).
+**Last updated: 2026-12-07 17:56 Z**, this change (TODO 10, inter-agent relay proposal), written on `main` at `c42c54d`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -146,11 +146,15 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
 9. *(raised ≈2026-12-07 14:45 Z)* **Explain the transient memory spike.** On 2026-12-07 the app (pid 30881) went from RES 190M to 569M, with SHR 106M to 451M, during a `top` call after large `adb.logs`/`dumpsys` calls, then back to 181M within minutes. Java heap stayed small (41 MB used). Command output is filtered and capped at 60,000 characters in the privileged process, so the app never holds a whole log.
    - Next time it happens, capture `dumpsys meminfo app.pocketpilot.oss` and, if allowed, the process's `smaps_rollup` while it is high, through `adb.query`.
    - Accepted when: the mapping that grows is named (a file, `ashmem`, graphics, or binder) and either a fix is filed here or it is recorded as harmless.
+10. *(raised 2026-12-07)* **Optional: inter-agent message relay on the MCP server.** A proposal only. Nothing here is built. Add MCP tools `agent.post` and `agent.read`. They write to and read from a small on-phone queue, a file or a SQLite table. Any MCP client (Claude, Grok, or another) could then leave messages for the others through PocketPilot's existing streamable HTTP server, with its bearer auth.
+   - The queue lives in the app's private storage and is not exposed to other apps.
+   - Wake-up is unresolved. PocketPilot has no way to ping an external agent when a message lands. The other side has to poll `agent.read`, or a webhook-out would need to be added.
+   - Accepted when: both tools appear in the MCP tool list; a unit test covers the post/read round trip; messages are isolated per connected client or shared by an explicit channel name; CI is green.
 
 ### Open questions for the owner
 
 - Close Dependabot #226 and do the combined Kotlin/KSP/AGP/Hilt bump in TODO 1?
-- Which of the optional TODOs (2, 3, 5) are worth doing?
+- Which of the optional TODOs (2, 3, 5, 10) are worth doing?
 
 ### Device state
 
