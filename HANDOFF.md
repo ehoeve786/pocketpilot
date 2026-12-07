@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it.
 
-**Last updated: 2026-12-07 15:40 Z**, at `main` after [#233](https://github.com/ehoeve786/pocketpilot/pull/233) (`f4176d8`).
+**Last updated: 2026-12-07 16:20 Z**, at `main` after [#234](https://github.com/ehoeve786/pocketpilot/pull/234) (`f6012f5`).
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -120,6 +120,21 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
 4. *(raised at each merge: #230 2026-12-04 17:33 Z, #232 2026-12-05 22:43 Z, #233 2026-12-06 22:00 Z)* **Check the open on-device items** listed under Current state.
 5. *(raised ≈2026-12-05 20:00 Z)* **Optional: Samsung bug report on the batterystats counters,** with the evidence above. Get a `dumpsys batterystats --checkin` and `top` pair a few minutes apart, plus a counter that survives a full charge.
 6. *(raised ≈2026-12-07 14:46 Z, relayed by the Dispatcher session)* **Screen-off drain** was about 92 mAh/h against a baseline of about 65. Re-measure with #233 installed, using `device.battery_usage` and the screen-off drain in `dumpsys batterystats`, before looking for more. Also check that the Tesla app's Bluetooth reconnects stay at 0 (see Device state).
+7. *(raised ≈2026-12-07 14:45 Z, from the Dispatcher's diagnostics)* **Cap `PrivilegedService.run()` output.** `run()` (`capability/shizuku/.../PrivilegedService.kt`, the `pp-output` reader) reads a command's whole output with `readText()` before callers trim it. It is used by `dumpPackage` (then `AppAdminParsers.trimDump`, 200,000 characters), `appOps`, `startIntent` and the settings commands. It runs in the privileged process (uid 2000), not the app.
+   - Read with a cap, draining the rest so the process never blocks on a full pipe, as `readCapped` already does for `runShell`.
+   - Pick the cap so `trimDump` still finds the sections it keeps. `dumpsys package` for Settings is very large, and the permission sections come late, so cap well above 200,000 characters or move the trimming into the read.
+   - Accepted when: `app.permissions` and `app.activities` still work for Settings (`com.android.settings`) and one ordinary app on the owner's phone; a unit test covers the capped read if it moves into a pure Kotlin helper; CI is green.
+8. *(raised ≈2026-12-07 14:45 Z)* **`device.battery_usage`: say how long the stats cover.** Right after a full charge the stats are minutes old, and the CPU checks flag almost everything. Add a line such as "Stats reset N minutes ago; per-app figures are unreliable this soon" when the time on battery (`l,bt`) is short.
+   - Pick the threshold (for example 60 minutes) and keep the CPU checks running.
+   - Accepted when: a `core:tools` test covers the line below and above the threshold, and the existing #231/#232 tests still pass.
+9. *(raised ≈2026-12-07 14:45 Z)* **Explain the transient memory spike.** On 2026-12-07 the app (pid 30881) went from RES 190M to 569M, with SHR 106M to 451M, during a `top` call after large `adb.logs`/`dumpsys` calls, then back to 181M within minutes. Java heap stayed small (41 MB used). Command output is filtered and capped at 60,000 characters in the privileged process, so the app never holds a whole log.
+   - Next time it happens, capture `dumpsys meminfo app.pocketpilot.oss` and, if allowed, the process's `smaps_rollup` while it is high, through `adb.query`.
+   - Accepted when: the mapping that grows is named (a file, `ashmem`, graphics, or binder) and either a fix is filed here or it is recorded as harmless.
+
+### Open questions for the owner
+
+- Close Dependabot #226 and do the combined Kotlin/KSP/AGP/Hilt bump in TODO 1?
+- Which of the optional TODOs (2, 3, 5) are worth doing?
 
 ### Device state
 
