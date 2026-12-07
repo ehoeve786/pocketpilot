@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it.
 
-**Last updated: 2026-12-07 15:05 Z**, at `main` after [#233](https://github.com/ehoeve786/pocketpilot/pull/233) (`f4176d8`).
+**Last updated: 2026-12-07 15:10 Z**, at `main` after [#233](https://github.com/ehoeve786/pocketpilot/pull/233) (`f4176d8`).
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -119,7 +119,15 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
 3. *(raised 2026-12-05 22:43 Z, at the #232 merge)* **Optional: tune the #232 thresholds** (300 s, 10×, 60 s) against the owner's phone over a full charge cycle.
 4. *(raised at each merge: #230 2026-12-04 17:33 Z, #232 2026-12-05 22:43 Z, #233 2026-12-06 22:00 Z)* **Check the open on-device items** listed under Current state.
 5. *(raised ≈2026-12-05 20:00 Z)* **Optional: Samsung bug report on the batterystats counters,** with the evidence above. Get a `dumpsys batterystats --checkin` and `top` pair a few minutes apart, plus a counter that survives a full charge.
-6. *(raised in the Dispatcher summary, received 2026-12-07 14:46 Z)* **Screen-off drain** was about 92 mAh/h against a baseline of about 65. Re-measure with #233 installed, using `device.battery_usage` and the screen-off drain in `dumpsys batterystats`, before looking for more.
+6. *(raised ≈2026-12-07 14:46 Z, relayed by the Dispatcher session)* **Screen-off drain** was about 92 mAh/h against a baseline of about 65. Re-measure with #233 installed, using `device.battery_usage` and the screen-off drain in `dumpsys batterystats`, before looking for more. Also check that the Tesla app's Bluetooth reconnects stay at 0 (see Device state).
+
+### Device state
+
+These phone settings were changed during the battery work, through PocketPilot or by the owner. Times were relayed by the Dispatcher session and are approximate.
+
+- Tesla app: background location revoked ≈2026-12-05 02:30 Z, and Bluetooth permissions revoked ≈2026-12-06 evening. Tessie handles the phone key instead.
+- Always-on display turned off ≈2026-12-06.
+- PocketPilot stays **Unrestricted** and exempt from battery optimization; automations, MCP and overlays need that.
 
 ### Build and test
 
@@ -135,60 +143,8 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
   - "Submit the Gradle dependency graph".
 - **On device:** install the release APK. Shizuku, Accessibility and screen capture are checked by hand (see the task suite in the spec). Through the PocketPilot MCP server, `device.battery_usage`, `adb.query` and `automation.history` are the main diagnostics.
 
----
+## Related repos
 
-## Cross-project status (Dispatcher summary, 2026-12-07)
-
-> Copied verbatim from the Dispatcher session (received 2026-12-07 14:46 Z), except for the corrections and timestamps marked *[PocketPilot session: …]*. PR times are GitHub opened → merged. Times marked "(Dispatcher ≈)" were relayed and could not be checked here. Open items with no other time were raised by 2026-12-07 14:46 Z, the time of the summary.
-
-Projects: CANLens (Android CAN tool), DashPilot (dash apps + bridge; also owns dashkit-firmware), PocketPilot (Android phone MCP), SecureRemote (SSH MCP). Hardware: DashKit (ESP32) on the C3X (comma, IQ.Pilot) by USB; dashkitd at /data/tools/dashkitd.py.
-
-### Done
-- Battery and leak review:
-  - CANLens #35–#39; PocketPilot #229 (Uber automation loop), #230; SecureRemote #92 (C3X keepalive 5 s). *[PocketPilot session: CANLens #35 2026-12-04 14:06 Z → 14:11 Z … #39 17:18 Z → 17:24 Z; PocketPilot #229 2026-12-04 13:48 Z, #230 17:33 Z (merged); SecureRemote #92 2026-12-04 17:25 Z → 17:33 Z.]*
-  - DashPilot #21–#26, #28 (revert of LeakCanary #27, which crashed release builds), #29–#31. *[PocketPilot session: #21–#25 opened 2026-12-04 17:33 Z, merged 17:44 Z; #26 merged 18:03 Z; #27 merged 18:29 Z; #28 merged 18:46 Z; #29 merged 2026-12-05 00:45 Z; #30 and #31 merged 00:57 Z.]*
-  - *[PocketPilot session: also merged, not in the summary: PocketPilot #233 (remaining background wakeups) 2026-12-06 21:52 Z → 22:00 Z; CANLens #40 (cheaper hot paths) 2026-12-06 21:51 Z → 21:54 Z; SecureRemote #93 (background polls) 2026-12-06 21:53 Z → 21:59 Z; SecureRemote #94 (CI build names) 2026-12-07 14:42 Z → 14:48 Z. DashPilot #32 and #33 ("[CI build]" PRs, 2026-12-06 15:43 Z and 15:55 Z) were closed without merging.]*
-  - *[PocketPilot session: also PocketPilot #233 (`f4176d8`), the remaining background wakeups.]*
-- PocketPilot device.battery_usage:
-  - #231: compares the estimates with the real drain. *[PocketPilot session: 2026-12-05 20:40 Z → 20:48 Z.]*
-  - #232: flags impossible per-uid CPU. *[PocketPilot session: it also flags "likely overcounted" CPU, more than 10× the app's live pace. 2026-12-05 22:29 Z → 22:43 Z.]*
-  - Finding: on the owner's S23 Ultra (Android 17) the per-uid CPU counters are broken: they survive full-charge resets and jump by thousands of hours. This is a platform bug, not an app bug. *[PocketPilot session: the jump measured here was about 300,000 s (about 83 h) within minutes; the estimates summed to 32,499 mAh against 2,966 mAh drained. Found ≈2026-12-05 20:00 Z.]*
-- Phone configuration: Tesla app background location revoked and its Bluetooth permissions revoked (Tessie handles the phone key); always-on display off. *[PocketPilot session: background location ≈2026-12-05 02:30 Z; always-on display off ≈2026-12-06 (day); Bluetooth revoked ≈2026-12-06 evening (all Dispatcher ≈).]*
-- DashKit firmware install through the comma:
-  - CANLens #41–#43: TCP 62402 with token auth, the "S" handshake, progress view and foreground service. *[PocketPilot session: #41 2026-12-06 23:41 Z → 23:50 Z; #42 2026-12-07 00:00 Z → 00:03 Z; #43 00:15 Z → 00:17 Z. Also merged: #44 (DashKit log during install) 01:31 Z; #45 (install reads update and boot lines) 01:44 Z → 01:47 Z.]*
-  - dashkitd.py is edited in place on the C3X and is NOT in git. Backups: dashkitd.py.pre-ota, dashkitd.py.ota-v3.
-  - The first install failed: all chunks K-acked, no O line, came back on the old build. Likely a 3 KB lanes_task stack overflow in esp_ota_end. *[PocketPilot session: ≈2026-12-07 00:31 Z (Dispatcher ≈).]*
-  - Firmware fix on dashkit-firmware fix/usb-ota-stack-and-boot-log @ 36429f8: 8 KB update task, boot/partition G line, O-line flush, BLE-OTA owner plus 30 s timeout. *[PocketPilot session: commit ≈2026-12-07 01:36 Z (Dispatcher ≈). dashkit-firmware #14, "ota: USB update in its own task, logged; BLE update ends with its phone", was opened 01:37 Z and merged 01:38 Z. Dispatcher confirmed #14 is 36429f8 and that it is flashed (≈02:04 Z); see open item 2.]*
-- Charging "Limited by" (DashPilot #34): *[PocketPilot session: 2026-12-07 02:33 Z → merged 02:42 Z.]*
-  - BMS_chargeCurrentLimitMode (0x472) == 6 → Cold battery.
-  - Otherwise, current within max(3 A, 2%) of BMS_voltageRegCurrentTarget (0x472) → Battery.
-  - Uses 0x312 heat target and min pack temperature; removes the 20 °C cut-off and the misleading "Up to 259 kW" (BMS_chgPowerAvailable).
-  - Recordings: can-log-comma-2026-12-06-191317 and -192735 (Download/CANLens/comma on the phone).
-
-### Open / to do
-1. Dashboard lag (two phones on the DashKit) — awaiting owner approval:
-   - Firmware: 1a per-device BLE drop counters; 1b STREAM_PKTS 3→8; 1c latest-value-per-ID; 1d 15–30 ms connection interval; 1e sticky primary plus round-robin.
-   - Apps: 2a BlinkerHold 1000→500 ms, Ambient blinker on the lamp phase; 2b lightStatus in the background filter.
-   - Then the drive test plan (baseline, iPhone alone, Android foreground, blinker off, wake test).
-2. DashKit OTA: *(raised ≈2026-12-07 00:31 Z, at the failed first install)* done (merged #14 01:38Z, flashed ≈02:04Z); remaining: verify an install through the comma on the new firmware.
-   - *[Dispatcher, relayed 2026-12-07 15:01 Z: the C3X stream read over SSH at ≈14:55 Z showed "V,Dec  7 2026 01:35:00", booted ≈02:04 Z.]*
-   - For that comma install, still applies:
-     - dashkitd must hold all other writers (sport_kd etc.) during the transfer, wait ≥15 s after the restart, reopen without toggling DTR/RTS, and report the boot reset reason.
-     - Optional: short sha in PROJECT_VER and the V line; a release job publishing dashkit-firmware.bin plus .sha256.
-3. Put /data/tools/dashkitd.py under version control.
-4. Charging limits: *[PocketPilot session: raised with DashPilot #34 and the 2026-12-06 19:13 and 19:27 recordings (file-name times, time zone not stated).]*
-   - Map the taper. userChargeCurrentLimitMode looks like 2 = cold, 0 = normal, 3 = "Battery Almost Full" (seen once, at 81%); needs a full-session recording.
-   - Follow-up PR for wording that matches the car.
-   - Widen the no-mode fallback margin to about 5 °C (the pack was 4.25 °C under target at release).
-   - Investigate 0x27D CP_dcChargeLimits: one constant frame on all 4 buses, so the station-limit flag is suspect.
-5. hephaestusd bug: Panda.can_recv() got an unexpected keyword 'timeout_ms'. Not yet routed.
-6. DashPilot: residual Activity leak (2 Activities after recreation); optional upstream PRs a–d; LeakCanary option (b).
-7. PocketPilot: coordinated Kotlin bump or close dependabot #226; optional folding of isolated uids in battery_usage. *[PocketPilot session: details in TODO 1–2 above. #226 opened 2026-12-01 03:33 Z; isolated uids raised ≈2026-12-05 20:00 Z.]*
-8. Battery follow-up:
-   - Screen-off drain ~92 mAh/h vs ~65 baseline.
-   - Confirm the Tesla BLE reconnects stay at 0.
-   - Optional Samsung bug report on the batterystats counters. *[PocketPilot session: raised ≈2026-12-05 20:00 Z.]*
-
-### Working rules
-- Pushes, PRs, merges, deletes and firmware flashing need the owner's confirmation in the owning session; relayed approvals don't count.
-- Never put personal details (email, location) in commits or external requests.
+- **CANLens**, **DashPilot** and **SecureRemote** are the owner's other projects. Their status lives in their own repos (each has its own `HANDOFF.md`), not here.
+- A coordinating "Dispatcher" session uses PocketPilot's MCP server (`device.battery_usage`, `adb.query`, settings) for phone-side checks for CANLens and DashPilot.
+- Pushes, PRs, merges and deletes need the owner's confirmation in the session that owns the repo. Approvals relayed from another session don't count.

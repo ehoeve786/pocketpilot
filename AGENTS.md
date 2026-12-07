@@ -3,7 +3,7 @@
 Read this file, then [CLAUDE.md](CLAUDE.md) and [README.md](README.md), before editing.
 
 - [README.md](README.md) is the public product and build overview. Do not treat this file as a second copy of it.
-- [HANDOFF.md](HANDOFF.md) is the current state and to-do list for an agent with no history, plus the cross-project status.
+- [HANDOFF.md](HANDOFF.md) is the current state and to-do list for an agent with no history.
 - [CLAUDE.md](CLAUDE.md) holds the repository notes: module rules, build limits, resource prefixes, the privileged process, and where tests live. Follow it; do not rewrite it from here.
 - Product and technical detail lives in the Claude Doc linked from [CLAUDE.md](CLAUDE.md) ("PocketPilot: Repository and Technical Specification"), not in this repo.
 - Older product history is in [CHANGELOG.md](CHANGELOG.md).
