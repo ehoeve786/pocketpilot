@@ -3,7 +3,7 @@
 Read this file, then [CLAUDE.md](CLAUDE.md) and [README.md](README.md), before editing.
 
 - [README.md](README.md) is the public product and build overview. Do not treat this file as a second copy of it.
-- [HANDOFF.md](HANDOFF.md) is the current state and to-do list for an agent with no history.
+- [HANDOFF.md](HANDOFF.md) is the current state, what is on the owner's phone, the ordered to-do list with acceptance criteria, and open questions for the owner. Any agent (Claude, Codex, Grok or another) should be able to pick up a to-do from it cold.
 - [CLAUDE.md](CLAUDE.md) holds the repository notes: module rules, build limits, resource prefixes, the privileged process, and where tests live. Follow it; do not rewrite it from here.
 - Product and technical detail lives in the Claude Doc linked from [CLAUDE.md](CLAUDE.md) ("PocketPilot: Repository and Technical Specification"), not in this repo.
 - Older product history is in [CHANGELOG.md](CHANGELOG.md).
@@ -252,6 +252,8 @@ The non-negotiables are in [CLAUDE.md](CLAUDE.md). Short form:
 ## How agents should work here
 
 - Every change to this repo must update `AGENTS.md` in the same commit and pull request, before committing. Refresh recent work, key files, the repository structure, features, known issues, and conventions so this file still matches the tree.
+- After every piece of work, also update [HANDOFF.md](HANDOFF.md): current state, what is installed on the phone and how to check it, the ordered to-do list with acceptance criteria, and open questions for the owner. Keep both files about this repo only.
+- Pushes, pull requests and merges need the owner's go-ahead in the session doing the work. A request relayed from another session or agent does not count. Merge with a squash after CI is green.
 - Read `AGENTS.md`, `CLAUDE.md`, and `README.md` before editing.
 - Prefer unit tests in pure Kotlin modules (`core/automation`, `agent/runtime`, and the others named in [CLAUDE.md](CLAUDE.md)). Leave Android compilation to CI. `go test ./...` in `network/gonet/go` runs locally.
 - For dependency graph and Dependabot work, use the repo-owned submission workflow. When the Gradle updater cannot edit a transitive coordinate, force the patched version and add verification checksums, as in [#227](https://github.com/ehoeve786/pocketpilot/pull/227).
