@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-07 17:45 Z**, this change (PocketPilot Bot work log), written on `main` at `077741c` ([#235](https://github.com/ehoeve786/pocketpilot/pull/235)).
+**Last updated: 2026-12-07 17:53 Z**, this change (AGENTS.md Conventions), written on `main` at `d0c9afc` ([#236](https://github.com/ehoeve786/pocketpilot/pull/236)).
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -107,7 +107,7 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
   - If one `when` branch body has braces or spans several lines, every branch needs braces.
   - Keep lines to 140 characters or fewer.
   - Break chained calls with a multiline lambda one call per line.
-- **AGENTS.md must be updated in the same commit as any change**, and so should CHANGELOG.md "## Unreleased". Rename a PR's "Unmerged — …" heading to the merged form (`### [#N](…) — title (\`sha\`)`) in the next change.
+- The same-commit rules for `AGENTS.md`, CHANGELOG.md "## Unreleased", and a merged pull request's heading now live in [AGENTS.md Conventions](AGENTS.md#conventions).
 - **Merging:** auto-merge is disabled for the repo. Merge with `gh api -X PUT repos/ehoeve786/pocketpilot/pulls/N/merge -f merge_method=squash -f sha=<head>`, and only with the owner's go-ahead in your own session.
 - **Release APK:** use the artifact `pocketpilot-release` from the CI run on the PR head (`gh api repos/…/actions/artifacts/<id>/zip`). Check that the head's tree equals `main` after a squash merge.
 - **`adb.query` allowlist:** it refuses `ps -o …`, `/proc/<pid>/stat`, `ls /proc/<pid>/task` and `top -p 0`. `top -b -n 1 -p <pid>`, `top -u <uids>` and `-o PID,ETIME,TIME+,NAME` work. `adb.logs` refuses PocketPilot's own package (DENIED_BY_POLICY).

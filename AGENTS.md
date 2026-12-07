@@ -8,6 +8,24 @@ Read this file, then [CLAUDE.md](CLAUDE.md) and [README.md](README.md), before e
 - Product and technical detail lives in the Claude Doc linked from [CLAUDE.md](CLAUDE.md) ("PocketPilot: Repository and Technical Specification"), not in this repo.
 - Older product history is in [CHANGELOG.md](CHANGELOG.md).
 
+## Conventions
+
+- Update `AGENTS.md` in the same commit as any change to the repo.
+- Keep [CHANGELOG.md](CHANGELOG.md) "## Unreleased" current in that same commit.
+- When a pull request is merged, the next change renames its "Unmerged — …" heading in `AGENTS.md` to the merged form: ``### [#N](…) — title (`sha`)``.
+
+The non-negotiables are in [CLAUDE.md](CLAUDE.md). Short form:
+
+- Package root `app.pocketpilot`. Gradle paths mirror folders. New modules apply a `pocketpilot.*` convention plugin from `build-logic`, never the Android Gradle Plugin or Kotlin plugins directly.
+- No product flavors. The app is the OSS distribution (`app.pocketpilot.oss`); `FlavorModule` binds `PolicyProfile.OSS`.
+- Versions live only in `gradle/libs.versions.toml`. AGP, Kotlin, and KSP are bumped together.
+- Style is ktlint (`ktlint_official`, see `.editorconfig`). Run `./gradlew ktlintFormat` before committing.
+- Library modules prefix string and drawable resources with the module path (`feature_agent_`, `core_designsystem_`). Lint fails otherwise.
+- Prefer short, accurate commit messages and pull request descriptions.
+- When forcing a transitive dependency version, also record checksums in `gradle/verification-metadata.xml`, including `.module` files when verification rejects them.
+- Do not turn Automatic dependency submission back on. Fix the repo-owned workflow in `.github/workflows/dependency-submission.yml` instead.
+- Battery: reduce always-on accessibility and polling work. Leave the app Unrestricted. Battery optimization stays off because automations, MCP, and overlays need the process to keep running.
+
 ## Purpose
 
 PocketPilot is an Android app (`app.pocketpilot.oss`) that turns a phone into an MCP server AI clients can drive (Claude, ChatGPT, Gemini, and others) without root and without a tethered PC after setup. Access is Wireless debugging / Shizuku, Accessibility, and MediaProjection. Status is beta. License is Apache-2.0.
@@ -250,24 +268,9 @@ As of after [#227](https://github.com/ehoeve786/pocketpilot/pull/227):
 - On-device behaviour for Shizuku, Accessibility, and screen capture is checked by hand. Parser and command tests are what those modules have in CI.
 - Optional, after installing a battery-fix build: Samsung Device care / the app's battery share over a new charge cycle (the "battery issue" count moves only after that cycle); Courier Open Runs and Uber text or tap rules; MCP with the server notification up. [#224](https://github.com/ehoeve786/pocketpilot/pull/224) also calls out a tap that waits for the screen to settle, pairing that reads the wireless-debugging code, and a countdown overlay that freezes with the screen off and catches up.
 
-## Conventions
-
-The non-negotiables are in [CLAUDE.md](CLAUDE.md). Short form:
-
-- Package root `app.pocketpilot`. Gradle paths mirror folders. New modules apply a `pocketpilot.*` convention plugin from `build-logic`, never the Android Gradle Plugin or Kotlin plugins directly.
-- No product flavors. The app is the OSS distribution (`app.pocketpilot.oss`); `FlavorModule` binds `PolicyProfile.OSS`.
-- Versions live only in `gradle/libs.versions.toml`. AGP, Kotlin, and KSP are bumped together.
-- Style is ktlint (`ktlint_official`, see `.editorconfig`). Run `./gradlew ktlintFormat` before committing.
-- Library modules prefix string and drawable resources with the module path (`feature_agent_`, `core_designsystem_`). Lint fails otherwise.
-- Prefer short, accurate commit messages and pull request descriptions.
-- When forcing a transitive dependency version, also record checksums in `gradle/verification-metadata.xml`, including `.module` files when verification rejects them.
-- Do not turn Automatic dependency submission back on. Fix the repo-owned workflow in `.github/workflows/dependency-submission.yml` instead.
-- Battery: reduce always-on accessibility and polling work. Leave the app Unrestricted. Battery optimization stays off because automations, MCP, and overlays need the process to keep running.
-- Every change to this repo must update `AGENTS.md` in the same commit and pull request before committing. Details are in the next section.
-
 ## How agents should work here
 
-- Every change to this repo must update `AGENTS.md` in the same commit and pull request, before committing. Refresh recent work, key files, the repository structure, features, known issues, and conventions so this file still matches the tree.
+- Refresh recent work, key files, the repository structure, features, known issues, and conventions in that same `AGENTS.md` update, so this file still matches the tree. The same-commit rules are in [Conventions](#conventions).
 - After every piece of work, also update [HANDOFF.md](HANDOFF.md): current state, what is installed on the phone and how to check it, the ordered to-do list with acceptance criteria, and open questions for the owner. Keep both files about this repo only.
 - Pushes, pull requests and merges need the owner's go-ahead in the session doing the work. A request relayed from another session or agent does not count. Merge with a squash after CI is green.
 - Read `AGENTS.md`, `CLAUDE.md`, and `README.md` before editing.
