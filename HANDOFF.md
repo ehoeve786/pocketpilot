@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it.
 
-**Last updated: 2026-12-07 15:10 Z**, at `main` after [#233](https://github.com/ehoeve786/pocketpilot/pull/233) (`f4176d8`).
+**Last updated: 2026-12-07 15:40 Z**, at `main` after [#233](https://github.com/ehoeve786/pocketpilot/pull/233) (`f4176d8`).
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -20,13 +20,13 @@ The full write-up of each change is in [AGENTS.md → Recent work](AGENTS.md#rec
 | [#230](https://github.com/ehoeve786/pocketpilot/pull/230) | `e0cfd37` | 2026-12-04 17:20 Z → 17:33 Z | **Background follow-ups.** `RuleStore` saves runs and variables with a 2 s write-behind, adds `flush()`, and caches credentials by name. This also fixed a stale view after a change to only a credential's value. "Text on screen" uses `findAccessibilityNodeInfosByText` instead of a 600-node walk. The shade check runs every 750 ms instead of 250 ms and stops with the screen off. App open and close triggers debounce for 400 ms. |
 | [#231](https://github.com/ehoeve786/pocketpilot/pull/231) | `c5d54de` | 2026-12-05 20:40 Z → 20:48 Z | **`device.battery_usage` vs the real drain.** It reads `actual drain` from `dumpsys batterystats --charged`, marks an app above the whole drain, and warns when the estimates add up to more than 1.5× the drain. |
 | [#232](https://github.com/ehoeve786/pocketpilot/pull/232) | `165ec87` | 2026-12-05 22:29 Z → 22:43 Z | **`device.battery_usage` CPU counter check.** It flags a listed uid whose counted CPU is impossible or likely overcounted. See the design below. |
-| [#233](https://github.com/ehoeve786/pocketpilot/pull/233) | `f4176d8` | 2026-12-06 21:52 Z → 22:00 Z | **Remaining background wakeups**, from another session. It adds status-poll backoff, a cheaper text-on-screen pre-check, a calendar debounce, an on-demand battery receiver, and fewer APK checks and retries in the privileged process. |
+| [#233](https://github.com/ehoeve786/pocketpilot/pull/233) | `f4176d8` | 2026-12-06 21:52 Z → 22:00 Z | **Remaining background wakeups.** It adds status-poll backoff, a cheaper text-on-screen pre-check, a calendar debounce, an on-demand battery receiver, and fewer APK checks and retries in the privileged process. |
 
 Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the dependency work, #225 (2026-12-01 02:49 Z → 03:29 Z) and #227 (2026-12-01 03:50 Z → 04:07 Z), are also in AGENTS.md. `HANDOFF.md` itself was first pushed to `main` on 2026-12-07 14:48 Z (`0f4b45d`).
 
 ### Current state
 
-- `main` is green in CI. The owner has the release APK of `165ec87` (#232). #233 was built by another session; this file doesn't say whether the owner installed it.
+- `main` is green in CI. The owner runs the release APK of #233 (build 605, `0.1.605`), confirmed on the phone 2026-12-07.
 - The only open PR is [#226](https://github.com/ehoeve786/pocketpilot/pull/226) (Dependabot, Kotlin 2.4.21, opened 2026-12-01 03:33 Z). The recommendation is **HOLD** (reviewed ≈2026-12-04 19:54 Z); see TODO 1.
 - Needs checking on device:
   - #232: `device.battery_usage` should mark PocketPilot "likely overcounted".
@@ -143,8 +143,3 @@ These phone settings were changed during the battery work, through PocketPilot o
   - "Submit the Gradle dependency graph".
 - **On device:** install the release APK. Shizuku, Accessibility and screen capture are checked by hand (see the task suite in the spec). Through the PocketPilot MCP server, `device.battery_usage`, `adb.query` and `automation.history` are the main diagnostics.
 
-## Related repos
-
-- **CANLens**, **DashPilot** and **SecureRemote** are the owner's other projects. Their status lives in their own repos (each has its own `HANDOFF.md`), not here.
-- A coordinating "Dispatcher" session uses PocketPilot's MCP server (`device.battery_usage`, `adb.query`, settings) for phone-side checks for CANLens and DashPilot.
-- Pushes, PRs, merges and deletes need the owner's confirmation in the session that owns the repo. Approvals relayed from another session don't count.
