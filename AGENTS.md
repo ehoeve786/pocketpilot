@@ -3,7 +3,7 @@
 Read this file, then [CLAUDE.md](CLAUDE.md) and [README.md](README.md), before editing.
 
 - [README.md](README.md) is the public product and build overview. Do not treat this file as a second copy of it.
-- [HANDOFF.md](HANDOFF.md) is the current state, what is on the owner's phone, the ordered to-do list with acceptance criteria, and open questions for the owner. Any agent (Claude, Codex, Grok or another) should be able to pick up a to-do from it cold.
+- [HANDOFF.md](HANDOFF.md) is the current state, what is on the owner's phone, the ordered to-do list with acceptance criteria, and open questions for the owner. Any agent (Claude, Codex, Grok or another) should be able to pick up a to-do from it cold. Its [PocketPilot Bot work log](HANDOFF.md#pocketpilot-bot-work-log) is the dated record of that assistant's changes; the same table is [below](#pocketpilot-bot-work-log).
 - [CLAUDE.md](CLAUDE.md) holds the repository notes: module rules, build limits, resource prefixes, the privileged process, and where tests live. Follow it; do not rewrite it from here.
 - Product and technical detail lives in the Claude Doc linked from [CLAUDE.md](CLAUDE.md) ("PocketPilot: Repository and Technical Specification"), not in this repo.
 - Older product history is in [CHANGELOG.md](CHANGELOG.md).
@@ -146,9 +146,25 @@ Module level, plus notable files. Source packages under `src/main/kotlin` are om
 
 Convention plugin sources (`AndroidApplicationConventionPlugin`, `AndroidLibraryConventionPlugin`, `JvmLibraryConventionPlugin`, `HiltConventionPlugin`, `KotlinSerializationConventionPlugin`, and the Compose variants) live next to `ModuleGraphConventionPlugin.kt`. Other `.go` files under `network/gonet/go/` are the Tailscale, WireGuard, certificate, and proxy bindings that `ssh.go` sits beside.
 
+## PocketPilot Bot work log
+
+Dated log of work the owner's assistant PocketPilot Bot drove through cloud agents. The same table, with the notes on how the times were taken, is in [HANDOFF.md](HANDOFF.md#pocketpilot-bot-work-log). This log is those items. #229 and later stay under Recent work.
+
+Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Merge times are GitHub `merged_at`. The release time is GitHub `published_at`.
+
+| Date/time (PT) | PR or item | Summary | SHA |
+|---|---|---|---|
+| Nov 30, 2026, 6:02 PM PT (2026-12-01T02:02:58Z) | [Release `pr-224`](https://github.com/ehoeve786/pocketpilot/releases/tag/pr-224) | Signed release APK of [#224](https://github.com/ehoeve786/pocketpilot/pull/224)'s head, `PocketPilot-597.apk`, for an on-device check. | `44ca7ef53edd206fd1a9c1af6810937959091e58` |
+| Nov 30, 2026, 7:29 PM PT (2026-12-01T03:29:25Z) | [#225](https://github.com/ehoeve786/pocketpilot/pull/225) | Repo-owned `.github/workflows/dependency-submission.yml`, replacing GitHub's managed Automatic Dependency Submission job, which fails on the NDK licence. | `826f393771b13f2fdbc47f61ff6ba8c089a018ee` |
+| Nov 30, 2026, 7:29 PM PT (2026-12-01T03:29:33Z) | [#224](https://github.com/ehoeve786/pocketpilot/pull/224) | Idle battery fix. The app stays on Unrestricted battery. | `6de465bfd4eb5ddf965c42836635bfd7a9495500` |
+| Nov 30, 2026, 8:07 PM PT (2026-12-01T04:07:33Z) | [#227](https://github.com/ehoeve786/pocketpilot/pull/227) | Transitive dependency pins for security alerts. `logback-core` left unfixed because ktlint pulls it in. | `b0e18ca3dd23a609e4f2dd1269f4b903d39f7803` |
+| Dec 1, 2026, 9:03 AM PT (2026-12-01T17:03:50Z) | [#228](https://github.com/ehoeve786/pocketpilot/pull/228) Repository structure | Repository Structure section, a commit on the pull request, included in the squash merge `7a73542d4bbcc2327631d67d0db9a230201142e7`. | `c8fcbb1a7190b1db6a06c4ec9116d92c88e208f5` |
+| Dec 1, 2026, 9:11 AM PT (2026-12-01T17:11:04Z) | [#228](https://github.com/ehoeve786/pocketpilot/pull/228) | Added `AGENTS.md`, the rule that every repo change updates `AGENTS.md`, and the Repository Structure section (commit above). | `7a73542d4bbcc2327631d67d0db9a230201142e7` |
+| Dec 7, 2026, ~10:30 AM PT (≈2026-12-07T18:30:00Z) | Read-only review | Reviewed `HANDOFF.md` and open pull requests. The only open PR is [#226](https://github.com/ehoeve786/pocketpilot/pull/226) (Dependabot, Kotlin 2.3.0 to 2.4.21). CI is red: `gradle/verification-metadata.xml` has no Kotlin Compose plugin 2.4.21 entries, and the signed-release job reports `RELEASE_KEYSTORE_BASE64` is not set, so Dependabot runs cannot read the release keystore secret. The branch is behind `main` (its base is still `6de465b`). Keep on HOLD. `main` at `077741c` had lint, the debug APK, and dependency submission succeeding; the signed release job was skipped on the push. GitHub-managed Automatic Dependency Submission is still enabled; its latest runs failed (newest 2026-12-01T03:29:35Z). No code changed. | — |
+
 ## Recent work
 
-Already on `main` as of `b0e18ca` (1 Dec 2026). The pull requests below are the write-ups; this section is the short form.
+The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
 ### [#224](https://github.com/ehoeve786/pocketpilot/pull/224) — idle battery drain (`6de465b`)
 

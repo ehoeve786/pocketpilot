@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: PocketPilot Bot work log in HANDOFF.md and AGENTS.md, with Pacific times and merge SHAs.
 - Fewer background wakeups. Tailscale and WireGuard read a link that stays down less and less often (up to every 30 s instead of every 1 or 3 s), and at once when the phone's network comes back or the app is opened. A "text on screen" rule that names its apps no longer reads the screen while another app redraws. The battery broadcast is listened to only while a rule has a battery level or temperature trigger. A calendar sync looks up the next event once instead of once per change. A floating text whose countdown has finished, or whose stopwatch is paused, is no longer redrawn every second. PocketPilot's privileged process checks for an update when the app's process ends instead of every 10 seconds, and is not restarted on a timer while the phone has no Wi-Fi.
 - `device.battery_usage` flags an app whose counted CPU time cannot be right. That is either more than all cores could give in the time on battery, or more than ten times what its running processes use at their current pace. Some phones overcount an app's CPU time, which then makes up most of its mAh.
 - `device.battery_usage` now also says how much the battery really drained since the last charge, marks an app whose estimate is more than that whole drain, and warns when the per-app estimates add up to well over it, which some phones' accounting does.

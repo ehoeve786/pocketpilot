@@ -1,10 +1,26 @@
 # Handoff
 
-For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it.
+For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-07 16:20 Z**, at `main` after [#234](https://github.com/ehoeve786/pocketpilot/pull/234) (`f6012f5`).
+**Last updated: 2026-12-07 17:45 Z**, this change (PocketPilot Bot work log), written on `main` at `077741c` ([#235](https://github.com/ehoeve786/pocketpilot/pull/235)).
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
+
+## PocketPilot Bot work log
+
+Dated log of work the owner's assistant PocketPilot Bot drove through cloud agents. The same table is in [AGENTS.md](AGENTS.md#pocketpilot-bot-work-log). This log is those items. #229 and later stay in the Done table and in [AGENTS.md](AGENTS.md#recent-work).
+
+Times in this table are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Merge times are GitHub `merged_at`. The release time is GitHub `published_at`.
+
+| Date/time (PT) | PR or item | Summary | SHA |
+|---|---|---|---|
+| Nov 30, 2026, 6:02 PM PT (2026-12-01T02:02:58Z) | [Release `pr-224`](https://github.com/ehoeve786/pocketpilot/releases/tag/pr-224) | Signed release APK of [#224](https://github.com/ehoeve786/pocketpilot/pull/224)'s head, `PocketPilot-597.apk`, for an on-device check. | `44ca7ef53edd206fd1a9c1af6810937959091e58` |
+| Nov 30, 2026, 7:29 PM PT (2026-12-01T03:29:25Z) | [#225](https://github.com/ehoeve786/pocketpilot/pull/225) | Repo-owned `.github/workflows/dependency-submission.yml`, replacing GitHub's managed Automatic Dependency Submission job, which fails on the NDK licence. | `826f393771b13f2fdbc47f61ff6ba8c089a018ee` |
+| Nov 30, 2026, 7:29 PM PT (2026-12-01T03:29:33Z) | [#224](https://github.com/ehoeve786/pocketpilot/pull/224) | Idle battery fix. The app stays on Unrestricted battery. | `6de465bfd4eb5ddf965c42836635bfd7a9495500` |
+| Nov 30, 2026, 8:07 PM PT (2026-12-01T04:07:33Z) | [#227](https://github.com/ehoeve786/pocketpilot/pull/227) | Transitive dependency pins for security alerts. `logback-core` left unfixed because ktlint pulls it in. | `b0e18ca3dd23a609e4f2dd1269f4b903d39f7803` |
+| Dec 1, 2026, 9:03 AM PT (2026-12-01T17:03:50Z) | [#228](https://github.com/ehoeve786/pocketpilot/pull/228) Repository structure | Repository Structure section, a commit on the pull request, included in the squash merge `7a73542d4bbcc2327631d67d0db9a230201142e7`. | `c8fcbb1a7190b1db6a06c4ec9116d92c88e208f5` |
+| Dec 1, 2026, 9:11 AM PT (2026-12-01T17:11:04Z) | [#228](https://github.com/ehoeve786/pocketpilot/pull/228) | Added `AGENTS.md`, the rule that every repo change updates `AGENTS.md`, and the Repository Structure section (commit above). | `7a73542d4bbcc2327631d67d0db9a230201142e7` |
+| Dec 7, 2026, ~10:30 AM PT (≈2026-12-07T18:30:00Z) | Read-only review | Reviewed `HANDOFF.md` and open pull requests. The only open PR is [#226](https://github.com/ehoeve786/pocketpilot/pull/226) (Dependabot, Kotlin 2.3.0 to 2.4.21). CI is red: `gradle/verification-metadata.xml` has no Kotlin Compose plugin 2.4.21 entries, and the signed-release job reports `RELEASE_KEYSTORE_BASE64` is not set, so Dependabot runs cannot read the release keystore secret. The branch is behind `main` (its base is still `6de465b`). Keep on HOLD. `main` at `077741c` had lint, the debug APK, and dependency submission succeeding; the signed release job was skipped on the push. GitHub-managed Automatic Dependency Submission is still enabled; its latest runs failed (newest 2026-12-01T03:29:35Z). No code changed. | — |
 
 ## PocketPilot
 
@@ -22,7 +38,7 @@ The full write-up of each change is in [AGENTS.md → Recent work](AGENTS.md#rec
 | [#232](https://github.com/ehoeve786/pocketpilot/pull/232) | `165ec87` | 2026-12-05 22:29 Z → 22:43 Z | **`device.battery_usage` CPU counter check.** It flags a listed uid whose counted CPU is impossible or likely overcounted. See the design below. |
 | [#233](https://github.com/ehoeve786/pocketpilot/pull/233) | `f4176d8` | 2026-12-06 21:52 Z → 22:00 Z | **Remaining background wakeups.** It adds status-poll backoff, a cheaper text-on-screen pre-check, a calendar debounce, an on-demand battery receiver, and fewer APK checks and retries in the privileged process. |
 
-Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the dependency work, #225 (2026-12-01 02:49 Z → 03:29 Z) and #227 (2026-12-01 03:50 Z → 04:07 Z), are also in AGENTS.md. `HANDOFF.md` itself was first pushed to `main` on 2026-12-07 14:48 Z (`0f4b45d`).
+Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the dependency work, #225 (2026-12-01 02:49 Z → 03:29 Z) and #227 (2026-12-01 03:50 Z → 04:07 Z), are also in AGENTS.md. Pacific times and merge SHAs for PocketPilot Bot are in the work log above. `HANDOFF.md` itself was first pushed to `main` on 2026-12-07 14:48 Z (`0f4b45d`).
 
 ### Current state
 
