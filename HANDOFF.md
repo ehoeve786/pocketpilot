@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it.
 
-**Last updated: 2026-12-07 14:55 Z**, at `main` after [#233](https://github.com/ehoeve786/pocketpilot/pull/233) (`f4176d8`).
+**Last updated: 2026-12-07 15:05 Z**, at `main` after [#233](https://github.com/ehoeve786/pocketpilot/pull/233) (`f4176d8`).
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -158,7 +158,7 @@ Projects: CANLens (Android CAN tool), DashPilot (dash apps + bridge; also owns d
   - CANLens #41–#43: TCP 62402 with token auth, the "S" handshake, progress view and foreground service. *[PocketPilot session: #41 2026-12-06 23:41 Z → 23:50 Z; #42 2026-12-07 00:00 Z → 00:03 Z; #43 00:15 Z → 00:17 Z. Also merged: #44 (DashKit log during install) 01:31 Z; #45 (install reads update and boot lines) 01:44 Z → 01:47 Z.]*
   - dashkitd.py is edited in place on the C3X and is NOT in git. Backups: dashkitd.py.pre-ota, dashkitd.py.ota-v3.
   - The first install failed: all chunks K-acked, no O line, came back on the old build. Likely a 3 KB lanes_task stack overflow in esp_ota_end. *[PocketPilot session: ≈2026-12-07 00:31 Z (Dispatcher ≈).]*
-  - Firmware fix on dashkit-firmware fix/usb-ota-stack-and-boot-log @ 36429f8: 8 KB update task, boot/partition G line, O-line flush, BLE-OTA owner plus 30 s timeout. *[PocketPilot session: commit ≈2026-12-07 01:36 Z (Dispatcher ≈). dashkit-firmware #14, "ota: USB update in its own task, logged; BLE update ends with its phone", was opened 01:37 Z and merged 01:38 Z. This session can't read that repo to check its base branch or whether it carries 36429f8, so open item 2 ("Merge 36429f8 to daily") may already be done.]*
+  - Firmware fix on dashkit-firmware fix/usb-ota-stack-and-boot-log @ 36429f8: 8 KB update task, boot/partition G line, O-line flush, BLE-OTA owner plus 30 s timeout. *[PocketPilot session: commit ≈2026-12-07 01:36 Z (Dispatcher ≈). dashkit-firmware #14, "ota: USB update in its own task, logged; BLE update ends with its phone", was opened 01:37 Z and merged 01:38 Z. Dispatcher confirmed #14 is 36429f8 and that it is flashed (≈02:04 Z); see open item 2.]*
 - Charging "Limited by" (DashPilot #34): *[PocketPilot session: 2026-12-07 02:33 Z → merged 02:42 Z.]*
   - BMS_chargeCurrentLimitMode (0x472) == 6 → Cold battery.
   - Otherwise, current within max(3 A, 2%) of BMS_voltageRegCurrentTarget (0x472) → Battery.
@@ -170,11 +170,11 @@ Projects: CANLens (Android CAN tool), DashPilot (dash apps + bridge; also owns d
    - Firmware: 1a per-device BLE drop counters; 1b STREAM_PKTS 3→8; 1c latest-value-per-ID; 1d 15–30 ms connection interval; 1e sticky primary plus round-robin.
    - Apps: 2a BlinkerHold 1000→500 ms, Ambient blinker on the lamp phase; 2b lightStatus in the background filter.
    - Then the drive test plan (baseline, iPhone alone, Android foreground, blinker off, wake test).
-2. DashKit OTA: *[PocketPilot session: raised ≈2026-12-07 00:31 Z, at the failed first install; see the note on dashkit-firmware #14 above.]*
-   - Merge 36429f8 to daily.
-   - First install via BLE OTA (the old firmware can't take the USB path safely), then verify the comma path.
-   - dashkitd must hold all other writers (sport_kd etc.) during the transfer, wait ≥15 s after the restart, reopen without toggling DTR/RTS, and report the boot reset reason.
-   - Optional: short sha in PROJECT_VER and the V line; a release job publishing dashkit-firmware.bin plus .sha256.
+2. DashKit OTA: *(raised ≈2026-12-07 00:31 Z, at the failed first install)* done (merged #14 01:38Z, flashed ≈02:04Z); remaining: verify an install through the comma on the new firmware.
+   - *[Dispatcher, relayed 2026-12-07 15:01 Z: the C3X stream read over SSH at ≈14:55 Z showed "V,Dec  7 2026 01:35:00", booted ≈02:04 Z.]*
+   - For that comma install, still applies:
+     - dashkitd must hold all other writers (sport_kd etc.) during the transfer, wait ≥15 s after the restart, reopen without toggling DTR/RTS, and report the boot reset reason.
+     - Optional: short sha in PROJECT_VER and the V line; a release job publishing dashkit-firmware.bin plus .sha256.
 3. Put /data/tools/dashkitd.py under version control.
 4. Charging limits: *[PocketPilot session: raised with DashPilot #34 and the 2026-12-06 19:13 and 19:27 recordings (file-name times, time zone not stated).]*
    - Map the taper. userChargeCurrentLimitMode looks like 2 = cold, 0 = normal, 3 = "Battery Almost Full" (seen once, at 81%); needs a full-session recording.
