@@ -330,6 +330,10 @@ class AndroidAutomationHost(
             } catch (e: SshFailure) {
                 window?.finish(e.message ?: "SSH failed", autoHideSeconds = 0)
                 throw AutomationFailure(e.message ?: "SSH failed")
+            } catch (e: Throwable) {
+                // A stopped run (cancellation) or any other error: the ticker lives on speechScope and would redraw forever.
+                window?.stop()
+                throw e
             }
         val printed = out.stdout.trimEnd()
         val errors = out.stderr.trimEnd()

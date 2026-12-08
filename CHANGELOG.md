@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Less background work from automations. A stopwatch step is saved with runs and variables (at most every 2 seconds) instead of rewriting the rules file each time. A "Run an SSH command" step with Live output that is stopped or fails unexpectedly no longer leaves its window redrawing four times a second.
 - Docs: HANDOFF.md TODO 10 proposes an inter-agent message relay (`agent.post` and `agent.read`) on the existing MCP server. It is not built. How the other agent would be woken is unresolved.
 - Docs: AGENTS.md opens with Conventions. Update AGENTS.md and CHANGELOG.md "## Unreleased" in the same commit, and on the next change rename a merged pull request's "Unmerged" heading.
 - Docs: PocketPilot Bot work log in HANDOFF.md and AGENTS.md, with Pacific times and merge SHAs.
