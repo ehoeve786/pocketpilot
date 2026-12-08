@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-08 15:50 Z**, this change (busy Default-pool finding, TODO 11, two small background fixes), written on branch `claude/background-cpu-small-fixes` from `main` at `c9033c9`. Not pushed: the owner approves pushes.
+**Last updated: 2026-12-08 16:15 Z**, this change (#237 merged; docs follow-up), written on `main` at `cd39f27`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -37,6 +37,7 @@ The full write-up of each change is in [AGENTS.md → Recent work](AGENTS.md#rec
 | [#231](https://github.com/ehoeve786/pocketpilot/pull/231) | `c5d54de` | 2026-12-05 20:40 Z → 20:48 Z | **`device.battery_usage` vs the real drain.** It reads `actual drain` from `dumpsys batterystats --charged`, marks an app above the whole drain, and warns when the estimates add up to more than 1.5× the drain. |
 | [#232](https://github.com/ehoeve786/pocketpilot/pull/232) | `165ec87` | 2026-12-05 22:29 Z → 22:43 Z | **`device.battery_usage` CPU counter check.** It flags a listed uid whose counted CPU is impossible or likely overcounted. See the design below. |
 | [#233](https://github.com/ehoeve786/pocketpilot/pull/233) | `f4176d8` | 2026-12-06 21:52 Z → 22:00 Z | **Remaining background wakeups.** It adds status-poll backoff, a cheaper text-on-screen pre-check, a calendar debounce, an on-demand battery receiver, and fewer APK checks and retries in the privileged process. |
+| [#237](https://github.com/ehoeve786/pocketpilot/pull/237) | `cd39f27` | 2026-12-08 15:48 Z → 15:59 Z | **Small background fixes.** Stopwatch changes wait for the 2 s write-behind. An SSH Live output window stops redrawing when its step is stopped or fails. Not the cause of the busy-thread drain; see the finding below. |
 
 Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the dependency work, #225 (2026-12-01 02:49 Z → 03:29 Z) and #227 (2026-12-01 03:50 Z → 04:07 Z), are also in AGENTS.md. Pacific times and merge SHAs for PocketPilot Bot are in the work log above. `HANDOFF.md` itself was first pushed to `main` on 2026-12-07 14:48 Z (`0f4b45d`).
 
@@ -44,12 +45,13 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 
 - `main` is green in CI. The owner runs the release APK of #233 (build 605, `0.1.605`), confirmed on the phone 2026-12-07.
 - The only open PR is [#226](https://github.com/ehoeve786/pocketpilot/pull/226) (Dependabot, Kotlin 2.4.21, opened 2026-12-01 03:33 Z). The recommendation is **HOLD** (reviewed ≈2026-12-04 19:54 Z); see TODO 1.
-- Branch `claude/background-cpu-small-fixes` (local, not pushed) holds the two small fixes in [AGENTS.md → Unmerged](AGENTS.md#unmerged--background-cpu-small-fixes-branch-claudebackground-cpu-small-fixes). They are not compiled locally (Gradle plugins got HTTP 429), so CI must build them.
-- The owner restarted the app ≈2026-12-08 15:45 Z (new pid 23931) to clear a steady ~1.65-core load; see the finding below and TODO 11. A re-check is scheduled for 2026-12-09 19:23 Z (11:23 PT) in the session that found it.
+- [#237](https://github.com/ehoeve786/pocketpilot/pull/237) is merged (`cd39f27`, CI green). Its release APK (`pocketpilot-release` from CI run 48098603666, SHA-256 `74530f38…3b42`) was handed to the owner 2026-12-08 ≈16:05 Z; not yet confirmed installed.
+- The owner restarted the app ≈2026-12-08 15:45 Z (new pid 23931) to clear a steady ~1.65-core load; see the finding below and TODO 11. After the restart the owner reported the phone charging faster than it drains. A re-check is scheduled for 2026-12-09 19:23 Z (11:23 PT) in the session that found it.
 - Needs checking on device:
   - #232: `device.battery_usage` should mark PocketPilot "likely overcounted".
   - #230: floating buttons step aside for the shade; text rules still fire; open and close rules fire once per visit.
   - #233: the checks listed at the end of its AGENTS.md section.
+  - #237: a stopwatch floating text still starts, pauses and resets; an SSH rule with Live output stopped mid-command leaves no redraw running.
 
 ### `device.battery_usage` design
 
@@ -174,7 +176,6 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
 
 - Close Dependabot #226 and do the combined Kotlin/KSP/AGP/Hilt bump in TODO 1?
 - Which of the optional TODOs (2, 3, 5, 10) are worth doing?
-- Push `claude/background-cpu-small-fixes` and open a PR?
 
 ### Device state
 

@@ -257,7 +257,7 @@ From a review of the paths #224 and #230 left alone:
 
 Needs an on-device check: Tailscale login and reconnect after airplane mode; a text rule that names its apps still fires after leaving the app and coming back; a battery level rule fires on its next crossing; the privileged process exits after an update; a countdown restarts when its stopwatch does; app opened/closed rules still fire.
 
-### Unmerged — background CPU small fixes (branch `claude/background-cpu-small-fixes`)
+### [#237](https://github.com/ehoeve786/pocketpilot/pull/237) — background CPU small fixes (`cd39f27`)
 
 From the 2026-12-08 investigation of about 1.65 cores busy on `DefaultDispatcher-worker` threads (see [HANDOFF.md](HANDOFF.md#finding-busy-default-pool-threads-2026-12-08)). Neither change is the main cause, which is still unconfirmed:
 
