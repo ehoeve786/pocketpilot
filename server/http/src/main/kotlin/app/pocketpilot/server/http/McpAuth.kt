@@ -5,14 +5,18 @@ import app.pocketpilot.core.orchestrator.SessionFactory
 import app.pocketpilot.server.oauth.AuthorizationServer
 import app.pocketpilot.server.oauth.PROTECTED_RESOURCE_PATH
 import app.pocketpilot.server.oauth.protectedResourceMetadataUrl
+import app.pocketpilot.server.relay.RelayPrincipals
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.decodeURLPart
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.createApplicationPlugin
 import io.ktor.server.request.header
 import io.ktor.server.request.host
+import io.ktor.server.request.httpMethod
 import io.ktor.server.request.path
+import io.ktor.server.response.ApplicationSendPipeline
 import io.ktor.server.response.header
 import io.ktor.server.response.respondText
 import io.ktor.util.AttributeKey
@@ -21,13 +25,29 @@ import java.security.MessageDigest
 /** Who a request to the MCP endpoint acts as, once [McpAuth] has accepted it. */
 internal val SessionStarter = AttributeKey<() -> Session>("pocketpilot.session")
 
+/** The credential key bound to an MCP session. Not the display name: two grants can share a name. */
+internal val CallerKey = AttributeKey<McpCaller>("pocketpilot.caller")
+
+/** One accepted token: a stable key for session binding, and how to open its [Session]. */
+internal class McpCaller(
+    val key: String,
+    val openSession: () -> Session,
+)
+
 class McpAuthConfig {
     /** The per-install local token, read on every request so rotation takes effect at once. */
     var localToken: () -> String = { error("McpAuth needs a local token provider") }
 
-    /** OAuth for remote clients; without it only the local token works. */
+    /**
+     * Resolves a relay bearer to `claude-dispatcher` or `grok-entry`, or null. Accepted on both ports.
+     * These tokens are not the local token: the local token still never works from outside.
+     */
+    var relayToken: (String) -> String? = { null }
+
+    /** OAuth for remote clients; without it only the local token and relay tokens work. */
     var oauth: AuthorizationServer? = null
     var sessions: SessionFactory = SessionFactory()
+    var bindings: McpSessionBindings = McpSessionBindings()
 
     /** Host names the remote port answers to, such as the Tailscale node's `*.ts.net` name. */
     var remoteHosts: () -> Set<String> = { emptySet() }
@@ -37,10 +57,10 @@ class McpAuthConfig {
 /**
  * Guards both loopback ports (spec section 5).
  *
- * - The local port, for apps on the phone, answers to localhost names only and accepts the local token
- *   or an OAuth access token.
+ * - The local port, for apps on the phone, answers to localhost names only and accepts the local token,
+ *   a relay bearer, or an OAuth access token.
  * - The remote port, fed only by a network provider's forwarder, answers to the provider's host names
- *   only and accepts OAuth access tokens only, so the local token never works from outside.
+ *   only. It accepts OAuth access tokens and the two relay bearers. The local token never works from outside.
  *
  * A missing or bad token on `/mcp` gets 401 with the protected resource metadata URL, which is how
  * clients such as Claude find the authorization server.
@@ -74,13 +94,36 @@ val McpAuth =
                     ?.substring(BEARER_PREFIX_LENGTH)
                     ?.trim()
 
-            if (presented != null && !remote && constantTimeEquals(presented, config.localToken())) {
-                call.attributes.put(SessionStarter) { config.sessions.localTokenSession() }
-                return@onCall
-            }
-            val grant = presented?.let { config.oauth?.authenticate(it) }
-            if (grant != null) {
-                call.attributes.put(SessionStarter) { config.sessions.clientSession(grant.clientName, grant.scopes) }
+            val caller = presented?.let { config.callerFor(it, remote) }
+            if (caller != null) {
+                val sessionId = call.request.header(MCP_SESSION_HEADER)
+                if (sessionId != null) {
+                    when (config.bindings.allows(sessionId, caller.key)) {
+                        false -> {
+                            call.respondText(
+                                "This session was opened by another client",
+                                status = HttpStatusCode.Unauthorized,
+                            )
+                            return@onCall
+                        }
+
+                        true -> {
+                            if (call.request.httpMethod == HttpMethod.Delete) config.bindings.unbind(sessionId)
+                        }
+
+                        null -> {
+                            Unit
+                        }
+                    }
+                }
+                call.attributes.put(CallerKey, caller)
+                call.attributes.put(SessionStarter, caller.openSession)
+                // The SDK assigns the session id while handling initialize, then puts it on the response.
+                // Bind it before the body is sent, so a later request can be checked against this credential.
+                call.response.pipeline.intercept(ApplicationSendPipeline.Before) {
+                    val id = call.response.headers[MCP_SESSION_HEADER] ?: call.request.header(MCP_SESSION_HEADER)
+                    if (id != null) config.bindings.bind(id, caller.key)
+                }
                 return@onCall
             }
 
@@ -140,6 +183,33 @@ internal fun originHost(origin: String): String? =
 private val LOCAL_HOSTS = setOf("127.0.0.1", "localhost", "[::1]", "::1")
 private const val REMOTE_KEY = "remote"
 private const val BEARER_PREFIX_LENGTH = 7
+internal const val MCP_SESSION_HEADER = "Mcp-Session-Id"
+
+/**
+ * The credential [token] belongs to, or null. The local token is refused on the remote port.
+ * A relay bearer is accepted on both ports and can only open a relay session.
+ * An OAuth grant that is only `agent:relay` for Claude or Grok is that side's relay credential.
+ */
+private fun McpAuthConfig.callerFor(
+    token: String,
+    remote: Boolean,
+): McpCaller? {
+    if (!remote && constantTimeEquals(token, localToken())) {
+        return McpCaller("local") { sessions.localTokenSession() }
+    }
+    relayToken(token)?.let { name ->
+        if (name !in RelayPrincipals.ALL) return null
+        return McpCaller("relay:$name") { sessions.relaySession(name) }
+    }
+    val grant = oauth?.authenticate(token) ?: return null
+    val relay = RelayPrincipals.oauthRelay(grant.clientName, grant.scopes)
+    val key = "oauth:${grant.clientId}:${grant.grantId}"
+    return if (relay != null) {
+        McpCaller(key) { sessions.relaySession(relay) }
+    } else {
+        McpCaller(key) { sessions.clientSession(grant.clientName, grant.scopes) }
+    }
+}
 
 private fun constantTimeEquals(
     a: String,

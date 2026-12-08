@@ -68,6 +68,8 @@ fun ConsentScreen(
     onAllow: (Set<String>) -> Unit,
     onDeny: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Grants only the agent relay, for Claude or Grok. Null hides the button. */
+    onAllowRelay: (() -> Unit)? = null,
 ) {
     // Keyed on the request, not the whole ui, so pairing does not undo the owner's choices.
     var chosen by remember(ui.pairingCode, ui.options) {
@@ -109,6 +111,12 @@ fun ConsentScreen(
                 }
             }
             Text(stringResource(R.string.feature_approvals_consent_warning), style = MaterialTheme.typography.bodySmall)
+            if (onAllowRelay != null) {
+                Text(stringResource(R.string.feature_approvals_allow_relay_explainer), style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = onAllowRelay, enabled = ui.paired, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.feature_approvals_allow_relay))
+                }
+            }
         }
         DialogButtons(onDeny = onDeny, onAllow = { onAllow(chosen) }, allowEnabled = ui.paired && chosen.isNotEmpty())
     }

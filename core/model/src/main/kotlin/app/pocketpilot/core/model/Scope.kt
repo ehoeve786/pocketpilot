@@ -41,6 +41,12 @@ value class Scope(
         val HOME_CONTROL = Scope("home:control")
         val LOCATION_READ = Scope("location:read")
 
+        /**
+         * Post and read on the agent relay only. Not part of [KNOWN], so the local token and a normal
+         * phone grant never receive it.
+         */
+        val AGENT_RELAY = Scope("agent:relay")
+
         val KNOWN: Set<Scope> =
             setOf(
                 SCREEN_READ,

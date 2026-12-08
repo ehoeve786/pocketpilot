@@ -100,6 +100,7 @@ import app.pocketpilot.security.ScreenshotLock
 import app.pocketpilot.security.ShellSwitch
 import app.pocketpilot.security.ToolModeStore
 import app.pocketpilot.server.LocalTokenStore
+import app.pocketpilot.server.RelayTokenStore
 import app.pocketpilot.server.PocketPilotService
 import app.pocketpilot.server.http.McpHttpServer
 import app.pocketpilot.server.http.ServerState
@@ -111,6 +112,7 @@ import app.pocketpilot.ui.HomeProviderState
 import app.pocketpilot.ui.HomeScreen
 import app.pocketpilot.ui.HomeTelemetry
 import app.pocketpilot.ui.PendingApproval
+import app.pocketpilot.ui.RelayCredentialsCard
 import app.pocketpilot.ui.RemoteActions
 import app.pocketpilot.ui.claudeCodeCommand
 import app.pocketpilot.ui.copySecret
@@ -133,6 +135,8 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var server: McpHttpServer
 
     @Inject lateinit var tokens: LocalTokenStore
+
+    @Inject lateinit var relayTokens: RelayTokenStore
 
     @Inject lateinit var secrets: SecretStore
 
@@ -499,6 +503,7 @@ class MainActivity : ComponentActivity() {
                 }
             val serverState = server.serverState.collectAsStateWithLifecycle().value
             val token = tokens.token.collectAsStateWithLifecycle().value
+            val relayCredentials = relayTokens.credentials.collectAsStateWithLifecycle().value
             val eventKey = remember { EventKey.get(secrets) }
             val shizukuState = shizuku.state.collectAsStateWithLifecycle().value
             val accessibilityOn = A11yBridge.connected.collectAsStateWithLifecycle().value
@@ -632,6 +637,17 @@ class MainActivity : ComponentActivity() {
                         },
                         onStop = { PocketPilotService.stop(this) },
                         onRotateToken = tokens::rotate,
+                        relayCard = {
+                            val remote =
+                                (tailscaleState as? NetworkState.Connected)?.hostname
+                                    ?: (wireGuardState as? NetworkState.Connected)?.hostname
+                            RelayCredentialsCard(
+                                credentials = relayCredentials,
+                                url = remote?.let { "https://$it/mcp" } ?: (serverState as? ServerState.Running)?.url ?: DEFAULT_LOCAL_URL,
+                                onRevoke = relayTokens::revoke,
+                                onIssue = relayTokens::issue,
+                            )
+                        },
                         onOpenAccessibilitySettings = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                         onOpenAppInfo = {
                             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))

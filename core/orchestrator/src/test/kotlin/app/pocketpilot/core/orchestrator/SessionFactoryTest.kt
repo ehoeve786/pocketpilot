@@ -2,6 +2,7 @@ package app.pocketpilot.core.orchestrator
 
 import app.pocketpilot.core.model.Scope
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
@@ -43,5 +44,12 @@ class SessionFactoryTest {
         remoteShell = false
         assertFalse(Scope.SHELL_EXEC in sessions.clientSession("Claude", granted).grantedScopes)
         assertNotEquals(SessionFactory.LOCAL_PRINCIPAL, sessions.clientSession(SessionFactory.LOCAL_PRINCIPAL, granted).principal)
+    }
+
+    @Test
+    fun relaySessionHasOnlyTheRelayScope() {
+        val session = SessionFactory(remoteExtraScopes = { setOf(Scope.SHELL_EXEC) }).relaySession("grok-entry")
+        assertEquals(setOf(Scope.AGENT_RELAY), session.grantedScopes)
+        assertEquals("grok-entry", session.principal)
     }
 }

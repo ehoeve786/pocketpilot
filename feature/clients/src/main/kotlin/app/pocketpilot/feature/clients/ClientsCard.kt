@@ -43,6 +43,7 @@ private val SCOPE_LABELS =
         "task:run" to R.string.feature_clients_scope_task,
         "termux:run" to R.string.feature_clients_scope_termux,
         "ui:interact" to R.string.feature_clients_scope_ui,
+        "agent:relay" to R.string.feature_clients_scope_relay,
     )
 
 /** One connected client. */

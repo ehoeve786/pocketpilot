@@ -450,4 +450,38 @@ class AuthorizationServerTest {
         assertEquals(listOf(fresh.id), server.clients.value.map(ClientSummary::id))
         assertFalse(abandoned.id in server.clients.value.map(ClientSummary::id))
     }
+
+    @Test
+    fun `approving the relay scope drops every phone scope`() {
+        val grok = server.register("Grok", listOf("https://grok.com/connectors-oauth-exchange-code"))
+        val params =
+            mapOf(
+                "response_type" to "code",
+                "client_id" to grok.id,
+                "redirect_uri" to "https://grok.com/connectors-oauth-exchange-code",
+                "code_challenge" to challenge(),
+                "code_challenge_method" to "S256",
+            )
+        val id = server.beginAuthorization(params)
+        pairWithPhoneCode(id)
+        server.approve(id, setOf(Scope.AGENT_RELAY, Scope.SCREEN_READ, Scope.SHELL_EXEC))
+        val code =
+            assertIs<AuthorizationStatus.Redirect>(server.authorizationStatus(id))
+                .url
+                .substringAfter("code=")
+                .substringBefore("&")
+        val tokens =
+            server.token(
+                mapOf(
+                    "grant_type" to "authorization_code",
+                    "code" to code,
+                    "redirect_uri" to "https://grok.com/connectors-oauth-exchange-code",
+                    "code_verifier" to verifier,
+                    "client_id" to grok.id,
+                ),
+            )
+        val grant = assertNotNull(server.authenticate(tokens.accessToken))
+        assertEquals(setOf(Scope.AGENT_RELAY), grant.scopes)
+        assertEquals("Grok", grant.clientName)
+    }
 }

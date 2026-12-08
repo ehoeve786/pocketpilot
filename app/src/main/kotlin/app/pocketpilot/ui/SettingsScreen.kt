@@ -128,6 +128,8 @@ internal fun SettingsScreen(
     automationSettingsCard: @Composable () -> Unit = {},
     /** PocketPilot's own privileged access over Wireless debugging, in its own section. */
     builtInAccessCard: @Composable () -> Unit = {},
+    /** The two relay credentials, under the local token. */
+    relayCard: @Composable () -> Unit = {},
     /** Counts up each time a setup step asks for remote access; Settings then opens on that section. */
     remoteAccessRequest: Int = 0,
     /** Clears [remoteAccessRequest] once handled, so a later open of Settings does not jump there again. */
@@ -351,6 +353,7 @@ private fun SectionContent(
             BiometricCard(state.biometricApprovals, state.screenLockMissing, actions.onBiometricChange)
             SecretsLockCard(state.secretsLocked, actions.onSecretsLockChange)
             TokenCard(state.token, state.eventKey, actions.onRotateToken)
+            relayCard()
         }
 
         SettingsSection.FOLDERS -> {
