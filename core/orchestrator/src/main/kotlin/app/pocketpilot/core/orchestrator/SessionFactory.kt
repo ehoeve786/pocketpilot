@@ -47,6 +47,19 @@ class SessionFactory(
             createdAtMillis = clock.nowMillis(),
         )
 
+    /**
+     * A session for one relay credential (`claude-dispatcher` or `grok-entry`). It can post and read
+     * messages and nothing else: shell and other extra scopes are not added.
+     */
+    fun relaySession(principal: String): Session =
+        Session(
+            id = SessionId(ids.next()),
+            kind = SessionKind.MCP_CLIENT,
+            principal = principal,
+            grantedScopes = setOf(Scope.AGENT_RELAY),
+            createdAtMillis = clock.nowMillis(),
+        )
+
     /** A session for one Agent mode run, acting for the owner with the scopes the run was given. */
     fun agentSession(grantedScopes: Set<Scope>): Session =
         Session(

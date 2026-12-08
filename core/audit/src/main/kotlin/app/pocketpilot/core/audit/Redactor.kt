@@ -97,6 +97,7 @@ class Redactor(
                 "body",
                 "data",
                 "extras",
+                "context",
             )
 
         /** Any key containing one of these words is sensitive, so `accessToken` and `x-api-key` are covered too. */

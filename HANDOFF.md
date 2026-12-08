@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-08 20:10 Z**, this change (`debug.threads` tool, CPU back after #237, TODO 11 updated), written on branch `claude/thread-stack-tool` from `main` at `a4c1757`.
+**Last updated: 2026-12-08 20:30 Z**, this change (`debug.threads` tool, CPU back after #237, TODO 11 updated; merged with `main` after #238), written on branch `claude/thread-stack-tool` on top of `9144cf4`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -38,6 +38,7 @@ The full write-up of each change is in [AGENTS.md → Recent work](AGENTS.md#rec
 | [#232](https://github.com/ehoeve786/pocketpilot/pull/232) | `165ec87` | 2026-12-05 22:29 Z → 22:43 Z | **`device.battery_usage` CPU counter check.** It flags a listed uid whose counted CPU is impossible or likely overcounted. See the design below. |
 | [#233](https://github.com/ehoeve786/pocketpilot/pull/233) | `f4176d8` | 2026-12-06 21:52 Z → 22:00 Z | **Remaining background wakeups.** It adds status-poll backoff, a cheaper text-on-screen pre-check, a calendar debounce, an on-demand battery receiver, and fewer APK checks and retries in the privileged process. |
 | [#237](https://github.com/ehoeve786/pocketpilot/pull/237) | `cd39f27` | 2026-12-08 15:48 Z → 15:59 Z | **Small background fixes.** Stopwatch changes wait for the 2 s write-behind. An SSH Live output window stops redrawing when its step is stopped or fails. Not the cause of the busy-thread drain; see the finding below. |
+| [#238](https://github.com/ehoeve786/pocketpilot/pull/238) | `9144cf4` | → 2026-12-08 20:19 Z | **Agent relay.** `agent.post` / `agent.read` for the `claude-dispatcher` and `grok-entry` credentials, and MCP sessions bound to the credential that opened them. Open review findings are listed under Current state. |
 
 Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the dependency work, #225 (2026-12-01 02:49 Z → 03:29 Z) and #227 (2026-12-01 03:50 Z → 04:07 Z), are also in AGENTS.md. Pacific times and merge SHAs for PocketPilot Bot are in the work log above. `HANDOFF.md` itself was first pushed to `main` on 2026-12-07 14:48 Z (`0f4b45d`).
 
@@ -46,7 +47,8 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 - `main` is green in CI. The owner runs the release APK of #233 (build 605, `0.1.605`), confirmed on the phone 2026-12-07.
 - The only open PR is [#226](https://github.com/ehoeve786/pocketpilot/pull/226) (Dependabot, Kotlin 2.4.21, opened 2026-12-01 03:33 Z). The recommendation is **HOLD** (reviewed ≈2026-12-04 19:54 Z); see TODO 1.
 - [#237](https://github.com/ehoeve786/pocketpilot/pull/237) is merged (`cd39f27`, CI green). Its release APK (`pocketpilot-release` from CI run 48098603666, SHA-256 `74530f38…3b42`) was installed by the owner ≈2026-12-08 16:15 Z (new pid 11312).
-- Branch `claude/thread-stack-tool` adds the `debug.threads` MCP tool (TODO 11). Not pushed yet.
+- The agent relay (TODO 10) is merged in [#238](https://github.com/ehoeve786/pocketpilot/pull/238) (`9144cf4`, 2026-12-08 20:19 Z). It is not on the phone yet. A review on 2026-12-08 found 6 important issues (cursor skips, session-binding leak, 401 on mismatch, relay approval revoking the Grok phone connector, unverified relay clients, stale cursor after a reset); they are not fixed yet.
+- [#239](https://github.com/ehoeve786/pocketpilot/pull/239) adds the `debug.threads` MCP tool (TODO 11). CI was green on `5717531`; the owner paused the merge.
 - The owner restarted the app ≈2026-12-08 15:45 Z (new pid 23931) to clear a steady ~1.65-core load; see the finding below and TODO 11. After the restart the owner reported the phone charging faster than it drains, but the load came back on the #237 build within hours (see the finding).
 - Needs checking on device:
   - #232: `device.battery_usage` should mark PocketPilot "likely overcounted".
@@ -163,13 +165,17 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
 9. *(raised ≈2026-12-07 14:45 Z)* **Explain the transient memory spike.** On 2026-12-07 the app (pid 30881) went from RES 190M to 569M, with SHR 106M to 451M, during a `top` call after large `adb.logs`/`dumpsys` calls, then back to 181M within minutes. Java heap stayed small (41 MB used). Command output is filtered and capped at 60,000 characters in the privileged process, so the app never holds a whole log.
    - Next time it happens, capture `dumpsys meminfo app.pocketpilot.oss` and, if allowed, the process's `smaps_rollup` while it is high, through `adb.query`.
    - Accepted when: the mapping that grows is named (a file, `ashmem`, graphics, or binder) and either a fix is filed here or it is recorded as harmless.
-10. *(raised 2026-12-07)* **Optional: inter-agent message relay on the MCP server.** A proposal only. Nothing here is built. Add MCP tools `agent.post` and `agent.read`. They write to and read from a small on-phone queue, a file or a SQLite table. Any MCP client (Claude, Grok, or another) could then leave messages for the others through PocketPilot's existing streamable HTTP server, with its bearer auth.
-   - The queue lives in the app's private storage and is not exposed to other apps.
-   - Wake-up is unresolved. PocketPilot has no way to ping an external agent when a message lands. The other side has to poll `agent.read`, or a webhook-out would need to be added.
-   - Accepted when: both tools appear in the MCP tool list; a unit test covers the post/read round trip; messages are isolated per connected client or shared by an explicit channel name; CI is green.
+10. *(raised 2026-12-07, merged in #238 2026-12-08 20:19 Z)* **Inter-agent message relay.** `agent.post` and `agent.read` are on the MCP server. The queue is `relay-queue.json` in app-private storage (the same kind of file as the OAuth store; the app still has no database). Two credentials, `claude-dispatcher` and `grok-entry`, can only post and read. The sender is the credential, not the message body. Each reads its own mailbox plus named channels (`bridge` by default). A cursor is stored so a poll does not repeat messages. `wait_ms` waits only while that request is open (at most 20 s). No timer runs when nobody is polling. A webhook out is not built.
+   - Settings → Token and security shows both tokens. Revoke stops the old token at once. New token issues another.
+   - Claude Code uses the `claude-dispatcher` bearer with `claude mcp add --scope local` in the dispatcher directory only. That entry is stored in the user profile for that directory, not in the git worktree. A git worktree is another directory, so it does not get the entry. Do not use `--scope project` (that writes `.mcp.json`, now gitignored) or `--scope user` (every project). Kepler is GitKraken's local orchestrator and is not in this repo. Whether Kepler copies MCP config into worker worktrees is unverified; check `claude mcp list` in a worker directory and confirm `pocketpilot-relay` is absent.
+   - From a computer, the URL is the phone's tailnet or public `https://<host>/mcp`, not the phone's `127.0.0.1`. The relay bearers work on that remote port. The local phone token still does not.
+   - Grok's custom connector: OAuth to that same URL, then on the phone tap **Allow relay only** (not Allow). That grant is `grok-entry` and cannot control the phone. Remove it under Connected apps. Whether grok.com accepts a static bearer header is unconfirmed; the `grok-entry` bearer is there if it does.
+   - The designated Grok bot is the only Grok side of this relay. It fans out to other Grok bots on its own. Those bots do not get a PocketPilot credential.
+   - On-device checks, after this is installed: both tools show for a relay token and `device.info` does not; a post from one side is read once by the other and not by the sender; a message on channel `bridge` is read by both; revoking a token makes the next call fail; with no client polling, the app gains no new repeating wakeups.
+   - Accepted when: the checks above pass on the phone and CI is green. Unit tests already cover the round trip, mailbox isolation, shared channel, caps, session binding, and relay tokens being refused for a phone tool.
 
 11. *(raised 2026-12-08 15:50 Z, updated 20:10 Z)* **Find and fix the busy Default-pool threads** (finding above). The MCP `CLOSE_WAIT` idea is ruled out.
-   - Ship `debug.threads` (branch `claude/thread-stack-tool`): it samples PocketPilot's own threads and groups the stacks of the running `DefaultDispatcher` ones. Read-only, this process only.
+   - Ship `debug.threads` ([#239](https://github.com/ehoeve786/pocketpilot/pull/239)): it samples PocketPilot's own threads and groups the stacks of the running `DefaultDispatcher` ones. Read-only, this process only.
    - Once installed and the load is back above about 1 core (`top -b -n 1 -u 10285 -o PID,ETIME,TIME+,NAME`), call `debug.threads` a few times (defaults: 8 samples, 400 ms apart). The top groups name the code.
    - Fix that code, with a unit test where it is in a pure Kotlin module.
    - Still worth doing: close MCP sessions whose client went away, since nothing does today.
@@ -178,7 +184,7 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
 ### Open questions for the owner
 
 - Close Dependabot #226 and do the combined Kotlin/KSP/AGP/Hilt bump in TODO 1?
-- Which of the optional TODOs (2, 3, 5, 10) are worth doing?
+- Which of the optional TODOs (2, 3, 5) are worth doing? TODO 10 is built and waiting on review, not on a decision to start.
 
 ### Device state
 
