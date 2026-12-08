@@ -100,8 +100,8 @@ import app.pocketpilot.security.ScreenshotLock
 import app.pocketpilot.security.ShellSwitch
 import app.pocketpilot.security.ToolModeStore
 import app.pocketpilot.server.LocalTokenStore
-import app.pocketpilot.server.RelayTokenStore
 import app.pocketpilot.server.PocketPilotService
+import app.pocketpilot.server.RelayTokenStore
 import app.pocketpilot.server.http.McpHttpServer
 import app.pocketpilot.server.http.ServerState
 import app.pocketpilot.server.oauth.AuthorizationServer

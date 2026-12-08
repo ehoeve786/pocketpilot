@@ -196,6 +196,7 @@ Claude (the owner's dispatcher, Claude Code on a Claude Max subscription) and on
 - Two bearer tokens, kept in the Keystore-backed secret store and revocable from Settings. They are accepted on the local port and on the remote port. The local phone token still does not work from outside. A Grok or Claude OAuth sign-in can be approved as "Allow relay only", which grants `agent:relay` and no phone scopes, and acts as `grok-entry` or `claude-dispatcher`.
 - An MCP session is bound to the credential that opened it. A later request with a different valid token and that `Mcp-Session-Id` is rejected. The Kotlin SDK 0.15.0 builds the server when the session is initialized and reuses it for later requests.
 - Kepler (GitKraken's Agentic Development Environment) is not part of this repo and is not called. Claude Code `--scope local` is stored per project directory in the user profile, so one git worktree does not receive another's MCP entry. `.mcp.json` and `.claude/settings.local.json` are gitignored so a token is not committed into a worktree.
+- The first CI run failed ktlint on import order in the app module, and the release compile because the relay card was not passed into the Settings section. Both are fixed in the follow-up commit.
 
 ### [#224](https://github.com/ehoeve786/pocketpilot/pull/224) — idle battery drain (`6de465b`)
 

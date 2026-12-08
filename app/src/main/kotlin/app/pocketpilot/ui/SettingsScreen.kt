@@ -185,7 +185,16 @@ internal fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                SectionContent(open, state, actions, ownNetworkCard, agentModelsCard, automationSettingsCard, builtInAccessCard)
+                SectionContent(
+                    open,
+                    state,
+                    actions,
+                    ownNetworkCard,
+                    agentModelsCard,
+                    automationSettingsCard,
+                    builtInAccessCard,
+                    relayCard,
+                )
             }
         }
     }
@@ -292,6 +301,7 @@ private fun SectionContent(
     agentModelsCard: @Composable () -> Unit,
     automationSettingsCard: @Composable () -> Unit,
     builtInAccessCard: @Composable () -> Unit,
+    relayCard: @Composable () -> Unit,
 ) {
     when (section) {
         SettingsSection.SCREEN -> {

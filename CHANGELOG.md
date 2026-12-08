@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Agent relay. `agent.post` and `agent.read` let two credentials, `claude-dispatcher` and `grok-entry`, leave messages for each other on the phone. Each reads only its own mailbox and named shared channels (the default channel is `bridge`). The sender is the credential that authenticated, and a read cursor keeps a poll from repeating messages. The credentials cannot call phone tools. They are revoked from Settings. An MCP session stays tied to the credential that opened it: another valid token cannot use that session.
+- Agent relay. `agent.post` and `agent.read` let two credentials, `claude-dispatcher` and `grok-entry`, leave messages for each other on the phone. Each reads only its own mailbox and named shared channels (the default channel is `bridge`). The sender is the credential that authenticated, and a read cursor keeps a poll from repeating messages. The credentials cannot call phone tools. They are revoked from Settings. An MCP session stays tied to the credential that opened it: another valid token cannot use that session. The relay tokens are on the Token and security page in Settings.
 - Docs: HANDOFF.md and AGENTS.md record #237 as merged.
 - Less background work from automations. A stopwatch step is saved with runs and variables (at most every 2 seconds) instead of rewriting the rules file each time. A "Run an SSH command" step with Live output that is stopped or fails unexpectedly no longer leaves its window redrawing four times a second.
 - Docs: HANDOFF.md TODO 10 is the agent relay. Wake-up is poll-only; a webhook out is not built.
