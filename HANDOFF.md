@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-08 23:00 Z**, this change (busy-thread cause confirmed: Ktor CIO selector spin; GET `/mcp` refused and a server watchdog added), written on branch `claude/mcp-selector-spin` from `main` at `ecff4d7`.
+**Last updated: 2026-12-08 23:20 Z**, this change (#243 merged and installed; awaiting the day-long check), written on `main` at `f171119`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -41,6 +41,9 @@ The full write-up of each change is in [AGENTS.md → Recent work](AGENTS.md#rec
 | [#238](https://github.com/ehoeve786/pocketpilot/pull/238) | `9144cf4` | → 2026-12-08 20:19 Z | **Agent relay.** `agent.post` / `agent.read` for the `claude-dispatcher` and `grok-entry` credentials, and MCP sessions bound to the credential that opened them. Open review findings are listed under Current state. |
 | [#240](https://github.com/ehoeve786/pocketpilot/pull/240) | `d541639` | 2026-12-08 20:32 Z → 20:39 Z | **Relay launch crash.** Relay token secret names are valid for the Keystore store; a refused write leaves the relay off. |
 | [#239](https://github.com/ehoeve786/pocketpilot/pull/239) | `9670bde` | 2026-12-08 19:58 Z → 20:45 Z | **`debug.threads`.** Read-only MCP tool that samples PocketPilot's own busy threads (TODO 11). |
+| [#241](https://github.com/ehoeve786/pocketpilot/pull/241) | `885d220` | 2026-12-08 20:38 Z → 20:51 Z | **Relay review fixes.** Per-stream read positions, stale positions after a reset start over, session bindings only on initialize, 404 on a credential mismatch, relay and phone grants kept apart. |
+| [#242](https://github.com/ehoeve786/pocketpilot/pull/242) | `60d424c` | 2026-12-08 20:56 Z → 21:02 Z | **R8 mapping artifact.** CI uploads `mapping.txt` with the release APK, so release stacks can be decoded. |
+| [#243](https://github.com/ehoeve786/pocketpilot/pull/243) | `f171119` | 2026-12-08 23:00 Z → 23:08 Z | **MCP server selector spin (the background drain).** GET `/mcp` gets 405; `SpinWatchdog` restarts the server engine after 10 busy minutes with no request and no automation run. |
 
 Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the dependency work, #225 (2026-12-01 02:49 Z → 03:29 Z) and #227 (2026-12-01 03:50 Z → 04:07 Z), are also in AGENTS.md. Pacific times and merge SHAs for PocketPilot Bot are in the work log above. `HANDOFF.md` itself was first pushed to `main` on 2026-12-07 14:48 Z (`0f4b45d`).
 
@@ -53,7 +56,7 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 - The agent relay (TODO 10) is merged in [#238](https://github.com/ehoeve786/pocketpilot/pull/238) (`9144cf4`, 2026-12-08 20:19 Z). The review findings are fixed in [#241](https://github.com/ehoeve786/pocketpilot/pull/241) (`885d220`, merged 2026-12-08 20:51 Z); two open choices for the owner are under Open questions. The queue file `relay-queue.json` is created in the app's private storage when a message is posted.
 - **Launch crash after #238 (2026-12-08 20:24 Z):** relay token secret names with hyphens, which `KeystoreSecretStore` refuses, made every launch throw. Fixed in [#240](https://github.com/ehoeve786/pocketpilot/pull/240) (`d541639`). The owner installed its release APK (SHA-256 `6ecc7835…e9ef`) ≈20:42 Z; the app starts (pid 23536) and MCP answers.
 - [#239](https://github.com/ehoeve786/pocketpilot/pull/239) (`debug.threads`, TODO 11) is merged (`9670bde`).
-- **On the phone:** the owner installed the release APK of `main` at `885d220` (#240 + #239 + #241; SHA-256 `8de864d8…7a3e`, R8 map id `b1b33b1e…`) ≈2026-12-08 20:55 Z (pid 7162). `debug.threads` answers; the first sample, 2.5 min after start, showed only the idle network selector and the tool itself. Frames are R8-obfuscated; [#242](https://github.com/ehoeve786/pocketpilot/pull/242) (`60d424c`) makes CI upload `mapping.txt`, and the map from its run (artifact `pocketpilot-release-mapping`, id 16214979080) has the same map id as the installed APK. No new APK is needed for #242: it changed only CI and docs.
+- **On the phone:** the release APK of `main` at `f171119` (#243: GET `/mcp` refused, `SpinWatchdog`; SHA-256 `61185747…6d82`; R8 mapping artifact 16227576871 from the #243 CI run), installed by the owner ≈2026-12-08 23:12 Z (pid 29826). At 2 min 51 s it had 6.4 s CPU, port 8766 had only live connections, and the phone and Relay connectors worked. Earlier the same day: `885d220` (pid 7162), where the spin was found.
 - The owner restarted the app ≈2026-12-08 15:45 Z (new pid 23931) to clear a steady ~1.65-core load; see the finding below and TODO 11. After the restart the owner reported the phone charging faster than it drains, but the load came back on the #237 build within hours (see the finding).
 - Needs checking on device:
   - #232: `device.battery_usage` should mark PocketPilot "likely overcounted".
@@ -185,11 +188,12 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
    - Neither side is told about a new message; each reads only when prompted or on its own schedule.
    - Accepted when: the checks above pass on the phone and CI is green. Unit tests already cover the round trip, mailbox isolation, shared channel, caps, session binding, and relay tokens being refused for a phone tool.
 
-11. *(raised 2026-12-08 15:50 Z, cause found 22:45 Z)* **Busy Default-pool threads: Ktor CIO selector spin** (finding above). Fix on branch `claude/mcp-selector-spin`:
+11. *(raised 2026-12-08 15:50 Z, cause found 22:45 Z)* **Busy Default-pool threads: Ktor CIO selector spin** (finding above). Fixed in [#243](https://github.com/ehoeve786/pocketpilot/pull/243) (`f171119`, merged 2026-12-08 23:08 Z, on the phone since ≈23:12 Z):
    - `McpAuth` answers an authenticated GET on `/mcp` with 405 (`Allow: POST, DELETE`). PocketPilot sends no server-initiated messages (`listChanged = false`), and streamable HTTP lets a server refuse the GET stream; clients then use POST only. A GET without a token still gets the 401 that starts sign-in.
    - `SpinWatchdog` (`server/http`), run by `PocketPilotService` while the server runs: once a minute it compares process CPU (`Process.getElapsedCpuTime`) with elapsed time. After 10 minutes at 0.5 core or more, with no automation run in progress and no MCP request in that time, it calls `McpHttpServer.restart()` (same ports; open MCP sessions end and clients re-initialize). Any check during an automation run, after an MCP request, or below the threshold starts the count again.
    - A restart never interrupts an automation run: runs call tools through `CallDispatcher` directly (`AndroidAutomationHost.callTool`), not over HTTP, and the watchdog does not count while `AutomationEngine.running` is non-empty. A rule started by an AI app (`automation.run`) is an MCP request in flight, which also stops the count.
    - Tests: `McpSessionBindingTest` (405 for GET with a token, 401 without, POST still works; requests update `millisSinceLastRequest`), `SpinWatchdogTest` (restart after 10 busy minutes; never while idle, during a run, or right after a request).
+   - Check scheduled for 2026-12-09 19:23 Z (11:23 PT) in the session that found it: CPU over the day, `top -H`, `netstat`, one `debug.threads` sample, and the connectors.
    - Accepted when: over a day of normal use with the delivery rules on and AI clients connecting and leaving, the app stays under about 5% CPU with the screen off, and `debug.threads` shows no `ActorSelectorManager` frames running. If the watchdog fires, the spin has another trigger. It does not log, and `adb.logs` refuses our package, so add a restart counter if that needs proving.
    - Retrace notes: decode `debug.threads` frames with the `pocketpilot-release-mapping` artifact whose `pg_map_id` matches; ignore the tool's own frames.
 

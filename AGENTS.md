@@ -188,7 +188,7 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
-### Unmerged — MCP server selector spin (branch `claude/mcp-selector-spin`)
+### [#243](https://github.com/ehoeve786/pocketpilot/pull/243) — MCP server selector spin (`f171119`)
 
 The background CPU drain (about 1.5 cores on `DefaultDispatcher` workers) was Ktor's CIO selector loop spinning in the MCP server: `ActorSelectorManager.select` → `yield()` → re-dispatch on `Dispatchers.IO`, found with `debug.threads` and the R8 mapping, confirmed by restarting only the server (CPU 164% → idle). See HANDOFF.md TODO 11.
 
