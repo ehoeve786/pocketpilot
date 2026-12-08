@@ -54,7 +54,14 @@ class McpHttpServer(
     private val remoteHosts: () -> Set<String> = { emptySet() },
     /** Which credential opened each MCP session; tests pass their own to look inside. */
     private val bindings: McpSessionBindings = McpSessionBindings(),
+    /** Monotonic milliseconds, for [millisSinceLastRequest]. */
+    private val clock: () -> Long = { System.nanoTime() / NANOS_PER_MILLI },
 ) {
+    @Volatile private var lastRequestAt = clock()
+
+    /** How long ago an authenticated client last sent a request to `/mcp`, or since the server was made. */
+    fun millisSinceLastRequest(): Long = clock() - lastRequestAt
+
     private val state = MutableStateFlow<ServerState>(ServerState.Stopped)
     val serverState: StateFlow<ServerState> = state.asStateFlow()
 
@@ -96,6 +103,7 @@ class McpHttpServer(
                         sessions = this@McpHttpServer.sessions
                         remoteHosts = this@McpHttpServer.remoteHosts
                         bindings = this@McpHttpServer.bindings
+                        onRequest = { lastRequestAt = clock() }
                         this.remotePort = chosenRemote
                     }
                     oauth?.let { authorizationServer ->
@@ -120,6 +128,17 @@ class McpHttpServer(
         } catch (e: Exception) {
             state.value = ServerState.Failed(e.message ?: e::class.simpleName.orEmpty())
         }
+    }
+
+    /**
+     * Stops the engine and starts it again on the same ports. Open MCP sessions end; clients start new ones. Automation
+     * runs and Agent mode call tools through the dispatcher, not over HTTP, so they are not touched.
+     */
+    @Synchronized
+    fun restart() {
+        val running = state.value as? ServerState.Running ?: return
+        stop()
+        start(port = running.port, remotePort = running.remotePort)
     }
 
     @Synchronized
@@ -155,3 +174,4 @@ class McpHttpServer(
 
 internal const val LOOPBACK = "127.0.0.1"
 internal const val MCP_PATH = "/mcp"
+private const val NANOS_PER_MILLI = 1_000_000L

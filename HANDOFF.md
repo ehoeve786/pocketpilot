@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-08 21:15 Z**, this change (#242 merged; relay tested live between Claude and Grok; TODO 10 and 11 updated), written on `main` at `60d424c`.
+**Last updated: 2026-12-08 23:00 Z**, this change (busy-thread cause confirmed: Ktor CIO selector spin; GET `/mcp` refused and a server watchdog added), written on branch `claude/mcp-selector-spin` from `main` at `ecff4d7`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -100,8 +100,10 @@ Reported on build 605: PocketPilot was the top battery user (36% since charge) a
 - Ruled out by a code audit: the text-on-screen watch, app open/close debounce, log watch, Home Assistant, Tailscale and WireGuard polling, floating-text ticker, `flow.wait_until`, `RuleStore` write-behind, notification listener, Accessibility and shade checks, and the sensor, media and calendar watchers all wait properly.
 - Main suspect, not confirmed: the Ktor CIO MCP server (`server/http/.../McpHttpServer.kt`, MCP SDK 0.15.0, Ktor 3.5.1). `netstat -tn` showed two server sockets on 8766 in `CLOSE_WAIT` (the client hung up, PocketPilot never closed its side) that persisted across reads. Our code has no session cap or idle reaping.
 - After the owner restarted the app, it idled at about 3.5% with no `CLOSE_WAIT` sockets. The restart reset the whole process, so this does not separate the MCP server from other built-up state.
-- **The load came back without `CLOSE_WAIT` sockets.** On the #237 build (installed ≈16:15 Z, pid 11312), at 19:55 Z the app had 224.7 CPU-minutes in 3 h 46 min (≈1 core on average, ≈1.5 then), on the same ~16 `DefaultDispatcher` threads. Port 8766 had only live connections and one `TIME_WAIT`. Half-closed MCP sockets are ruled out as the cause; something builds up within hours.
-- Next: `debug.threads` (TODO 11) samples the app's own thread stacks, since the phone gives no thread dump of the release app and a `.debug` build is a separate app without the owner's rules.
+- **The load came back without `CLOSE_WAIT` sockets.** On the #237 build (installed ≈16:15 Z, pid 11312), at 19:55 Z the app had 224.7 CPU-minutes in 3 h 46 min (≈1 core on average, ≈1.5 then), on the same ~16 `DefaultDispatcher` threads. Port 8766 had only live connections and one `TIME_WAIT`. That reading wrongly ruled out the MCP server (see below).
+- **Cause, confirmed 2026-12-08 ≈22:45 Z.** On `main` at `885d220` (pid 7162) the load was back at 164% after about 1.5 h. `debug.threads`, decoded with the #242 mapping, showed only Ktor's selector loop running: `ActorSelectorManager.select` / `.process` → `yield()` → `LimitedDispatcher.dispatchYield` on `Dispatchers.IO`. The loop never blocked in `select`; each pass yielded and was re-dispatched to another IO worker, which is why the load spread evenly over ~16 threads. `top -H`: each thread 7–14%, about 9.5 CPU-min each. Two `CLOSE_WAIT` sockets on 8766 again. The only `ActorSelectorManager` in the app is the CIO server engine (HTTP clients use OkHttp).
+- **Test:** the owner stopped and started only the MCP server (pid unchanged). CPU went from 164% to about 13% while answering, every pool thread then idle at 0.0%, no `CLOSE_WAIT`.
+- **Likely mechanism (not proven):** a client's optional GET stream on `/mcp` was left half-closed. PocketPilot never writes on it (no server-initiated messages), so it never noticed, and the selector kept reporting the socket ready. The fix (TODO 11) refuses that stream and adds a watchdog for any other trigger. The earlier 19:55 Z reading without `CLOSE_WAIT` means the spin can outlive the socket state seen in `netstat`.
 
 ### Shizuku and the privileged process
 
@@ -183,14 +185,13 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
    - Neither side is told about a new message; each reads only when prompted or on its own schedule.
    - Accepted when: the checks above pass on the phone and CI is green. Unit tests already cover the round trip, mailbox isolation, shared channel, caps, session binding, and relay tokens being refused for a phone tool.
 
-11. *(raised 2026-12-08 15:50 Z, updated 20:10 Z)* **Find and fix the busy Default-pool threads** (finding above). The MCP `CLOSE_WAIT` idea is ruled out.
-   - `debug.threads` ([#239](https://github.com/ehoeve786/pocketpilot/pull/239)) is on the phone (main at `885d220`): it samples PocketPilot's own threads and groups the stacks of the running `DefaultDispatcher` ones. Read-only, this process only.
-   - When the load is back above about 1 core (`top -b -n 1 -u 10285 -o PID,ETIME,TIME+,NAME`), call `debug.threads` a few times (defaults: 8 samples, 400 ms apart).
-   - Decode the frames with R8 retrace and the `pocketpilot-release-mapping` artifact whose `pg_map_id` matches the `r8-map-id-…` in the frames (`b1b33b1e…` for the installed build). Google's `retrace` is on dl.google.com, which cloud sessions cannot reach; a small script mapping class, method and line ranges from `mapping.txt` works.
-   - Ignore `io.ktor.network.selector.ActorSelectorManager.select` (the MCP server's idle socket wait, reported RUNNABLE) and `ThreadStacksTool` frames (the tool itself). The other top groups name the code.
-   - Fix that code, with a unit test where it is in a pure Kotlin module.
-   - Still worth doing: close MCP sessions whose client went away, since nothing does today.
-   - Accepted when: the app stays under about 5% CPU with the screen off over a day of normal use with the delivery rules on; CI is green.
+11. *(raised 2026-12-08 15:50 Z, cause found 22:45 Z)* **Busy Default-pool threads: Ktor CIO selector spin** (finding above). Fix on branch `claude/mcp-selector-spin`:
+   - `McpAuth` answers an authenticated GET on `/mcp` with 405 (`Allow: POST, DELETE`). PocketPilot sends no server-initiated messages (`listChanged = false`), and streamable HTTP lets a server refuse the GET stream; clients then use POST only. A GET without a token still gets the 401 that starts sign-in.
+   - `SpinWatchdog` (`server/http`), run by `PocketPilotService` while the server runs: once a minute it compares process CPU (`Process.getElapsedCpuTime`) with elapsed time. After 10 minutes at 0.5 core or more, with no automation run in progress and no MCP request in that time, it calls `McpHttpServer.restart()` (same ports; open MCP sessions end and clients re-initialize). Any check during an automation run, after an MCP request, or below the threshold starts the count again.
+   - A restart never interrupts an automation run: runs call tools through `CallDispatcher` directly (`AndroidAutomationHost.callTool`), not over HTTP, and the watchdog does not count while `AutomationEngine.running` is non-empty. A rule started by an AI app (`automation.run`) is an MCP request in flight, which also stops the count.
+   - Tests: `McpSessionBindingTest` (405 for GET with a token, 401 without, POST still works; requests update `millisSinceLastRequest`), `SpinWatchdogTest` (restart after 10 busy minutes; never while idle, during a run, or right after a request).
+   - Accepted when: over a day of normal use with the delivery rules on and AI clients connecting and leaving, the app stays under about 5% CPU with the screen off, and `debug.threads` shows no `ActorSelectorManager` frames running. If the watchdog fires, the spin has another trigger. It does not log, and `adb.logs` refuses our package, so add a restart counter if that needs proving.
+   - Retrace notes: decode `debug.threads` frames with the `pocketpilot-release-mapping` artifact whose `pg_map_id` matches; ignore the tool's own frames.
 
 ### Open questions for the owner
 

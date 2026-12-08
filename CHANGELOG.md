@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix the background battery drain: the MCP server's network loop could spin on every IO thread after an AI app left a listening connection half-closed. The server now refuses that optional listening connection (AI apps keep working over normal requests), and restarts its own engine if the app burns CPU for 10 minutes with no request and no automation running.
 - Docs: the relay works between Claude and Grok on the owner's phone. claude.ai needs a different URL for the relay connector, such as `…/mcp?relay=1`. HANDOFF.md explains how to decode release stacks with the R8 mapping.
 - CI: the release job also uploads R8's `mapping.txt` (artifact `pocketpilot-release-mapping`, kept 90 days), so stack traces from a release APK can be decoded.
 - Agent relay fixes. Reading your mailbox no longer skips unread channel messages, and a queue that was reset no longer hides new messages behind an old read position. Only the two relay credentials can post. A session used with another credential's token is answered as not found, so the client opens a new one instead of signing in again. Session records no longer pile up. Approving "Allow relay only" no longer disconnects the same app's phone connection, and the relay option shows only for apps their sign-in callback proves are Claude or Grok.
