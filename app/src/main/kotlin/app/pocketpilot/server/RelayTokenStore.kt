@@ -63,9 +63,10 @@ class RelayTokenStore(
         RelayPrincipals.ALL.map { name ->
             when (val saved = secrets.get(secretName(name))) {
                 null -> {
+                    // This runs while the app starts: a store that refuses the write leaves the relay off, not the app down.
                     val token = generate()
-                    secrets.put(secretName(name), token)
-                    RelayCredential(name, token)
+                    val stored = runCatching { secrets.put(secretName(name), token) }.isSuccess
+                    RelayCredential(name, token.takeIf { stored })
                 }
 
                 REVOKED -> {
@@ -88,7 +89,8 @@ class RelayTokenStore(
         const val TOKEN_BYTES = 32
         const val MIN_LENGTH = 32
 
-        fun secretName(name: String) = "relay_$name"
+        /** The Keystore store takes only `[a-z0-9_]+` names; the credential names have hyphens. */
+        fun secretName(name: String) = "relay_" + name.replace('-', '_')
     }
 }
 
