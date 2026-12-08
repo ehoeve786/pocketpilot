@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-08 19:56 Z**, agent relay ([#238](https://github.com/ehoeve786/pocketpilot/pull/238)) on an unmerged branch, not on the phone. `main` is still `a4c1757`. CI on `5d9741a` still failed ktlint because `FileOAuthStore` was imported after the relay imports. That order is corrected in the next commit.
+**Last updated: 2026-12-08 20:06 Z**, agent relay ([#238](https://github.com/ehoeve786/pocketpilot/pull/238)) on an unmerged branch, not on the phone. `main` is still `a4c1757`. Android lint and the release APK passed on `16e56b6`. The unit-test job failed because `RelayTokenStoreTest` expected `authenticate` to return the token; it returns the credential name. That assertion is corrected.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 

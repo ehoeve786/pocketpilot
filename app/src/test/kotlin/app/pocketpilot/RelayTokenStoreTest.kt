@@ -36,20 +36,20 @@ class RelayTokenStoreTest {
         val grok = requireNotNull(first.token(RelayPrincipals.GROK))
         assertTrue(claude.startsWith("ppr_") && claude != grok)
         assertEquals(claude, RelayTokenStore(secrets).token(RelayPrincipals.CLAUDE))
-        assertEquals(claude, first.authenticate(claude))
-        assertEquals(grok, first.authenticate(grok))
+        assertEquals(RelayPrincipals.CLAUDE, first.authenticate(claude))
+        assertEquals(RelayPrincipals.GROK, first.authenticate(grok))
         assertNull(first.authenticate("ppr_nope"))
 
         first.revoke(RelayPrincipals.CLAUDE)
         assertNull(first.token(RelayPrincipals.CLAUDE))
         assertNull(first.authenticate(claude))
-        assertEquals(grok, RelayTokenStore(secrets).authenticate(grok))
+        assertEquals(RelayPrincipals.GROK, RelayTokenStore(secrets).authenticate(grok))
         assertNull(RelayTokenStore(secrets).token(RelayPrincipals.CLAUDE))
 
         first.issue(RelayPrincipals.CLAUDE)
         val issued = requireNotNull(first.token(RelayPrincipals.CLAUDE))
         assertNotEquals(claude, issued)
-        assertEquals(issued, first.authenticate(issued))
+        assertEquals(RelayPrincipals.CLAUDE, first.authenticate(issued))
     }
 
     @Test
