@@ -188,7 +188,7 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
-### Unmerged — [agent relay (`agent.post` / `agent.read`)](https://github.com/ehoeve786/pocketpilot/pull/238)
+### [#238](https://github.com/ehoeve786/pocketpilot/pull/238) — agent relay (`agent.post` / `agent.read`) (`9144cf4`)
 
 Claude (the owner's dispatcher, Claude Code on a Claude Max subscription) and one Grok entry credential can leave messages for each other through the phone. The queue is a JSON file in app-private storage (`relay-queue.json`), the same kind of store as the OAuth records. There is no database in the app yet, and the queue is capped, so a new SQLite stack was not added.
 
@@ -280,7 +280,7 @@ From the 2026-12-08 investigation of about 1.65 cores busy on `DefaultDispatcher
 
 Needs an on-device check: a stopwatch floating text still starts, pauses and resets; an SSH rule with Live output that is stopped mid-command leaves no redraw running.
 
-### Unmerged — relay launch crash (branch `claude/fix-relay-launch-crash`)
+### [#240](https://github.com/ehoeve786/pocketpilot/pull/240) — relay launch crash (`d541639`)
 
 After [#238](https://github.com/ehoeve786/pocketpilot/pull/238) the app crashed on every launch. `RelayTokenStore` saved its tokens as `relay_claude-dispatcher` and `relay_grok-entry`, but `KeystoreSecretStore` accepts only `[a-z0-9_]+`. The first `put` threw while Hilt built the store for `MainActivity` and the MCP server. The unit test's in-memory store accepted any name, so CI did not catch it.
 
@@ -289,6 +289,16 @@ After [#238](https://github.com/ehoeve786/pocketpilot/pull/238) the app crashed 
 - `RelayTokenStoreTest`'s fake store now enforces the same name rule, and a new test covers a store that refuses writes.
 
 Needs an on-device check: the app starts; Settings → Token and security shows both relay tokens.
+
+### Unmerged — `debug.threads` ([#239](https://github.com/ehoeve786/pocketpilot/pull/239), branch `claude/thread-stack-tool`)
+
+A read-only MCP tool to find what keeps the coroutine pool busy (HANDOFF.md TODO 11). The busy-thread load came back on the #237 build without the MCP `CLOSE_WAIT` sockets, and this phone gives no thread dump of the release app.
+
+- `core/tools/.../ThreadStacksTool.kt`: samples `Thread.getAllStackTraces()` (default 8 samples, 400 ms apart), keeps threads whose name starts with `prefix` (default `DefaultDispatcher`), and groups the RUNNABLE ones by their first `frames` frames, most seen first. `all` also groups waiting threads. Only this app's process; class and method names, no screen or personal data. READ tier, `device:read`.
+- Registered in `AppModule`; shown under Diagnostics in the Tools tab (`ToolsTab.toolGroup`).
+- Tests: `ThreadStacksToolTest` (grouping, prefix, frame limit, quiet pool).
+
+Needs an on-device check: `debug.threads` answers within about 5 s with the defaults, and names stacks while the load is high.
 
 ## Known issues
 
