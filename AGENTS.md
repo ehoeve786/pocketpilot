@@ -188,7 +188,7 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
-### Unmerged — relay review fixes (branch `claude/relay-review-fixes`)
+### Unmerged — relay review fixes ([#241](https://github.com/ehoeve786/pocketpilot/pull/241), branch `claude/relay-review-fixes`)
 
 Fixes from the 2026-12-08 review of [#238](https://github.com/ehoeve786/pocketpilot/pull/238):
 
@@ -291,6 +291,26 @@ From the 2026-12-08 investigation of about 1.65 cores busy on `DefaultDispatcher
 - `SshLiveWindow.stop()` cancels the redraw ticker. `AndroidAutomationHost.sshExec` calls it when the SSH run is cancelled or fails with anything other than `SshFailure`; before, the ticker on `speechScope` redrew every 250 ms forever.
 
 Needs an on-device check: a stopwatch floating text still starts, pauses and resets; an SSH rule with Live output that is stopped mid-command leaves no redraw running.
+
+### [#240](https://github.com/ehoeve786/pocketpilot/pull/240) — relay launch crash (`d541639`)
+
+After [#238](https://github.com/ehoeve786/pocketpilot/pull/238) the app crashed on every launch. `RelayTokenStore` saved its tokens as `relay_claude-dispatcher` and `relay_grok-entry`, but `KeystoreSecretStore` accepts only `[a-z0-9_]+`. The first `put` threw while Hilt built the store for `MainActivity` and the MCP server. The unit test's in-memory store accepted any name, so CI did not catch it.
+
+- `secretName` maps hyphens to underscores. Nothing was ever saved under the bad names, so no migration is needed.
+- A write the store refuses at startup leaves that relay credential revoked instead of throwing.
+- `RelayTokenStoreTest`'s fake store now enforces the same name rule, and a new test covers a store that refuses writes.
+
+Needs an on-device check: the app starts; Settings → Token and security shows both relay tokens.
+
+### [#239](https://github.com/ehoeve786/pocketpilot/pull/239) — `debug.threads` (`9670bde`)
+
+A read-only MCP tool to find what keeps the coroutine pool busy (HANDOFF.md TODO 11). The busy-thread load came back on the #237 build without the MCP `CLOSE_WAIT` sockets, and this phone gives no thread dump of the release app.
+
+- `core/tools/.../ThreadStacksTool.kt`: samples `Thread.getAllStackTraces()` (default 8 samples, 400 ms apart), keeps threads whose name starts with `prefix` (default `DefaultDispatcher`), and groups the RUNNABLE ones by their first `frames` frames, most seen first. `all` also groups waiting threads. Only this app's process; class and method names, no screen or personal data. READ tier, `device:read`.
+- Registered in `AppModule`; shown under Diagnostics in the Tools tab (`ToolsTab.toolGroup`).
+- Tests: `ThreadStacksToolTest` (grouping, prefix, frame limit, quiet pool).
+
+Needs an on-device check: `debug.threads` answers within about 5 s with the defaults, and names stacks while the load is high.
 
 ## Known issues
 
