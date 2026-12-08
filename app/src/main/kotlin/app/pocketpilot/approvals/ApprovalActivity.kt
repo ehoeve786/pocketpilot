@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pocketpilot.R
 import app.pocketpilot.core.model.RiskTier
+import app.pocketpilot.core.model.Scope
 import app.pocketpilot.designsystem.PocketPilotTheme
 import app.pocketpilot.feature.approvals.ConfirmScreen
 import app.pocketpilot.feature.approvals.ConfirmUi
@@ -57,6 +58,16 @@ class ApprovalActivity : ComponentActivity() {
                                     center.answerConsent(first.id, scopes)
                                 }
                             },
+                            onAllowRelay =
+                                if (first.request.clientName == "Claude" || first.request.clientName == "Grok") {
+                                    {
+                                        confirmIdentity(getString(R.string.approvals_consent_text, first.request.clientName)) {
+                                            center.answerConsent(first.id, setOf(Scope.AGENT_RELAY.value))
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
                             onDeny = { center.answerConsent(first.id, null) },
                         )
                     }

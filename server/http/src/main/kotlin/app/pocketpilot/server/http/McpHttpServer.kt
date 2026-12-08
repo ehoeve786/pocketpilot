@@ -46,6 +46,8 @@ class McpHttpServer(
     private val factory: McpServerFactory,
     private val sessions: SessionFactory,
     private val localToken: () -> String,
+    /** Relay bearer to `claude-dispatcher` or `grok-entry`, or null. Accepted on both ports. */
+    private val relayToken: (String) -> String? = { null },
     private val oauth: AuthorizationServer? = null,
     private val lockout: Lockout = Lockout(),
     /** Host names remote clients use, such as the Tailscale node's `*.ts.net` name. */
@@ -87,6 +89,7 @@ class McpHttpServer(
                 ) {
                     install(McpAuth) {
                         localToken = this@McpHttpServer.localToken
+                        relayToken = this@McpHttpServer.relayToken
                         oauth = this@McpHttpServer.oauth
                         sessions = this@McpHttpServer.sessions
                         remoteHosts = this@McpHttpServer.remoteHosts

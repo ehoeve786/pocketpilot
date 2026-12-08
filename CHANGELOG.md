@@ -2,9 +2,10 @@
 
 ## Unreleased
 
+- Agent relay. `agent.post` and `agent.read` let two credentials, `claude-dispatcher` and `grok-entry`, leave messages for each other on the phone. Each reads only its own mailbox and named shared channels (the default channel is `bridge`). The sender is the credential that authenticated, and a read cursor keeps a poll from repeating messages. The credentials cannot call phone tools. They are revoked from Settings. An MCP session stays tied to the credential that opened it: another valid token cannot use that session. The relay tokens are on the Token and security page in Settings.
 - Docs: HANDOFF.md and AGENTS.md record #237 as merged.
 - Less background work from automations. A stopwatch step is saved with runs and variables (at most every 2 seconds) instead of rewriting the rules file each time. A "Run an SSH command" step with Live output that is stopped or fails unexpectedly no longer leaves its window redrawing four times a second.
-- Docs: HANDOFF.md TODO 10 proposes an inter-agent message relay (`agent.post` and `agent.read`) on the existing MCP server. It is not built. How the other agent would be woken is unresolved.
+- Docs: HANDOFF.md TODO 10 is the agent relay. Wake-up is poll-only; a webhook out is not built.
 - Docs: AGENTS.md opens with Conventions. Update AGENTS.md and CHANGELOG.md "## Unreleased" in the same commit, and on the next change rename a merged pull request's "Unmerged" heading.
 - Docs: PocketPilot Bot work log in HANDOFF.md and AGENTS.md, with Pacific times and merge SHAs.
 - Fewer background wakeups. Tailscale and WireGuard read a link that stays down less and less often (up to every 30 s instead of every 1 or 3 s), and at once when the phone's network comes back or the app is opened. A "text on screen" rule that names its apps no longer reads the screen while another app redraws. The battery broadcast is listened to only while a rule has a battery level or temperature trigger. A calendar sync looks up the next event once instead of once per change. A floating text whose countdown has finished, or whose stopwatch is paused, is no longer redrawn every second. PocketPilot's privileged process checks for an update when the app's process ends instead of every 10 seconds, and is not restarted on a timer while the phone has no Wi-Fi.

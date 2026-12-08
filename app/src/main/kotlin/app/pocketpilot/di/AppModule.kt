@@ -118,10 +118,15 @@ import app.pocketpilot.security.ScreenshotLock
 import app.pocketpilot.security.ShellSwitch
 import app.pocketpilot.security.ToolModeStore
 import app.pocketpilot.server.LocalTokenStore
+import app.pocketpilot.server.RelayTokenStore
 import app.pocketpilot.server.http.McpHttpServer
 import app.pocketpilot.server.mcp.McpServerFactory
 import app.pocketpilot.server.oauth.AuthorizationServer
 import app.pocketpilot.server.oauth.FileOAuthStore
+import app.pocketpilot.server.relay.AgentPostTool
+import app.pocketpilot.server.relay.AgentReadTool
+import app.pocketpilot.server.relay.FileRelayStore
+import app.pocketpilot.server.relay.RelayQueue
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -622,11 +627,27 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun relayTokenStore(secrets: SecretStore): RelayTokenStore = RelayTokenStore(secrets)
+
+    /** The relay queue lives in app-private storage and is not readable by other apps. */
+    @Provides
+    @Singleton
+    fun relayQueue(
+        @ApplicationContext context: Context,
+    ): RelayQueue = RelayQueue(FileRelayStore(File(context.noBackupFilesDir, "relay-queue.json")))
+
+    @Provides
+    @ElementsIntoSet
+    fun relayTools(queue: RelayQueue): Set<ToolHandler> = setOf(AgentPostTool(queue), AgentReadTool(queue))
+
+    @Provides
+    @Singleton
     fun mcpHttpServer(
         registry: ToolRegistry,
         dispatcher: CallDispatcher,
         policy: PolicyEngine,
         tokens: LocalTokenStore,
+        relayTokens: RelayTokenStore,
         oauth: AuthorizationServer,
         tailscale: TailscaleProvider,
         wireGuard: WireGuardProvider,
@@ -648,6 +669,7 @@ object AppModule {
                     remoteExtraScopes = { if (shell.remoteAllowed) SHELL_SCOPES else emptySet() },
                 ),
             localToken = tokens::current,
+            relayToken = relayTokens::authenticate,
             oauth = oauth,
             remoteHosts = {
                 listOf(tailscale, wireGuard)

@@ -262,7 +262,13 @@ class AuthorizationServer(
             Grant(
                 id = "ppg_" + randomToken(REQUEST_ID_BYTES),
                 clientId = pendingAuth.request.clientId,
-                scopes = scopes.filter { it in GRANTABLE }.map(Scope::value).toSet(),
+                // agent:relay is exclusive: the grant can post and read, and cannot also control the phone.
+                scopes =
+                    if (Scope.AGENT_RELAY in scopes) {
+                        setOf(Scope.AGENT_RELAY.value)
+                    } else {
+                        scopes.filter { it in GRANTABLE }.map(Scope::value).toSet()
+                    },
                 createdAtMillis = now,
                 resource = pendingAuth.resource,
             )

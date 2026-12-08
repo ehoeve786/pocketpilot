@@ -22,3 +22,8 @@ keystore.properties
 
 # Shared debug signing key, so CI debug builds install over each other. Never used for releases.
 !app/debug.keystore
+
+# MCP client config. Project scope writes .mcp.json here, and it can hold a bearer token.
+# Claude Code local scope lives in the user profile, keyed by directory, not in the worktree.
+.mcp.json
+.claude/settings.local.json

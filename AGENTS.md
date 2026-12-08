@@ -3,7 +3,7 @@
 Read this file, then [CLAUDE.md](CLAUDE.md) and [README.md](README.md), before editing.
 
 - [README.md](README.md) is the public product and build overview. Do not treat this file as a second copy of it.
-- [HANDOFF.md](HANDOFF.md) is the current state, what is on the owner's phone, the ordered to-do list with acceptance criteria, and open questions for the owner. Any agent (Claude, Codex, Grok or another) should be able to pick up a to-do from it cold. TODO 10 proposes an inter-agent relay (`agent.post`, `agent.read`) on the existing MCP server and is not built. Its [PocketPilot Bot work log](HANDOFF.md#pocketpilot-bot-work-log) is the dated record of that assistant's changes; the same table is [below](#pocketpilot-bot-work-log).
+- [HANDOFF.md](HANDOFF.md) is the current state, what is on the owner's phone, the ordered to-do list with acceptance criteria, and open questions for the owner. Any agent (Claude, Codex, Grok or another) should be able to pick up a to-do from it cold. TODO 10, the inter-agent relay (`agent.post`, `agent.read`), is implemented on this branch and not merged. Its [PocketPilot Bot work log](HANDOFF.md#pocketpilot-bot-work-log) is the dated record of that assistant's changes; the same table is [below](#pocketpilot-bot-work-log).
 - [CLAUDE.md](CLAUDE.md) holds the repository notes: module rules, build limits, resource prefixes, the privileged process, and where tests live. Follow it; do not rewrite it from here.
 - Product and technical detail lives in the Claude Doc linked from [CLAUDE.md](CLAUDE.md) ("PocketPilot: Repository and Technical Specification"), not in this repo.
 - Older product history is in [CHANGELOG.md](CHANGELOG.md).
@@ -43,7 +43,7 @@ Gradle paths mirror folders (`core/policy` is `:core:policy`). The table is the 
 | `app/` | Android app shell, DI, automation host |
 | `core/` | Domain and engine: `model`, `common` (pure Kotlin), `orchestrator`, `capabilities`, `policy`, `tools`, `automation`, `audit`, `imaging`, `designsystem` |
 | `capability/` | Phone access: `shizuku`, `accessibility`, `screencapture`, `files`, `notifications`, `apps`, `device`, `api` |
-| `server/` | MCP over HTTP (`mcp`, `http`) and OAuth (`oauth`) |
+| `server/` | MCP over HTTP (`mcp`, `http`), OAuth (`oauth`), and the agent relay (`relay`) |
 | `network/` | Tailscale, WireGuard, public access, certificates, and `api`. Also `ssh` and `gonet` (see [CLAUDE.md](CLAUDE.md)) |
 | `agent/` | Agent mode: `providers-api`, adapters under `providers/` (`anthropic`, `gemini`, `openai`, `openai-compatible`), `runtime`, `model-registry` |
 | `feature/` | UI screens: `agent`, `automations`, `approvals`, `clients`, `network`, `onboarding` |
@@ -108,8 +108,12 @@ Module level, plus notable files. Source packages under `src/main/kotlin` are om
 │           └── adb_pairing.cpp        # SPAKE2 pairing
 ├── server/
 │   ├── mcp/                           # MCP SDK mapping of tool calls
-│   ├── http/                          # Streamable HTTP server and local bearer auth
-│   └── oauth/                         # OAuth 2.1 server for remote clients (PKCE, refresh, lockout)
+│   ├── http/                          # Streamable HTTP server, bearer auth, session binding
+│   │   └── src/main/kotlin/app/pocketpilot/server/http/McpSessionBindings.kt
+│   ├── oauth/                         # OAuth 2.1 server for remote clients (PKCE, refresh, lockout)
+│   └── relay/                         # agent.post / agent.read queue for claude-dispatcher and grok-entry
+│       ├── src/main/kotlin/app/pocketpilot/server/relay/RelayQueue.kt
+│       └── src/main/kotlin/app/pocketpilot/server/relay/RelayTools.kt
 ├── network/
 │   ├── api/                           # provider interface, secret store, healthy-link poll interval
 │   ├── tailscale/                     # embedded Tailscale (tsnet via gonet)
@@ -183,6 +187,16 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 ## Recent work
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
+
+### Unmerged — [agent relay (`agent.post` / `agent.read`)](https://github.com/ehoeve786/pocketpilot/pull/238)
+
+Claude (the owner's dispatcher, Claude Code on a Claude Max subscription) and one Grok entry credential can leave messages for each other through the phone. The queue is a JSON file in app-private storage (`relay-queue.json`), the same kind of store as the OAuth records. There is no database in the app yet, and the queue is capped, so a new SQLite stack was not added.
+
+- `agent.post` and `agent.read` require scope `agent:relay` only. The sender is the authenticated credential (`claude-dispatcher` or `grok-entry`). Each side reads its own mailbox plus named shared channels. `bridge` is the default channel. A cursor moves forward so a poll does not repeat messages. `wait_ms` waits on that request only, at most 20 seconds. Nothing is scheduled while the queue is idle. Webhook delivery is not built.
+- Two bearer tokens, kept in the Keystore-backed secret store and revocable from Settings. They are accepted on the local port and on the remote port. The local phone token still does not work from outside. A Grok or Claude OAuth sign-in can be approved as "Allow relay only", which grants `agent:relay` and no phone scopes, and acts as `grok-entry` or `claude-dispatcher`.
+- An MCP session is bound to the credential that opened it. A later request with a different valid token and that `Mcp-Session-Id` is rejected. The Kotlin SDK 0.15.0 builds the server when the session is initialized and reuses it for later requests.
+- Kepler (GitKraken's Agentic Development Environment) is not part of this repo and is not called. Claude Code `--scope local` is stored per project directory in the user profile, so one git worktree does not receive another's MCP entry. `.mcp.json` and `.claude/settings.local.json` are gitignored so a token is not committed into a worktree.
+- The first CI run failed ktlint on import order in the app module, and the release compile because the relay card was not passed into the Settings section. A second run still failed ktlint: `FileOAuthStore` was imported after the relay imports. That order is corrected. On `16e56b6`, Android lint and the release APK passed, and the unit-test job failed because `RelayTokenStoreTest` expected `authenticate` to return the token rather than the credential name. The assertion is corrected.
 
 ### [#224](https://github.com/ehoeve786/pocketpilot/pull/224) — idle battery drain (`6de465b`)
 

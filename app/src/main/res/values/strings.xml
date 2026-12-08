@@ -30,6 +30,13 @@
     <string name="token_rotate">New token</string>
     <string name="token_rotate_title">Make a new token?</string>
     <string name="token_rotate_text">Every app that uses the current token disconnects until it is given the new one.</string>
+    <string name="relay_title">Agent relay</string>
+    <string name="relay_explainer">Two credentials that can only leave messages for each other. They cannot use the phone. Revoke one here and it stops at once. Do not commit a token or put it in a project file.</string>
+    <string name="relay_revoked">Revoked</string>
+    <string name="relay_revoke">Revoke</string>
+    <string name="relay_issue">New token</string>
+    <string name="relay_command">Claude Code, local to the dispatcher project only:</string>
+    <string name="relay_no_token">Issue a token to connect Claude Code.</string>
     <string name="connect_title">Connect Claude Code</string>
     <string name="connect_explainer">Run this in Termux on this phone:</string>
     <string name="connect_copy">Copy command</string>

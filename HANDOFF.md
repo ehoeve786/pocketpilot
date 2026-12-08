@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-08 16:15 Z**, this change (#237 merged; docs follow-up), written on `main` at `cd39f27`.
+**Last updated: 2026-12-08 20:06 Z**, agent relay ([#238](https://github.com/ehoeve786/pocketpilot/pull/238)) on an unmerged branch, not on the phone. `main` is still `a4c1757`. Android lint and the release APK passed on `16e56b6`. The unit-test job failed because `RelayTokenStoreTest` expected `authenticate` to return the token; it returns the credential name. That assertion is corrected.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -46,6 +46,7 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 - `main` is green in CI. The owner runs the release APK of #233 (build 605, `0.1.605`), confirmed on the phone 2026-12-07.
 - The only open PR is [#226](https://github.com/ehoeve786/pocketpilot/pull/226) (Dependabot, Kotlin 2.4.21, opened 2026-12-01 03:33 Z). The recommendation is **HOLD** (reviewed ≈2026-12-04 19:54 Z); see TODO 1.
 - [#237](https://github.com/ehoeve786/pocketpilot/pull/237) is merged (`cd39f27`, CI green). Its release APK (`pocketpilot-release` from CI run 48098603666, SHA-256 `74530f38…3b42`) was handed to the owner 2026-12-08 ≈16:05 Z; not yet confirmed installed.
+- The agent relay (TODO 10) is implemented in [#238](https://github.com/ehoeve786/pocketpilot/pull/238) and not merged. It is not on the phone. The queue file `relay-queue.json` is created in the app's private storage when a message is posted. Nothing in a git worktree is generated.
 - The owner restarted the app ≈2026-12-08 15:45 Z (new pid 23931) to clear a steady ~1.65-core load; see the finding below and TODO 11. After the restart the owner reported the phone charging faster than it drains. A re-check is scheduled for 2026-12-09 19:23 Z (11:23 PT) in the session that found it.
 - Needs checking on device:
   - #232: `device.battery_usage` should mark PocketPilot "likely overcounted".
@@ -160,10 +161,14 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
 9. *(raised ≈2026-12-07 14:45 Z)* **Explain the transient memory spike.** On 2026-12-07 the app (pid 30881) went from RES 190M to 569M, with SHR 106M to 451M, during a `top` call after large `adb.logs`/`dumpsys` calls, then back to 181M within minutes. Java heap stayed small (41 MB used). Command output is filtered and capped at 60,000 characters in the privileged process, so the app never holds a whole log.
    - Next time it happens, capture `dumpsys meminfo app.pocketpilot.oss` and, if allowed, the process's `smaps_rollup` while it is high, through `adb.query`.
    - Accepted when: the mapping that grows is named (a file, `ashmem`, graphics, or binder) and either a fix is filed here or it is recorded as harmless.
-10. *(raised 2026-12-07)* **Optional: inter-agent message relay on the MCP server.** A proposal only. Nothing here is built. Add MCP tools `agent.post` and `agent.read`. They write to and read from a small on-phone queue, a file or a SQLite table. Any MCP client (Claude, Grok, or another) could then leave messages for the others through PocketPilot's existing streamable HTTP server, with its bearer auth.
-   - The queue lives in the app's private storage and is not exposed to other apps.
-   - Wake-up is unresolved. PocketPilot has no way to ping an external agent when a message lands. The other side has to poll `agent.read`, or a webhook-out would need to be added.
-   - Accepted when: both tools appear in the MCP tool list; a unit test covers the post/read round trip; messages are isolated per connected client or shared by an explicit channel name; CI is green.
+10. *(raised 2026-12-07, built 2026-12-08, not merged)* **Inter-agent message relay.** `agent.post` and `agent.read` are on the MCP server. The queue is `relay-queue.json` in app-private storage (the same kind of file as the OAuth store; the app still has no database). Two credentials, `claude-dispatcher` and `grok-entry`, can only post and read. The sender is the credential, not the message body. Each reads its own mailbox plus named channels (`bridge` by default). A cursor is stored so a poll does not repeat messages. `wait_ms` waits only while that request is open (at most 20 s). No timer runs when nobody is polling. A webhook out is not built.
+   - Settings → Token and security shows both tokens. Revoke stops the old token at once. New token issues another.
+   - Claude Code uses the `claude-dispatcher` bearer with `claude mcp add --scope local` in the dispatcher directory only. That entry is stored in the user profile for that directory, not in the git worktree. A git worktree is another directory, so it does not get the entry. Do not use `--scope project` (that writes `.mcp.json`, now gitignored) or `--scope user` (every project). Kepler is GitKraken's local orchestrator and is not in this repo. Whether Kepler copies MCP config into worker worktrees is unverified; check `claude mcp list` in a worker directory and confirm `pocketpilot-relay` is absent.
+   - From a computer, the URL is the phone's tailnet or public `https://<host>/mcp`, not the phone's `127.0.0.1`. The relay bearers work on that remote port. The local phone token still does not.
+   - Grok's custom connector: OAuth to that same URL, then on the phone tap **Allow relay only** (not Allow). That grant is `grok-entry` and cannot control the phone. Remove it under Connected apps. Whether grok.com accepts a static bearer header is unconfirmed; the `grok-entry` bearer is there if it does.
+   - The designated Grok bot is the only Grok side of this relay. It fans out to other Grok bots on its own. Those bots do not get a PocketPilot credential.
+   - On-device checks, after this is installed: both tools show for a relay token and `device.info` does not; a post from one side is read once by the other and not by the sender; a message on channel `bridge` is read by both; revoking a token makes the next call fail; with no client polling, the app gains no new repeating wakeups.
+   - Accepted when: the checks above pass on the phone and CI is green. Unit tests already cover the round trip, mailbox isolation, shared channel, caps, session binding, and relay tokens being refused for a phone tool.
 
 11. *(raised 2026-12-08 15:50 Z)* **Confirm and fix the busy Default-pool threads** (finding above).
    - Re-read `top -H -b -n 1 -u 10285 -m 12` and `netstat -tn` (grep `:876`) a day after the restart.
@@ -175,7 +180,7 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
 ### Open questions for the owner
 
 - Close Dependabot #226 and do the combined Kotlin/KSP/AGP/Hilt bump in TODO 1?
-- Which of the optional TODOs (2, 3, 5, 10) are worth doing?
+- Which of the optional TODOs (2, 3, 5) are worth doing? TODO 10 is built and waiting on review, not on a decision to start.
 
 ### Device state
 

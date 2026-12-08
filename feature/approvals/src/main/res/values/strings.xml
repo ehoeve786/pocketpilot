@@ -8,6 +8,8 @@
     <string name="feature_approvals_consent_explainer">Choose what it may do. You can remove access at any time from PocketPilot\'s home screen.</string>
     <string name="feature_approvals_consent_warning">Only allow this if you just started connecting an app you trust. Banking, payment and password apps stay off limits either way.</string>
     <string name="feature_approvals_allow">Allow</string>
+    <string name="feature_approvals_allow_relay">Allow relay only</string>
+    <string name="feature_approvals_allow_relay_explainer">Messages with the other agent. No control of this phone. Remove it later from Connected apps.</string>
     <string name="feature_approvals_deny">Deny</string>
     <string name="feature_approvals_confirm_title">%1$s wants to do this</string>
     <string name="feature_approvals_confirm_in_app">While %1$s is open</string>
