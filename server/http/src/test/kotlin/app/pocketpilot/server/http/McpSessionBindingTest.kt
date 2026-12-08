@@ -47,6 +47,7 @@ class McpSessionBindingTest {
         )
     private val audit = InMemoryAuditSink()
     private val queue = RelayQueue(InMemoryRelayStore())
+    private val bindings = McpSessionBindings()
     private lateinit var server: McpHttpServer
     private lateinit var url: String
     private val http = HttpClient.newHttpClient()
@@ -75,6 +76,7 @@ class McpSessionBindingTest {
                 SessionFactory(),
                 localToken = { local },
                 relayToken = { presented -> relay[presented] },
+                bindings = bindings,
             )
         server.start(port = 0)
         url = assertIs<ServerState.Running>(server.serverState.value).url
@@ -92,7 +94,7 @@ class McpSessionBindingTest {
                 sessionId = openedByLocal,
                 bearer = claudeToken,
             )
-        assertEquals(401, mismatch.statusCode(), mismatch.body())
+        assertEquals(404, mismatch.statusCode(), mismatch.body())
         assertFalse(mismatch.body().contains("Pixel 9"))
         assertTrue(audit.recent.value.none { it.tool == "device.info" })
 
@@ -133,7 +135,7 @@ class McpSessionBindingTest {
                 sessionId = session,
                 bearer = grokToken,
             )
-        assertEquals(401, crossed.statusCode(), crossed.body())
+        assertEquals(404, crossed.statusCode(), crossed.body())
         assertEquals(200, post("""{"jsonrpc":"2.0","id":5,"method":"tools/list"}""", otherCredential, grokToken).statusCode())
     }
 
@@ -201,6 +203,36 @@ class McpSessionBindingTest {
         assertEquals(true, bindings.allows("s1", "relay:claude-dispatcher"))
         bindings.unbind("s1")
         assertNull(bindings.allows("s1", "relay:claude-dispatcher"))
+    }
+
+    @Test
+    fun `only opening a session binds an id, so deleted and made-up ids do not pile up`() {
+        val session = initialize(local)
+        assertEquals(1, bindings.size())
+
+        post("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""", sessionId = "made-up-id", bearer = local)
+        assertEquals(1, bindings.size())
+
+        val request =
+            HttpRequest
+                .newBuilder(URI.create(url))
+                .header("Authorization", "Bearer $local")
+                .header("Mcp-Session-Id", session)
+                .DELETE()
+                .build()
+        http.send(request, HttpResponse.BodyHandlers.ofString())
+        assertEquals(0, bindings.size())
+    }
+
+    @Test
+    fun `bindings keep at most their capacity and drop the oldest`() {
+        val small = McpSessionBindings(capacity = 2)
+        small.bind("a", "local")
+        small.bind("b", "local")
+        small.bind("c", "local")
+        assertEquals(2, small.size())
+        assertNull(small.allows("a", "local"))
+        assertEquals(true, small.allows("c", "local"))
     }
 
     private fun initialize(bearer: String): String {

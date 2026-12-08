@@ -188,7 +188,19 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
-### Unmerged — [agent relay (`agent.post` / `agent.read`)](https://github.com/ehoeve786/pocketpilot/pull/238)
+### Unmerged — relay review fixes (branch `claude/relay-review-fixes`)
+
+Fixes from the 2026-12-08 review of [#238](https://github.com/ehoeve786/pocketpilot/pull/238):
+
+- **Read positions per stream.** `RelayQueue` keeps a position per credential and stream (its mailbox, and each channel, as `principal#channel`). A read moves only the streams it named, so reading the mailbox no longer skips unread `bridge` messages. A position or `since` above every seq the queue has issued (a reset queue) starts from 0 instead of skipping new messages. A waiting read wakes for any message posted after it began.
+- **Only relay credentials post**, on channels too. Channel names are trimmed on read as on post.
+- **Session bindings.** `McpAuth` binds an id only when a request without one opens a session, so a DELETE or a made-up id no longer adds an entry. `McpSessionBindings` keeps at most 512 entries and drops the oldest. A request with another credential's session id gets 404 (start a new session) instead of 401 (sign in again).
+- **OAuth.** `replaceOlderConnections` leaves a relay-only grant and a phone grant alone when the other is approved. `ConsentRequest.verifiedApp` carries the app the callback proves, and "Allow relay only" shows only for verified Claude or Grok.
+- Not changed, for the owner to decide: OAuth still drops a requested `agent:relay` scope, and both relay tokens are minted on first start.
+
+Tests: `RelayQueueTest` (mailbox vs channel positions, reset queue, non-relay sender, trimmed channel), `McpSessionBindingTest` (404, no binding for DELETE or unknown ids, capacity), `AuthorizationServerTest` (relay and phone grants kept, `verifiedApp`).
+
+### [#238](https://github.com/ehoeve786/pocketpilot/pull/238) — agent relay (`agent.post` / `agent.read`) (`9144cf4`)
 
 Claude (the owner's dispatcher, Claude Code on a Claude Max subscription) and one Grok entry credential can leave messages for each other through the phone. The queue is a JSON file in app-private storage (`relay-queue.json`), the same kind of store as the OAuth records. There is no database in the app yet, and the queue is capped, so a new SQLite stack was not added.
 

@@ -34,6 +34,8 @@ data class ConsentRequest(
     val createdAtMillis: Long,
     val pairingCode: String = "",
     val paired: Boolean = false,
+    /** The app its callback proves it is, such as Claude or Grok; null for an unverified client. */
+    val verifiedApp: String? = null,
 )
 
 /** Where a browser waiting on `/authorize` stands. */
@@ -198,6 +200,7 @@ class AuthorizationServer(
                 clientId = client.id,
                 clientName = shownName(client),
                 redirectHost = hostOf(redirectUri),
+                verifiedApp = client.verifiedApp ?: verifiedApp(client.redirectUris),
                 requestedScopes = requested,
                 createdAtMillis = clock.nowMillis(),
                 pairingCode = pairingCode(),
@@ -462,18 +465,27 @@ class AuthorizationServer(
      * the same connection: the same self-chosen name and redirect URIs, signed in for the same MCP address (or one
      * that is not known). It runs only on the owner's approval, so registering a look-alike cannot remove anything,
      * and a second connector that signs in to a different address (Funnel and tailnet, say) keeps its own.
+     * A relay-only grant and a phone grant are different connections, even for the same app and address: approving
+     * one never removes the other.
      */
     private fun replaceOlderConnections(grant: Grant) {
         val client = state.clients.firstOrNull { it.id == grant.clientId } ?: return
+        val relayOnly = grant.isRelayOnly()
         val older =
             state.clients
                 .filter { it.id != client.id && it.name == client.name && it.redirectUris.toSet() == client.redirectUris.toSet() }
                 .filter { other ->
                     val grants = state.grants.filter { it.clientId == other.id }
-                    grants.isEmpty() || grants.any { it.resource == null || grant.resource == null || it.resource == grant.resource }
+                    grants.isEmpty() ||
+                        grants.any {
+                            it.isRelayOnly() == relayOnly &&
+                                (it.resource == null || grant.resource == null || it.resource == grant.resource)
+                        }
                 }
         older.forEach { revokeClient(it.id) }
     }
+
+    private fun Grant.isRelayOnly(): Boolean = scopes == setOf(Scope.AGENT_RELAY.value)
 
     /** Registrations the owner never approved within a day were abandoned sign-ins; they go. */
     private fun dropAbandonedClients() {

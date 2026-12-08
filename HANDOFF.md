@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-08 20:06 Z**, agent relay ([#238](https://github.com/ehoeve786/pocketpilot/pull/238)) on an unmerged branch, not on the phone. `main` is still `a4c1757`. Android lint and the release APK passed on `16e56b6`. The unit-test job failed because `RelayTokenStoreTest` expected `authenticate` to return the token; it returns the credential name. That assertion is corrected.
+**Last updated: 2026-12-08 21:05 Z**, this change (fixes for the #238 review findings), written on branch `claude/relay-review-fixes` from `main` at `9144cf4`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -46,7 +46,7 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 - `main` is green in CI. The owner runs the release APK of #233 (build 605, `0.1.605`), confirmed on the phone 2026-12-07.
 - The only open PR is [#226](https://github.com/ehoeve786/pocketpilot/pull/226) (Dependabot, Kotlin 2.4.21, opened 2026-12-01 03:33 Z). The recommendation is **HOLD** (reviewed ≈2026-12-04 19:54 Z); see TODO 1.
 - [#237](https://github.com/ehoeve786/pocketpilot/pull/237) is merged (`cd39f27`, CI green). Its release APK (`pocketpilot-release` from CI run 48098603666, SHA-256 `74530f38…3b42`) was handed to the owner 2026-12-08 ≈16:05 Z; not yet confirmed installed.
-- The agent relay (TODO 10) is implemented in [#238](https://github.com/ehoeve786/pocketpilot/pull/238) and not merged. It is not on the phone. The queue file `relay-queue.json` is created in the app's private storage when a message is posted. Nothing in a git worktree is generated.
+- The agent relay (TODO 10) is merged in [#238](https://github.com/ehoeve786/pocketpilot/pull/238) (`9144cf4`, 2026-12-08 20:19 Z). It crashed the app on launch (fixed in [#240](https://github.com/ehoeve786/pocketpilot/pull/240)). The review findings are fixed on branch `claude/relay-review-fixes` (see AGENTS.md); two open choices for the owner are under Open questions. The queue file `relay-queue.json` is created in the app's private storage when a message is posted. Nothing in a git worktree is generated.
 - The owner restarted the app ≈2026-12-08 15:45 Z (new pid 23931) to clear a steady ~1.65-core load; see the finding below and TODO 11. After the restart the owner reported the phone charging faster than it drains. A re-check is scheduled for 2026-12-09 19:23 Z (11:23 PT) in the session that found it.
 - Needs checking on device:
   - #232: `device.battery_usage` should mark PocketPilot "likely overcounted".

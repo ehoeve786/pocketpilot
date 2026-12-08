@@ -435,6 +435,29 @@ class AuthorizationServerTest {
     }
 
     @Test
+    fun `a relay-only connection and a phone connection to the same address keep each other`() {
+        val phone = server.register("Claude", listOf(redirect))
+        authorize(phone.id, resource = "https://phone.example.ts.net/mcp")
+        val relay = server.register("Claude", listOf(redirect))
+        authorize(relay.id, setOf(Scope.AGENT_RELAY), resource = "https://phone.example.ts.net/mcp")
+        assertEquals(
+            setOf(phone.id, relay.id),
+            server.clients.value
+                .map(ClientSummary::id)
+                .toSet(),
+        )
+
+        val reconnected = server.register("Claude", listOf(redirect))
+        authorize(reconnected.id, resource = "https://phone.example.ts.net/mcp")
+        assertEquals(
+            setOf(relay.id, reconnected.id),
+            server.clients.value
+                .map(ClientSummary::id)
+                .toSet(),
+        )
+    }
+
+    @Test
     fun `only the owner's approval removes anything`() {
         val approved = server.register("Claude", listOf(redirect))
         authorize(approved.id)
@@ -449,6 +472,30 @@ class AuthorizationServerTest {
         val fresh = server.register("Claude", listOf(redirect))
         assertEquals(listOf(fresh.id), server.clients.value.map(ClientSummary::id))
         assertFalse(abandoned.id in server.clients.value.map(ClientSummary::id))
+    }
+
+    @Test
+    fun `a consent prompt names the app only when its callback proves it`() {
+        fun prompt(
+            clientId: String,
+            redirectUri: String,
+        ) = server.beginAuthorization(
+            mapOf(
+                "response_type" to "code",
+                "client_id" to clientId,
+                "redirect_uri" to redirectUri,
+                "code_challenge" to challenge(),
+                "code_challenge_method" to "S256",
+            ),
+        )
+
+        val grokCallback = "https://grok.com/connectors-oauth-exchange-code"
+        val grok = server.register("Grok", listOf(grokCallback))
+        val lookalike = server.register("Grok", listOf("http://127.0.0.1:3000/cb"))
+        val real = prompt(grok.id, grokCallback)
+        val fake = prompt(lookalike.id, "http://127.0.0.1:3000/cb")
+        assertEquals("Grok", server.pending.value.first { it.id == real }.verifiedApp)
+        assertNull(server.pending.value.first { it.id == fake }.verifiedApp)
     }
 
     @Test
