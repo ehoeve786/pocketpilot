@@ -46,7 +46,7 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 - `main` is green in CI. The owner runs the release APK of #233 (build 605, `0.1.605`), confirmed on the phone 2026-12-07.
 - The only open PR is [#226](https://github.com/ehoeve786/pocketpilot/pull/226) (Dependabot, Kotlin 2.4.21, opened 2026-12-01 03:33 Z). The recommendation is **HOLD** (reviewed ≈2026-12-04 19:54 Z); see TODO 1.
 - [#237](https://github.com/ehoeve786/pocketpilot/pull/237) is merged (`cd39f27`, CI green). Its release APK (`pocketpilot-release` from CI run 48098603666, SHA-256 `74530f38…3b42`) was handed to the owner 2026-12-08 ≈16:05 Z; not yet confirmed installed.
-- The agent relay (TODO 10) is implemented and not merged. It is not on the phone. The queue file `relay-queue.json` is created in the app's private storage when a message is posted. Nothing in a git worktree is generated.
+- The agent relay (TODO 10) is implemented in [#238](https://github.com/ehoeve786/pocketpilot/pull/238) and not merged. It is not on the phone. The queue file `relay-queue.json` is created in the app's private storage when a message is posted. Nothing in a git worktree is generated.
 - The owner restarted the app ≈2026-12-08 15:45 Z (new pid 23931) to clear a steady ~1.65-core load; see the finding below and TODO 11. After the restart the owner reported the phone charging faster than it drains. A re-check is scheduled for 2026-12-09 19:23 Z (11:23 PT) in the session that found it.
 - Needs checking on device:
   - #232: `device.battery_usage` should mark PocketPilot "likely overcounted".

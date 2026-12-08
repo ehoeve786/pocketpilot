@@ -188,7 +188,7 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
-### Unmerged — agent relay (`agent.post` / `agent.read`)
+### Unmerged — [agent relay (`agent.post` / `agent.read`)](https://github.com/ehoeve786/pocketpilot/pull/238)
 
 Claude (the owner's dispatcher, Claude Code on a Claude Max subscription) and one Grok entry credential can leave messages for each other through the phone. The queue is a JSON file in app-private storage (`relay-queue.json`), the same kind of store as the OAuth records. There is no database in the app yet, and the queue is capped, so a new SQLite stack was not added.
 
