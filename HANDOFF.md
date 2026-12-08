@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-07 17:56 Z**, this change (TODO 10, inter-agent relay proposal), written on `main` at `c42c54d`.
+**Last updated: 2026-12-08 15:50 Z**, this change (busy Default-pool finding, TODO 11, two small background fixes), written on branch `claude/background-cpu-small-fixes` from `main` at `c9033c9`. Not pushed: the owner approves pushes.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -44,6 +44,8 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 
 - `main` is green in CI. The owner runs the release APK of #233 (build 605, `0.1.605`), confirmed on the phone 2026-12-07.
 - The only open PR is [#226](https://github.com/ehoeve786/pocketpilot/pull/226) (Dependabot, Kotlin 2.4.21, opened 2026-12-01 03:33 Z). The recommendation is **HOLD** (reviewed ≈2026-12-04 19:54 Z); see TODO 1.
+- Branch `claude/background-cpu-small-fixes` (local, not pushed) holds the two small fixes in [AGENTS.md → Unmerged](AGENTS.md#unmerged--background-cpu-small-fixes-branch-claudebackground-cpu-small-fixes). They are not compiled locally (Gradle plugins got HTTP 429), so CI must build them.
+- The owner restarted the app ≈2026-12-08 15:45 Z (new pid 23931) to clear a steady ~1.65-core load; see the finding below and TODO 11. A re-check is scheduled for 2026-12-09 19:23 Z (11:23 PT) in the session that found it.
 - Needs checking on device:
   - #232: `device.battery_usage` should mark PocketPilot "likely overcounted".
   - #230: floating buttons step aside for the shade; text rules still fire; open and close rules fire once per visit.
@@ -78,6 +80,16 @@ Found ≈2026-12-05 20:00 Z, while building #231. The evidence that this is a pl
 - Other apps looked consistent. DoorDash counted 186 s against about 238 s at its current pace.
 
 So read per-app mAh on this phone with care. Compare apps with each other, and confirm a suspect app with `top` or `dumpsys cpuinfo`. An optional Samsung bug report is in TODO 5.
+
+### Finding: busy Default-pool threads (2026-12-08)
+
+Reported on build 605: PocketPilot was the top battery user (36% since charge) at about 1.2 cores all the time.
+
+- Measured ≈2026-12-08 15:30 Z with `adb.query`: pid 30881 had 2,259 CPU-minutes over 29 h of uptime and used 149 s of CPU in 90 s (≈1.65 cores). `top -H` showed about 17 `DefaultDispatcher-worker` threads at about 125 min each, and high system-wide sys%. That is more threads than the 8-worker Default pool, so the IO part of the shared pool was busy too.
+- Ruled out on device: the privileged process and Shizuku were idle (no uiautomator or shell work). No rule run was in progress, and recent runs (Courier's Open Runs loop included) ended when their app left the front. The owner's rules were not changed.
+- Ruled out by a code audit: the text-on-screen watch, app open/close debounce, log watch, Home Assistant, Tailscale and WireGuard polling, floating-text ticker, `flow.wait_until`, `RuleStore` write-behind, notification listener, Accessibility and shade checks, and the sensor, media and calendar watchers all wait properly.
+- Main suspect, not confirmed: the Ktor CIO MCP server (`server/http/.../McpHttpServer.kt`, MCP SDK 0.15.0, Ktor 3.5.1). `netstat -tn` showed two server sockets on 8766 in `CLOSE_WAIT` (the client hung up, PocketPilot never closed its side) that persisted across reads. Our code has no session cap or idle reaping.
+- After the owner restarted the app, it idled at about 3.5% with no `CLOSE_WAIT` sockets. The restart reset the whole process, so this does not separate the MCP server from other built-up state.
 
 ### Shizuku and the privileged process
 
@@ -151,10 +163,18 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
    - Wake-up is unresolved. PocketPilot has no way to ping an external agent when a message lands. The other side has to poll `agent.read`, or a webhook-out would need to be added.
    - Accepted when: both tools appear in the MCP tool list; a unit test covers the post/read round trip; messages are isolated per connected client or shared by an explicit channel name; CI is green.
 
+11. *(raised 2026-12-08 15:50 Z)* **Confirm and fix the busy Default-pool threads** (finding above).
+   - Re-read `top -H -b -n 1 -u 10285 -m 12` and `netstat -tn` (grep `:876`) a day after the restart.
+   - CPU back up with `CLOSE_WAIT` sockets on 8766: in `McpHttpServer`, close a session and its connection when the client goes away, close idle sessions, and cap open sessions. Add a test that a disconnect leaves nothing running.
+   - CPU back up without them: the server is cleared. Get thread stacks from a debug build (the release app gives none on this phone) to find the busy code.
+   - CPU stays low: still add the disconnect clean-up, since nothing closes those sessions today.
+   - Accepted when: the app stays under about 5% CPU with the screen off over a day of normal use with the delivery rules on; CI is green.
+
 ### Open questions for the owner
 
 - Close Dependabot #226 and do the combined Kotlin/KSP/AGP/Hilt bump in TODO 1?
 - Which of the optional TODOs (2, 3, 5, 10) are worth doing?
+- Push `claude/background-cpu-small-fixes` and open a PR?
 
 ### Device state
 

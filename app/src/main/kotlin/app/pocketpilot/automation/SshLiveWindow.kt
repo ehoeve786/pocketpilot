@@ -44,6 +44,11 @@ internal class SshLiveWindow(
         dirty = true
     }
 
+    /** Stops redrawing without a last draw, for a run that was stopped or failed before [finish] could run. */
+    fun stop() {
+        ticker?.cancel()
+    }
+
     /** Adds [summary] and draws the window a last time; it hides after [autoHideSeconds], or stays until tapped at 0. */
     suspend fun finish(
         summary: String,

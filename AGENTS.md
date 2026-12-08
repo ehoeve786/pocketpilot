@@ -257,6 +257,15 @@ From a review of the paths #224 and #230 left alone:
 
 Needs an on-device check: Tailscale login and reconnect after airplane mode; a text rule that names its apps still fires after leaving the app and coming back; a battery level rule fires on its next crossing; the privileged process exits after an update; a countdown restarts when its stopwatch does; app opened/closed rules still fire.
 
+### Unmerged — background CPU small fixes (branch `claude/background-cpu-small-fixes`)
+
+From the 2026-12-08 investigation of about 1.65 cores busy on `DefaultDispatcher-worker` threads (see [HANDOFF.md](HANDOFF.md#finding-busy-default-pool-threads-2026-12-08)). Neither change is the main cause, which is still unconfirmed:
+
+- `RuleStore.onlyHistoryChanged` treats `stopwatches` like runs and variables, so a stopwatch step waits for the 2 s write-behind instead of writing the rules file at once. Test: `RuleStoreSaveTest` "a stopwatch change waits for a flush like a variable".
+- `SshLiveWindow.stop()` cancels the redraw ticker. `AndroidAutomationHost.sshExec` calls it when the SSH run is cancelled or fails with anything other than `SshFailure`; before, the ticker on `speechScope` redrew every 250 ms forever.
+
+Needs an on-device check: a stopwatch floating text still starts, pauses and resets; an SSH rule with Live output that is stopped mid-command leaves no redraw running.
+
 ## Known issues
 
 As of after [#227](https://github.com/ehoeve786/pocketpilot/pull/227):

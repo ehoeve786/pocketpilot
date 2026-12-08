@@ -129,7 +129,7 @@ class RuleStore(
         persistence.save(AutomationJson.json.encodeToString(AutomationData.serializer(), data))
     }
 
-    /** True when only the run history, the global variables or the rules' last runs differ. */
+    /** True when only the run history, the global variables, the stopwatches or the rules' last runs differ. */
     private fun onlyHistoryChanged(
         before: AutomationData,
         next: AutomationData,
@@ -139,6 +139,8 @@ class RuleStore(
                 runs = emptyList(),
                 variables = emptyMap(),
                 variableTypes = emptyMap(),
+                // A stopwatch step runs inside rule loops; saving it at once cost a file write per step.
+                stopwatches = emptyMap(),
                 rules = data.rules.map { it.copy(lastRun = null) },
             )
         return withoutHistory(before) == withoutHistory(next)

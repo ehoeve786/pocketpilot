@@ -75,6 +75,23 @@ class RuleStoreSaveTest {
     }
 
     @Test
+    fun `a stopwatch change waits for a flush like a variable`() {
+        val disk = Disk()
+        val store = RuleStore(disk, historyDelayMs = 60_000)
+        store.upsert(rule)
+        val afterRule = disk.saves
+
+        store.update { it.copy(stopwatches = it.stopwatches + ("order" to Stopwatch(startedAtMillis = 5))) }
+        assertEquals(afterRule, disk.saves)
+        val watch = store.data.value.stopwatches["order"]
+        assertEquals(5L, watch?.startedAtMillis)
+
+        store.flush()
+        assertEquals(afterRule + 1, disk.saves)
+        assertTrue(disk.text!!.contains("\"order\""))
+    }
+
+    @Test
     fun `a waiting run is saved by itself after the delay`() {
         val disk = Disk()
         val store = RuleStore(disk, historyDelayMs = 300)
