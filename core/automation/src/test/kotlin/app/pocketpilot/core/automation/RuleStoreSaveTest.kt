@@ -83,7 +83,8 @@ class RuleStoreSaveTest {
 
         store.update { it.copy(stopwatches = it.stopwatches + ("order" to Stopwatch(startedAtMillis = 5))) }
         assertEquals(afterRule, disk.saves)
-        assertEquals(5L, store.data.value.stopwatches["order"]?.startedAtMillis)
+        val watch = store.data.value.stopwatches["order"]
+        assertEquals(5L, watch?.startedAtMillis)
 
         store.flush()
         assertEquals(afterRule + 1, disk.saves)
