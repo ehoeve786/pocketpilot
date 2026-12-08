@@ -49,6 +49,9 @@ class McpAuthConfig {
     var sessions: SessionFactory = SessionFactory()
     var bindings: McpSessionBindings = McpSessionBindings()
 
+    /** Called for each authenticated request to `/mcp`, so the server knows when it last had a client. */
+    var onRequest: () -> Unit = {}
+
     /** Host names the remote port answers to, such as the Tailscale node's `*.ts.net` name. */
     var remoteHosts: () -> Set<String> = { emptySet() }
     var remotePort: Int = -1
@@ -96,6 +99,15 @@ val McpAuth =
 
             val caller = presented?.let { config.callerFor(it, remote) }
             if (caller != null) {
+                config.onRequest()
+                // No server-initiated messages are sent (tools are not listChanged), so the optional GET stream would only sit
+                // open. A client that left such a stream half-closed kept Ktor's CIO selector spinning on every IO thread.
+                // Streamable HTTP lets a server refuse it with 405; clients then use POST only.
+                if (call.request.httpMethod == HttpMethod.Get) {
+                    call.response.headers.append(HttpHeaders.Allow, "POST, DELETE")
+                    call.respondText("This server sends no stream; use POST", status = HttpStatusCode.MethodNotAllowed)
+                    return@onCall
+                }
                 val sessionId = call.request.header(MCP_SESSION_HEADER)
                 if (sessionId != null) {
                     when (config.bindings.allows(sessionId, caller.key)) {

@@ -225,6 +225,35 @@ class McpSessionBindingTest {
     }
 
     @Test
+    fun `the optional get stream is refused, so no idle stream stays open, and post still works`() {
+        val session = initialize(local)
+        val get =
+            HttpRequest
+                .newBuilder(URI.create(url))
+                .header("Accept", "text/event-stream")
+                .header("Authorization", "Bearer $local")
+                .header("Mcp-Session-Id", session)
+                .GET()
+                .build()
+        val refused = http.send(get, HttpResponse.BodyHandlers.ofString())
+        assertEquals(405, refused.statusCode(), refused.body())
+        assertEquals("POST, DELETE", refused.headers().firstValue("Allow").orElse(null))
+
+        val unauthenticated = http.send(HttpRequest.newBuilder(URI.create(url)).GET().build(), HttpResponse.BodyHandlers.ofString())
+        assertEquals(401, unauthenticated.statusCode(), "a client without a token still finds the sign-in")
+
+        assertEquals(200, post("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""", session, local).statusCode())
+    }
+
+    @Test
+    fun `a request marks the server as recently used`() {
+        Thread.sleep(20)
+        val before = server.millisSinceLastRequest()
+        initialize(local)
+        assertTrue(server.millisSinceLastRequest() < before, "was ${server.millisSinceLastRequest()} ms, before $before ms")
+    }
+
+    @Test
     fun `bindings keep at most their capacity and drop the oldest`() {
         val small = McpSessionBindings(capacity = 2)
         small.bind("a", "local")
