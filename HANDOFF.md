@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-08 21:10 Z**, this change (fixes for the #238 review findings, [#241](https://github.com/ehoeve786/pocketpilot/pull/241)), written on branch `claude/relay-review-fixes` on top of `9670bde` (#239).
+**Last updated: 2026-12-08 21:00 Z**, this change (R8 mapping artifact; #241 merged; main APK installed), written on branch `claude/ci-r8-mapping` from `main` at `885d220`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -49,9 +49,10 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 - `main` is green in CI. The owner runs the release APK of #233 (build 605, `0.1.605`), confirmed on the phone 2026-12-07.
 - The only open PR is [#226](https://github.com/ehoeve786/pocketpilot/pull/226) (Dependabot, Kotlin 2.4.21, opened 2026-12-01 03:33 Z). The recommendation is **HOLD** (reviewed ≈2026-12-04 19:54 Z); see TODO 1.
 - [#237](https://github.com/ehoeve786/pocketpilot/pull/237) is merged (`cd39f27`, CI green). Its release APK (`pocketpilot-release` from CI run 48098603666, SHA-256 `74530f38…3b42`) was installed by the owner ≈2026-12-08 16:15 Z (new pid 11312).
-- The agent relay (TODO 10) is merged in [#238](https://github.com/ehoeve786/pocketpilot/pull/238) (`9144cf4`, 2026-12-08 20:19 Z). The review findings are fixed in [#241](https://github.com/ehoeve786/pocketpilot/pull/241) (see AGENTS.md); two open choices for the owner are under Open questions. The queue file `relay-queue.json` is created in the app's private storage when a message is posted.
+- The agent relay (TODO 10) is merged in [#238](https://github.com/ehoeve786/pocketpilot/pull/238) (`9144cf4`, 2026-12-08 20:19 Z). The review findings are fixed in [#241](https://github.com/ehoeve786/pocketpilot/pull/241) (`885d220`, merged 2026-12-08 20:51 Z); two open choices for the owner are under Open questions. The queue file `relay-queue.json` is created in the app's private storage when a message is posted.
 - **Launch crash after #238 (2026-12-08 20:24 Z):** relay token secret names with hyphens, which `KeystoreSecretStore` refuses, made every launch throw. Fixed in [#240](https://github.com/ehoeve786/pocketpilot/pull/240) (`d541639`). The owner installed its release APK (SHA-256 `6ecc7835…e9ef`) ≈20:42 Z; the app starts (pid 23536) and MCP answers.
-- [#239](https://github.com/ehoeve786/pocketpilot/pull/239) (`debug.threads`, TODO 11) is merged (`9670bde`). It is not on the phone yet: the #240 APK predates it.
+- [#239](https://github.com/ehoeve786/pocketpilot/pull/239) (`debug.threads`, TODO 11) is merged (`9670bde`).
+- **On the phone:** the owner installed the release APK of `main` at `885d220` (#240 + #239 + #241; SHA-256 `8de864d8…7a3e`, R8 map id `b1b33b1e…`) ≈2026-12-08 20:55 Z (pid 7162). `debug.threads` answers; the first sample, 2.5 min after start, showed only the idle network selector and the tool itself. Frames are R8-obfuscated, so the mapping is needed (branch `claude/ci-r8-mapping`). Relay connectors are safe to add from this build on.
 - The owner restarted the app ≈2026-12-08 15:45 Z (new pid 23931) to clear a steady ~1.65-core load; see the finding below and TODO 11. After the restart the owner reported the phone charging faster than it drains, but the load came back on the #237 build within hours (see the finding).
 - Needs checking on device:
   - #232: `device.battery_usage` should mark PocketPilot "likely overcounted".

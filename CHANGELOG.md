@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- CI: the release job also uploads R8's `mapping.txt` (artifact `pocketpilot-release-mapping`, kept 90 days), so stack traces from a release APK can be decoded.
 - Agent relay fixes. Reading your mailbox no longer skips unread channel messages, and a queue that was reset no longer hides new messages behind an old read position. Only the two relay credentials can post. A session used with another credential's token is answered as not found, so the client opens a new one instead of signing in again. Session records no longer pile up. Approving "Allow relay only" no longer disconnects the same app's phone connection, and the relay option shows only for apps their sign-in callback proves are Claude or Grok.
 - Fix a crash on every launch after the agent relay update. The relay tokens were saved under names the secret store refuses, so starting the app threw. The names are valid now, and a refused write leaves the relay off instead of stopping the app.
 - New MCP tool `debug.threads`: samples PocketPilot's own threads and groups the stacks of the busy ones, to find what keeps the app working in the background. Read-only and limited to the app's own process.

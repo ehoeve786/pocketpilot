@@ -158,6 +158,16 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Upload the R8 mapping
+        # Decodes stack traces from this release APK (debug.threads, crash reports); the map's id is in every frame.
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pocketpilot-release-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 90
+
       # Artifacts always download as a zip, so the APK also goes on a pre-release named after the pull request, as a
       # plain .apk that installs straight from the phone's browser. A new push to the pull request replaces it.
       - name: Publish the APK on the pull request's pre-release
