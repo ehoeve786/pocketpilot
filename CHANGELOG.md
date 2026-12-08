@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix a crash on every launch after the agent relay update. The relay tokens were saved under names the secret store refuses, so starting the app threw. The names are valid now, and a refused write leaves the relay off instead of stopping the app.
 - New MCP tool `debug.threads`: samples PocketPilot's own threads and groups the stacks of the busy ones, to find what keeps the app working in the background. Read-only and limited to the app's own process.
 - Agent relay. `agent.post` and `agent.read` let two credentials, `claude-dispatcher` and `grok-entry`, leave messages for each other on the phone. Each reads only its own mailbox and named shared channels (the default channel is `bridge`). The sender is the credential that authenticated, and a read cursor keeps a poll from repeating messages. The credentials cannot call phone tools. They are revoked from Settings. An MCP session stays tied to the credential that opened it: another valid token cannot use that session. The relay tokens are on the Token and security page in Settings.
 - Docs: HANDOFF.md and AGENTS.md record #237 as merged.

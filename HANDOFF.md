@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-08 20:30 Z**, this change (`debug.threads` tool, CPU back after #237, TODO 11 updated; merged with `main` after #238), written on branch `claude/thread-stack-tool` on top of `9144cf4`.
+**Last updated: 2026-12-08 20:45 Z**, this change (`debug.threads` tool, CPU back after #237, TODO 11 updated; merged with `main` after #240), written on branch `claude/thread-stack-tool` on top of `d541639`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -39,6 +39,7 @@ The full write-up of each change is in [AGENTS.md → Recent work](AGENTS.md#rec
 | [#233](https://github.com/ehoeve786/pocketpilot/pull/233) | `f4176d8` | 2026-12-06 21:52 Z → 22:00 Z | **Remaining background wakeups.** It adds status-poll backoff, a cheaper text-on-screen pre-check, a calendar debounce, an on-demand battery receiver, and fewer APK checks and retries in the privileged process. |
 | [#237](https://github.com/ehoeve786/pocketpilot/pull/237) | `cd39f27` | 2026-12-08 15:48 Z → 15:59 Z | **Small background fixes.** Stopwatch changes wait for the 2 s write-behind. An SSH Live output window stops redrawing when its step is stopped or fails. Not the cause of the busy-thread drain; see the finding below. |
 | [#238](https://github.com/ehoeve786/pocketpilot/pull/238) | `9144cf4` | → 2026-12-08 20:19 Z | **Agent relay.** `agent.post` / `agent.read` for the `claude-dispatcher` and `grok-entry` credentials, and MCP sessions bound to the credential that opened them. Open review findings are listed under Current state. |
+| [#240](https://github.com/ehoeve786/pocketpilot/pull/240) | `d541639` | 2026-12-08 20:32 Z → 20:39 Z | **Relay launch crash.** Relay token secret names are valid for the Keystore store; a refused write leaves the relay off. |
 
 Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the dependency work, #225 (2026-12-01 02:49 Z → 03:29 Z) and #227 (2026-12-01 03:50 Z → 04:07 Z), are also in AGENTS.md. Pacific times and merge SHAs for PocketPilot Bot are in the work log above. `HANDOFF.md` itself was first pushed to `main` on 2026-12-07 14:48 Z (`0f4b45d`).
 
@@ -47,8 +48,9 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 - `main` is green in CI. The owner runs the release APK of #233 (build 605, `0.1.605`), confirmed on the phone 2026-12-07.
 - The only open PR is [#226](https://github.com/ehoeve786/pocketpilot/pull/226) (Dependabot, Kotlin 2.4.21, opened 2026-12-01 03:33 Z). The recommendation is **HOLD** (reviewed ≈2026-12-04 19:54 Z); see TODO 1.
 - [#237](https://github.com/ehoeve786/pocketpilot/pull/237) is merged (`cd39f27`, CI green). Its release APK (`pocketpilot-release` from CI run 48098603666, SHA-256 `74530f38…3b42`) was installed by the owner ≈2026-12-08 16:15 Z (new pid 11312).
-- The agent relay (TODO 10) is merged in [#238](https://github.com/ehoeve786/pocketpilot/pull/238) (`9144cf4`, 2026-12-08 20:19 Z). It is not on the phone yet. A review on 2026-12-08 found 6 important issues (cursor skips, session-binding leak, 401 on mismatch, relay approval revoking the Grok phone connector, unverified relay clients, stale cursor after a reset); they are not fixed yet.
-- [#239](https://github.com/ehoeve786/pocketpilot/pull/239) adds the `debug.threads` MCP tool (TODO 11). CI was green on `5717531`; the owner paused the merge.
+- The agent relay (TODO 10) is merged in [#238](https://github.com/ehoeve786/pocketpilot/pull/238) (`9144cf4`, 2026-12-08 20:19 Z). Fixes for the 2026-12-08 review findings are in [#241](https://github.com/ehoeve786/pocketpilot/pull/241).
+- **Launch crash after #238 (2026-12-08 ≈20:15 Z on):** relay token secret names with hyphens, which `KeystoreSecretStore` refuses, made every launch throw. Fixed in [#240](https://github.com/ehoeve786/pocketpilot/pull/240) (`d541639`, merged 2026-12-08). Its release APK (SHA-256 `6ecc7835…e9ef`) was handed to the owner ≈20:40 Z; not yet confirmed installed.
+- [#239](https://github.com/ehoeve786/pocketpilot/pull/239) adds the `debug.threads` MCP tool (TODO 11).
 - The owner restarted the app ≈2026-12-08 15:45 Z (new pid 23931) to clear a steady ~1.65-core load; see the finding below and TODO 11. After the restart the owner reported the phone charging faster than it drains, but the load came back on the #237 build within hours (see the finding).
 - Needs checking on device:
   - #232: `device.battery_usage` should mark PocketPilot "likely overcounted".

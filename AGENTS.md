@@ -280,6 +280,16 @@ From the 2026-12-08 investigation of about 1.65 cores busy on `DefaultDispatcher
 
 Needs an on-device check: a stopwatch floating text still starts, pauses and resets; an SSH rule with Live output that is stopped mid-command leaves no redraw running.
 
+### [#240](https://github.com/ehoeve786/pocketpilot/pull/240) — relay launch crash (`d541639`)
+
+After [#238](https://github.com/ehoeve786/pocketpilot/pull/238) the app crashed on every launch. `RelayTokenStore` saved its tokens as `relay_claude-dispatcher` and `relay_grok-entry`, but `KeystoreSecretStore` accepts only `[a-z0-9_]+`. The first `put` threw while Hilt built the store for `MainActivity` and the MCP server. The unit test's in-memory store accepted any name, so CI did not catch it.
+
+- `secretName` maps hyphens to underscores. Nothing was ever saved under the bad names, so no migration is needed.
+- A write the store refuses at startup leaves that relay credential revoked instead of throwing.
+- `RelayTokenStoreTest`'s fake store now enforces the same name rule, and a new test covers a store that refuses writes.
+
+Needs an on-device check: the app starts; Settings → Token and security shows both relay tokens.
+
 ### Unmerged — `debug.threads` ([#239](https://github.com/ehoeve786/pocketpilot/pull/239), branch `claude/thread-stack-tool`)
 
 A read-only MCP tool to find what keeps the coroutine pool busy (HANDOFF.md TODO 11). The busy-thread load came back on the #237 build without the MCP `CLOSE_WAIT` sockets, and this phone gives no thread dump of the release app.
