@@ -494,8 +494,17 @@ class AuthorizationServerTest {
         val lookalike = server.register("Grok", listOf("http://127.0.0.1:3000/cb"))
         val real = prompt(grok.id, grokCallback)
         val fake = prompt(lookalike.id, "http://127.0.0.1:3000/cb")
-        assertEquals("Grok", server.pending.value.first { it.id == real }.verifiedApp)
-        assertNull(server.pending.value.first { it.id == fake }.verifiedApp)
+        assertEquals(
+            "Grok",
+            server.pending.value
+                .first { it.id == real }
+                .verifiedApp,
+        )
+        assertNull(
+            server.pending.value
+                .first { it.id == fake }
+                .verifiedApp,
+        )
     }
 
     @Test

@@ -58,8 +58,8 @@ class ApprovalActivity : ComponentActivity() {
                                     center.answerConsent(first.id, scopes)
                                 }
                             },
+                            // Only an app its callback proves is Claude or Grok can be a relay credential, whatever it calls itself.
                             onAllowRelay =
-                                // Only an app its callback proves is Claude or Grok can be a relay credential, whatever it calls itself.
                                 if (first.request.verifiedApp == "Claude" || first.request.verifiedApp == "Grok") {
                                     {
                                         confirmIdentity(getString(R.string.approvals_consent_text, first.request.clientName)) {
