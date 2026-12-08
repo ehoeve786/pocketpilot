@@ -512,7 +512,7 @@ private fun toolGroup(spec: ToolSpec): ToolGroup =
                 "notify" -> ToolGroup.NOTIFICATIONS
                 "files" -> ToolGroup.FILES
                 "home" -> ToolGroup.HOME
-                "adb", "device" -> ToolGroup.DIAGNOSTICS
+                "adb", "device", "debug" -> ToolGroup.DIAGNOSTICS
                 "shell", "ssh" -> ToolGroup.SHELL
                 else -> ToolGroup.OTHER
             }

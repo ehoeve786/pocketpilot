@@ -100,6 +100,7 @@ import app.pocketpilot.core.tools.SettingsGetTool
 import app.pocketpilot.core.tools.SettingsSetTool
 import app.pocketpilot.core.tools.ShellExecTool
 import app.pocketpilot.core.tools.TermuxRunTool
+import app.pocketpilot.core.tools.ThreadStacksTool
 import app.pocketpilot.core.tools.UiGlobalActionTool
 import app.pocketpilot.core.tools.UiLongPressTool
 import app.pocketpilot.core.tools.UiPressKeyTool
@@ -154,6 +155,11 @@ object AppModule {
     @Provides
     @IntoSet
     fun deviceInfoTool(source: DeviceInfoSource): ToolHandler = DeviceInfoTool(source)
+
+    /** Samples this app's own busy threads, for background CPU that code reading cannot explain. */
+    @Provides
+    @IntoSet
+    fun threadStacksTool(): ToolHandler = ThreadStacksTool()
 
     @Provides
     @Singleton

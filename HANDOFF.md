@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-08 16:15 Z**, this change (#237 merged; docs follow-up), written on `main` at `cd39f27`.
+**Last updated: 2026-12-08 20:10 Z**, this change (`debug.threads` tool, CPU back after #237, TODO 11 updated), written on branch `claude/thread-stack-tool` from `main` at `a4c1757`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -45,8 +45,9 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 
 - `main` is green in CI. The owner runs the release APK of #233 (build 605, `0.1.605`), confirmed on the phone 2026-12-07.
 - The only open PR is [#226](https://github.com/ehoeve786/pocketpilot/pull/226) (Dependabot, Kotlin 2.4.21, opened 2026-12-01 03:33 Z). The recommendation is **HOLD** (reviewed ≈2026-12-04 19:54 Z); see TODO 1.
-- [#237](https://github.com/ehoeve786/pocketpilot/pull/237) is merged (`cd39f27`, CI green). Its release APK (`pocketpilot-release` from CI run 48098603666, SHA-256 `74530f38…3b42`) was handed to the owner 2026-12-08 ≈16:05 Z; not yet confirmed installed.
-- The owner restarted the app ≈2026-12-08 15:45 Z (new pid 23931) to clear a steady ~1.65-core load; see the finding below and TODO 11. After the restart the owner reported the phone charging faster than it drains. A re-check is scheduled for 2026-12-09 19:23 Z (11:23 PT) in the session that found it.
+- [#237](https://github.com/ehoeve786/pocketpilot/pull/237) is merged (`cd39f27`, CI green). Its release APK (`pocketpilot-release` from CI run 48098603666, SHA-256 `74530f38…3b42`) was installed by the owner ≈2026-12-08 16:15 Z (new pid 11312).
+- Branch `claude/thread-stack-tool` adds the `debug.threads` MCP tool (TODO 11). Not pushed yet.
+- The owner restarted the app ≈2026-12-08 15:45 Z (new pid 23931) to clear a steady ~1.65-core load; see the finding below and TODO 11. After the restart the owner reported the phone charging faster than it drains, but the load came back on the #237 build within hours (see the finding).
 - Needs checking on device:
   - #232: `device.battery_usage` should mark PocketPilot "likely overcounted".
   - #230: floating buttons step aside for the shade; text rules still fire; open and close rules fire once per visit.
@@ -92,6 +93,8 @@ Reported on build 605: PocketPilot was the top battery user (36% since charge) a
 - Ruled out by a code audit: the text-on-screen watch, app open/close debounce, log watch, Home Assistant, Tailscale and WireGuard polling, floating-text ticker, `flow.wait_until`, `RuleStore` write-behind, notification listener, Accessibility and shade checks, and the sensor, media and calendar watchers all wait properly.
 - Main suspect, not confirmed: the Ktor CIO MCP server (`server/http/.../McpHttpServer.kt`, MCP SDK 0.15.0, Ktor 3.5.1). `netstat -tn` showed two server sockets on 8766 in `CLOSE_WAIT` (the client hung up, PocketPilot never closed its side) that persisted across reads. Our code has no session cap or idle reaping.
 - After the owner restarted the app, it idled at about 3.5% with no `CLOSE_WAIT` sockets. The restart reset the whole process, so this does not separate the MCP server from other built-up state.
+- **The load came back without `CLOSE_WAIT` sockets.** On the #237 build (installed ≈16:15 Z, pid 11312), at 19:55 Z the app had 224.7 CPU-minutes in 3 h 46 min (≈1 core on average, ≈1.5 then), on the same ~16 `DefaultDispatcher` threads. Port 8766 had only live connections and one `TIME_WAIT`. Half-closed MCP sockets are ruled out as the cause; something builds up within hours.
+- Next: `debug.threads` (TODO 11) samples the app's own thread stacks, since the phone gives no thread dump of the release app and a `.debug` build is a separate app without the owner's rules.
 
 ### Shizuku and the privileged process
 
@@ -165,11 +168,11 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
    - Wake-up is unresolved. PocketPilot has no way to ping an external agent when a message lands. The other side has to poll `agent.read`, or a webhook-out would need to be added.
    - Accepted when: both tools appear in the MCP tool list; a unit test covers the post/read round trip; messages are isolated per connected client or shared by an explicit channel name; CI is green.
 
-11. *(raised 2026-12-08 15:50 Z)* **Confirm and fix the busy Default-pool threads** (finding above).
-   - Re-read `top -H -b -n 1 -u 10285 -m 12` and `netstat -tn` (grep `:876`) a day after the restart.
-   - CPU back up with `CLOSE_WAIT` sockets on 8766: in `McpHttpServer`, close a session and its connection when the client goes away, close idle sessions, and cap open sessions. Add a test that a disconnect leaves nothing running.
-   - CPU back up without them: the server is cleared. Get thread stacks from a debug build (the release app gives none on this phone) to find the busy code.
-   - CPU stays low: still add the disconnect clean-up, since nothing closes those sessions today.
+11. *(raised 2026-12-08 15:50 Z, updated 20:10 Z)* **Find and fix the busy Default-pool threads** (finding above). The MCP `CLOSE_WAIT` idea is ruled out.
+   - Ship `debug.threads` (branch `claude/thread-stack-tool`): it samples PocketPilot's own threads and groups the stacks of the running `DefaultDispatcher` ones. Read-only, this process only.
+   - Once installed and the load is back above about 1 core (`top -b -n 1 -u 10285 -o PID,ETIME,TIME+,NAME`), call `debug.threads` a few times (defaults: 8 samples, 400 ms apart). The top groups name the code.
+   - Fix that code, with a unit test where it is in a pure Kotlin module.
+   - Still worth doing: close MCP sessions whose client went away, since nothing does today.
    - Accepted when: the app stays under about 5% CPU with the screen off over a day of normal use with the delivery rules on; CI is green.
 
 ### Open questions for the owner

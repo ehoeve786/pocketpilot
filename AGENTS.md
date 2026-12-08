@@ -266,6 +266,16 @@ From the 2026-12-08 investigation of about 1.65 cores busy on `DefaultDispatcher
 
 Needs an on-device check: a stopwatch floating text still starts, pauses and resets; an SSH rule with Live output that is stopped mid-command leaves no redraw running.
 
+### Unmerged — `debug.threads` (branch `claude/thread-stack-tool`)
+
+A read-only MCP tool to find what keeps the coroutine pool busy (HANDOFF.md TODO 11). The busy-thread load came back on the #237 build without the MCP `CLOSE_WAIT` sockets, and this phone gives no thread dump of the release app.
+
+- `core/tools/.../ThreadStacksTool.kt`: samples `Thread.getAllStackTraces()` (default 8 samples, 400 ms apart), keeps threads whose name starts with `prefix` (default `DefaultDispatcher`), and groups the RUNNABLE ones by their first `frames` frames, most seen first. `all` also groups waiting threads. Only this app's process; class and method names, no screen or personal data. READ tier, `device:read`.
+- Registered in `AppModule`; shown under Diagnostics in the Tools tab (`ToolsTab.toolGroup`).
+- Tests: `ThreadStacksToolTest` (grouping, prefix, frame limit, quiet pool).
+
+Needs an on-device check: `debug.threads` answers within about 5 s with the defaults, and names stacks while the load is high.
+
 ## Known issues
 
 As of after [#227](https://github.com/ehoeve786/pocketpilot/pull/227):

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New MCP tool `debug.threads`: samples PocketPilot's own threads and groups the stacks of the busy ones, to find what keeps the app working in the background. Read-only and limited to the app's own process.
 - Docs: HANDOFF.md and AGENTS.md record #237 as merged.
 - Less background work from automations. A stopwatch step is saved with runs and variables (at most every 2 seconds) instead of rewriting the rules file each time. A "Run an SSH command" step with Live output that is stopped or fails unexpectedly no longer leaves its window redrawing four times a second.
 - Docs: HANDOFF.md TODO 10 proposes an inter-agent message relay (`agent.post` and `agent.read`) on the existing MCP server. It is not built. How the other agent would be woken is unresolved.
