@@ -188,7 +188,11 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
-### Unmerged — relay review fixes ([#241](https://github.com/ehoeve786/pocketpilot/pull/241), branch `claude/relay-review-fixes`)
+### Unmerged — R8 mapping artifact (branch `claude/ci-r8-mapping`)
+
+`ci.yml`'s release job uploads `app/build/outputs/mapping/release/mapping.txt` as `pocketpilot-release-mapping` (90 days). Release stacks, from `debug.threads` or a crash report, show R8 names such as `m6.K` and an `r8-map-id-…`; decode them with R8's `retrace` and the mapping whose id matches. The version code is the commit count, so a rebuild of other commits can give another map id.
+
+### [#241](https://github.com/ehoeve786/pocketpilot/pull/241) — relay review fixes (`885d220`)
 
 Fixes from the 2026-12-08 review of [#238](https://github.com/ehoeve786/pocketpilot/pull/238):
 
