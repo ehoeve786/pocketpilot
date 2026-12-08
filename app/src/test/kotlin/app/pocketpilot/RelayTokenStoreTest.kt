@@ -14,13 +14,16 @@ class RelayTokenStoreTest {
     private class MemorySecrets : SecretStore {
         val values = HashMap<String, String>()
 
-        override fun get(name: String) = values[name]
+        // The same name rule as KeystoreSecretStore, whose put throws on any other name.
+        private fun checked(name: String) = name.also { require(Regex("[a-z0-9_]+").matches(it)) { "Bad secret name: $it" } }
+
+        override fun get(name: String) = values[checked(name)]
 
         override fun put(
             name: String,
             value: String,
         ) {
-            values[name] = value
+            values[checked(name)] = value
         }
 
         override fun remove(name: String) {
@@ -50,6 +53,24 @@ class RelayTokenStoreTest {
         val issued = requireNotNull(first.token(RelayPrincipals.CLAUDE))
         assertNotEquals(claude, issued)
         assertEquals(RelayPrincipals.CLAUDE, first.authenticate(issued))
+    }
+
+    @Test
+    fun `a store that refuses writes leaves the relay off instead of failing`() {
+        val refusing =
+            object : SecretStore {
+                override fun get(name: String): String? = null
+
+                override fun put(
+                    name: String,
+                    value: String,
+                ): Unit = throw IllegalStateException("Keystore unavailable")
+
+                override fun remove(name: String) = Unit
+            }
+        val store = RelayTokenStore(refusing)
+        assertNull(store.token(RelayPrincipals.CLAUDE))
+        assertNull(store.token(RelayPrincipals.GROK))
     }
 
     @Test
