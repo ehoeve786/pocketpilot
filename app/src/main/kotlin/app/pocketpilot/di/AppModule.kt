@@ -122,11 +122,11 @@ import app.pocketpilot.server.RelayTokenStore
 import app.pocketpilot.server.http.McpHttpServer
 import app.pocketpilot.server.mcp.McpServerFactory
 import app.pocketpilot.server.oauth.AuthorizationServer
+import app.pocketpilot.server.oauth.FileOAuthStore
 import app.pocketpilot.server.relay.AgentPostTool
 import app.pocketpilot.server.relay.AgentReadTool
 import app.pocketpilot.server.relay.FileRelayStore
 import app.pocketpilot.server.relay.RelayQueue
-import app.pocketpilot.server.oauth.FileOAuthStore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
