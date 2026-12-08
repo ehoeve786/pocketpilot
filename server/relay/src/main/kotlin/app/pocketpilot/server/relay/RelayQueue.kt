@@ -62,6 +62,8 @@ class RelayQueue(
         thread: String? = null,
         channel: String? = null,
     ): RelayMessage {
+        // Only the relay credentials post. Any other caller, such as an unverified app named like one, is refused.
+        if (from !in RelayPrincipals.ALL) throw RelayRejected("This credential cannot post on the relay")
         val body = text.trim()
         if (body.isEmpty()) throw RelayRejected("Message text is empty")
         if (body.length > limits.maxTextChars) {
@@ -112,9 +114,13 @@ class RelayQueue(
         since: Long?,
     ): RelayPage {
         if (principal !in RelayPrincipals.ALL) throw RelayRejected("This credential cannot read the relay")
+        return page(principal, cleanChannels(channels), since)
+    }
+
+    /** [channels] trimmed and checked, so a read names exactly what a post stored. */
+    private fun cleanChannels(channels: Set<String>): Set<String> {
         if (channels.size > limits.maxChannels) throw RelayRejected("Name at most ${limits.maxChannels} channels")
-        channels.forEach { cleanChannel(it) ?: throw RelayRejected("Channel names are lowercase words, such as bridge") }
-        return page(principal, channels, since)
+        return channels.mapTo(LinkedHashSet()) { cleanChannel(it) ?: throw RelayRejected(CHANNEL_HINT) }
     }
 
     /**
@@ -128,19 +134,23 @@ class RelayQueue(
         since: Long?,
         waitMs: Long,
     ): RelayPage {
+        // Taken before the first read: a message posted after this point wakes the wait, even one that lands
+        // between the read and the wait starting.
+        val after = synchronized(lock) { state.nextSeq - 1 }
         val first = readNow(principal, channels, since)
         if (first.messages.isNotEmpty() || waitMs <= 0L) return first
+        val wanted = cleanChannels(channels)
         val budget = waitMs.coerceAtMost(limits.maxWaitMs)
         withTimeoutOrNull(budget) {
             suspendCancellableCoroutine { cont ->
                 val waiter =
-                    Waiter(principal, channels, first.cursor) {
+                    Waiter(principal, wanted, after) {
                         if (cont.isActive) cont.resume(Unit)
                     }
                 // Resume outside the lock. The continuation reads the queue and would deadlock on it.
                 val ready =
                     synchronized(lock) {
-                        if (pendingLocked(principal, channels, first.cursor)) {
+                        if (pendingLocked(principal, wanted, after)) {
                             true
                         } else {
                             waiters.add(waiter)
@@ -151,9 +161,13 @@ class RelayQueue(
                 if (ready) waiter.resume()
             }
         }
-        return page(principal, channels, since)
+        return page(principal, wanted, since)
     }
 
+    /**
+     * Each credential keeps one read position per stream: its mailbox, and each channel. A read moves only the
+     * positions of the streams it named, so reading the mailbox alone never skips an unread channel message.
+     */
     private fun page(
         principal: String,
         channels: Set<String>,
@@ -161,21 +175,25 @@ class RelayQueue(
     ): RelayPage {
         synchronized(lock) {
             val pruned = pruneLocked(clock.nowMillis())
-            val stored = state.cursors[principal] ?: 0L
-            val high = state.messages.maxOfOrNull { it.seq } ?: 0L
-            val start = (since ?: stored).coerceIn(0L, high)
+            val streams = listOf(principal) + channels.map { channelKey(principal, it) }
+            // A position above every seq this queue has issued belongs to a queue that was reset: start over.
+            val issued = state.nextSeq - 1
+            val explicit = since?.let { if (it > issued) 0L else it.coerceAtLeast(0L) }
+            val stored = streams.associateWith { key -> (state.cursors[key] ?: 0L).let { if (it > issued) 0L else it } }
             val messages =
                 state.messages
-                    .filter { it.seq > start && it.visibleTo(principal, channels) }
+                    .filter { it.visibleTo(principal, channels) && it.seq > (explicit ?: stored.getValue(streamOf(it, principal))) }
                     .take(limits.maxPerRead)
-            // The cursor handed back continues this read. The stored one only moves forward, so a
-            // later poll that omits since does not repeat messages already delivered.
-            val reported = messages.lastOrNull()?.seq ?: start
-            val ack = maxOf(stored, reported)
-            if (ack != stored || pruned) {
-                state = state.copy(cursors = state.cursors + (principal to ack))
+            // Messages are in seq order, so every unread one of these streams past the cut is above the last returned.
+            val last = messages.lastOrNull()?.seq
+            val next = if (last == null) stored else stored.mapValues { maxOf(it.value, last) }
+            if (next != stored.mapValues { state.cursors[it.key] } || pruned) {
+                state = state.copy(cursors = state.cursors + next)
                 store.save(state)
             }
+            // The cursor handed back continues this read when passed as since. With nothing new it is the lowest
+            // position of the streams read, so it never skips a message.
+            val reported = last ?: explicit ?: stored.values.minOrNull() ?: 0L
             return RelayPage(reported, messages)
         }
     }
@@ -205,9 +223,7 @@ class RelayQueue(
 
     private fun cleanChannel(channel: String?): String? {
         val value = channel?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        if (!CHANNEL.matches(value)) {
-            throw RelayRejected("Channel names are lowercase words, such as bridge")
-        }
+        if (!CHANNEL.matches(value)) throw RelayRejected(CHANNEL_HINT)
         if (value in RelayPrincipals.ALL) throw RelayRejected("That name is a mailbox, not a channel")
         return value
     }
@@ -223,6 +239,19 @@ class RelayQueue(
 
     private companion object {
         val CHANNEL = Regex("^[a-z][a-z0-9_-]{0,63}$")
+        const val CHANNEL_HINT = "Channel names are lowercase words, such as bridge"
+
+        /** The stream a message visible to [principal] is read from: its mailbox, or the message's channel. */
+        fun streamOf(
+            message: RelayMessage,
+            principal: String,
+        ): String = if (message.mailbox == principal) principal else channelKey(principal, requireNotNull(message.channel))
+
+        /** The position key of [channel] for [principal]. `#` is in neither a credential nor a channel name. */
+        fun channelKey(
+            principal: String,
+            channel: String,
+        ) = "$principal#$channel"
     }
 }
 

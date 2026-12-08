@@ -52,6 +52,8 @@ class McpHttpServer(
     private val lockout: Lockout = Lockout(),
     /** Host names remote clients use, such as the Tailscale node's `*.ts.net` name. */
     private val remoteHosts: () -> Set<String> = { emptySet() },
+    /** Which credential opened each MCP session; tests pass their own to look inside. */
+    private val bindings: McpSessionBindings = McpSessionBindings(),
 ) {
     private val state = MutableStateFlow<ServerState>(ServerState.Stopped)
     val serverState: StateFlow<ServerState> = state.asStateFlow()
@@ -93,6 +95,7 @@ class McpHttpServer(
                         oauth = this@McpHttpServer.oauth
                         sessions = this@McpHttpServer.sessions
                         remoteHosts = this@McpHttpServer.remoteHosts
+                        bindings = this@McpHttpServer.bindings
                         this.remotePort = chosenRemote
                     }
                     oauth?.let { authorizationServer ->

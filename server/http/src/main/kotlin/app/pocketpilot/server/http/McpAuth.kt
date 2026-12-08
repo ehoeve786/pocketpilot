@@ -100,9 +100,11 @@ val McpAuth =
                 if (sessionId != null) {
                     when (config.bindings.allows(sessionId, caller.key)) {
                         false -> {
+                            // 404 is how streamable HTTP says "no such session": the client opens a new one instead of
+                            // signing in again, which a 401 would start.
                             call.respondText(
-                                "This session was opened by another client",
-                                status = HttpStatusCode.Unauthorized,
+                                "This session was opened by another client; start a new session",
+                                status = HttpStatusCode.NotFound,
                             )
                             return@onCall
                         }
@@ -120,9 +122,12 @@ val McpAuth =
                 call.attributes.put(SessionStarter, caller.openSession)
                 // The SDK assigns the session id while handling initialize, then puts it on the response.
                 // Bind it before the body is sent, so a later request can be checked against this credential.
-                call.response.pipeline.intercept(ApplicationSendPipeline.Before) {
-                    val id = call.response.headers[MCP_SESSION_HEADER] ?: call.request.header(MCP_SESSION_HEADER)
-                    if (id != null) config.bindings.bind(id, caller.key)
+                // Only a request without a session id opens one: binding the id a request carried would add back a
+                // session just deleted, or any made-up id the SDK is about to answer 404 for.
+                if (sessionId == null) {
+                    call.response.pipeline.intercept(ApplicationSendPipeline.Before) {
+                        call.response.headers[MCP_SESSION_HEADER]?.let { config.bindings.bind(it, caller.key) }
+                    }
                 }
                 return@onCall
             }

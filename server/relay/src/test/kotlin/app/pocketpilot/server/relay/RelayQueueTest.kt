@@ -116,6 +116,44 @@ class RelayQueueTest {
     }
 
     @Test
+    fun `reading the mailbox alone does not skip an unread channel message`() {
+        val queue = RelayQueue(InMemoryRelayStore())
+        queue.post(grok, "on bridge", channel = RelayPrincipals.DEFAULT_CHANNEL)
+        queue.post(grok, "to claude")
+
+        assertEquals(listOf("to claude"), queue.readNow(claude, emptySet(), since = null).messages.map { it.text })
+        assertEquals(listOf("on bridge"), queue.readNow(claude, setOf("bridge"), since = null).messages.map { it.text })
+        assertTrue(queue.readNow(claude, setOf("bridge"), since = null).messages.isEmpty())
+    }
+
+    @Test
+    fun `a position from before a queue reset starts over instead of skipping the new messages`() {
+        val queue = RelayQueue(InMemoryRelayStore())
+        queue.post(claude, "a")
+        queue.post(claude, "b")
+        assertEquals(listOf("a", "b"), queue.readNow(grok, emptySet(), since = 120).messages.map { it.text })
+
+        val stale = RelayQueue(InMemoryRelayStore(RelayState(cursors = mapOf(grok to 120L))))
+        stale.post(claude, "c")
+        assertEquals(listOf("c"), stale.readNow(grok, emptySet(), since = null).messages.map { it.text })
+    }
+
+    @Test
+    fun `only the relay credentials post, on a channel too`() {
+        val queue = RelayQueue(InMemoryRelayStore())
+        assertFailsWith<RelayRejected> { queue.post("Grok (localhost)", "hi", channel = RelayPrincipals.DEFAULT_CHANNEL) }
+        assertFailsWith<RelayRejected> { queue.post("Grok (localhost)", "hi") }
+        assertTrue(queue.readNow(grok, setOf("bridge"), since = 0).messages.isEmpty())
+    }
+
+    @Test
+    fun `a channel name with spaces around it reads the same channel`() {
+        val queue = RelayQueue(InMemoryRelayStore())
+        queue.post(claude, "shared", channel = " bridge ")
+        assertEquals(listOf("shared"), queue.readNow(grok, setOf("bridge "), since = null).messages.map { it.text })
+    }
+
+    @Test
     fun `caps reject an oversized message and drop the oldest past the queue length and retention`() {
         var now = 0L
         val queue =

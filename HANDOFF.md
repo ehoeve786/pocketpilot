@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-08 20:45 Z**, this change (`debug.threads` tool, CPU back after #237, TODO 11 updated; merged with `main` after #240), written on branch `claude/thread-stack-tool` on top of `d541639`.
+**Last updated: 2026-12-08 21:10 Z**, this change (fixes for the #238 review findings, [#241](https://github.com/ehoeve786/pocketpilot/pull/241)), written on branch `claude/relay-review-fixes` on top of `9670bde` (#239).
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -40,6 +40,7 @@ The full write-up of each change is in [AGENTS.md → Recent work](AGENTS.md#rec
 | [#237](https://github.com/ehoeve786/pocketpilot/pull/237) | `cd39f27` | 2026-12-08 15:48 Z → 15:59 Z | **Small background fixes.** Stopwatch changes wait for the 2 s write-behind. An SSH Live output window stops redrawing when its step is stopped or fails. Not the cause of the busy-thread drain; see the finding below. |
 | [#238](https://github.com/ehoeve786/pocketpilot/pull/238) | `9144cf4` | → 2026-12-08 20:19 Z | **Agent relay.** `agent.post` / `agent.read` for the `claude-dispatcher` and `grok-entry` credentials, and MCP sessions bound to the credential that opened them. Open review findings are listed under Current state. |
 | [#240](https://github.com/ehoeve786/pocketpilot/pull/240) | `d541639` | 2026-12-08 20:32 Z → 20:39 Z | **Relay launch crash.** Relay token secret names are valid for the Keystore store; a refused write leaves the relay off. |
+| [#239](https://github.com/ehoeve786/pocketpilot/pull/239) | `9670bde` | 2026-12-08 19:58 Z → 20:45 Z | **`debug.threads`.** Read-only MCP tool that samples PocketPilot's own busy threads (TODO 11). |
 
 Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the dependency work, #225 (2026-12-01 02:49 Z → 03:29 Z) and #227 (2026-12-01 03:50 Z → 04:07 Z), are also in AGENTS.md. Pacific times and merge SHAs for PocketPilot Bot are in the work log above. `HANDOFF.md` itself was first pushed to `main` on 2026-12-07 14:48 Z (`0f4b45d`).
 
@@ -48,9 +49,9 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 - `main` is green in CI. The owner runs the release APK of #233 (build 605, `0.1.605`), confirmed on the phone 2026-12-07.
 - The only open PR is [#226](https://github.com/ehoeve786/pocketpilot/pull/226) (Dependabot, Kotlin 2.4.21, opened 2026-12-01 03:33 Z). The recommendation is **HOLD** (reviewed ≈2026-12-04 19:54 Z); see TODO 1.
 - [#237](https://github.com/ehoeve786/pocketpilot/pull/237) is merged (`cd39f27`, CI green). Its release APK (`pocketpilot-release` from CI run 48098603666, SHA-256 `74530f38…3b42`) was installed by the owner ≈2026-12-08 16:15 Z (new pid 11312).
-- The agent relay (TODO 10) is merged in [#238](https://github.com/ehoeve786/pocketpilot/pull/238) (`9144cf4`, 2026-12-08 20:19 Z). Fixes for the 2026-12-08 review findings are in [#241](https://github.com/ehoeve786/pocketpilot/pull/241).
-- **Launch crash after #238 (2026-12-08 ≈20:15 Z on):** relay token secret names with hyphens, which `KeystoreSecretStore` refuses, made every launch throw. Fixed in [#240](https://github.com/ehoeve786/pocketpilot/pull/240) (`d541639`, merged 2026-12-08). Its release APK (SHA-256 `6ecc7835…e9ef`) was handed to the owner ≈20:40 Z; not yet confirmed installed.
-- [#239](https://github.com/ehoeve786/pocketpilot/pull/239) adds the `debug.threads` MCP tool (TODO 11).
+- The agent relay (TODO 10) is merged in [#238](https://github.com/ehoeve786/pocketpilot/pull/238) (`9144cf4`, 2026-12-08 20:19 Z). The review findings are fixed in [#241](https://github.com/ehoeve786/pocketpilot/pull/241) (see AGENTS.md); two open choices for the owner are under Open questions. The queue file `relay-queue.json` is created in the app's private storage when a message is posted.
+- **Launch crash after #238 (2026-12-08 20:24 Z):** relay token secret names with hyphens, which `KeystoreSecretStore` refuses, made every launch throw. Fixed in [#240](https://github.com/ehoeve786/pocketpilot/pull/240) (`d541639`). The owner installed its release APK (SHA-256 `6ecc7835…e9ef`) ≈20:42 Z; the app starts (pid 23536) and MCP answers.
+- [#239](https://github.com/ehoeve786/pocketpilot/pull/239) (`debug.threads`, TODO 11) is merged (`9670bde`). It is not on the phone yet: the #240 APK predates it.
 - The owner restarted the app ≈2026-12-08 15:45 Z (new pid 23931) to clear a steady ~1.65-core load; see the finding below and TODO 11. After the restart the owner reported the phone charging faster than it drains, but the load came back on the #237 build within hours (see the finding).
 - Needs checking on device:
   - #232: `device.battery_usage` should mark PocketPilot "likely overcounted".
@@ -177,7 +178,7 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
    - Accepted when: the checks above pass on the phone and CI is green. Unit tests already cover the round trip, mailbox isolation, shared channel, caps, session binding, and relay tokens being refused for a phone tool.
 
 11. *(raised 2026-12-08 15:50 Z, updated 20:10 Z)* **Find and fix the busy Default-pool threads** (finding above). The MCP `CLOSE_WAIT` idea is ruled out.
-   - Ship `debug.threads` ([#239](https://github.com/ehoeve786/pocketpilot/pull/239)): it samples PocketPilot's own threads and groups the stacks of the running `DefaultDispatcher` ones. Read-only, this process only.
+   - `debug.threads` is merged ([#239](https://github.com/ehoeve786/pocketpilot/pull/239)); ship it in an APK: it samples PocketPilot's own threads and groups the stacks of the running `DefaultDispatcher` ones. Read-only, this process only.
    - Once installed and the load is back above about 1 core (`top -b -n 1 -u 10285 -o PID,ETIME,TIME+,NAME`), call `debug.threads` a few times (defaults: 8 samples, 400 ms apart). The top groups name the code.
    - Fix that code, with a unit test where it is in a pure Kotlin module.
    - Still worth doing: close MCP sessions whose client went away, since nothing does today.
