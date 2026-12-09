@@ -306,7 +306,7 @@ These phone settings were changed during the battery work, through PocketPilot o
 - **Formatting:** `./gradlew ktlintFormat`, then `./gradlew ktlintCheck`.
 - **Module rules:** `./gradlew checkModuleGraph`, which enforces spec section 2. Update `ModuleGraphRules` and its test when adding a rule.
 - **CI** (GitHub Actions, on each PR) has 5 checks:
-  - "Lint, tests, module graph": ktlint, unit tests and the module graph.
+  - "Lint, tests, module graph, all flavors" (name kept; there are no flavors): ktlint, unit tests and the module graph.
   - "Android lint and debug APK": artifact `pocketpilot-oss-debug`.
   - "Signed release APK": artifact `pocketpilot-release`.
   - "Submit the Gradle dependency graph".
