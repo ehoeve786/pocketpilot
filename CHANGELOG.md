@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Build: Maven Central is read through Google's mirror, so CI no longer fails on Maven Central's rate limit (HTTP 429).
 - Docs: AGENTS.md and HANDOFF.md record #249 as merged and the logback alerts as dismissed.
 - Build: Kotlin 2.4.21 (clears Dependabot alert GHSA-r937-wjx7-w2jp in the Kotlin build cache), KSP 2.3.15 and Android Gradle Plugin 9.5.3, bumped together. Build tooling only; no app behaviour change intended.
 - Build: Guava on the build classpath is forced to 33.7.2-jre to clear a high-severity Dependabot alert (GHSA-xxph-c9ww-hj94). Not in the app.
