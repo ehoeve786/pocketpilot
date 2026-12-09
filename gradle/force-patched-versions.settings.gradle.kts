@@ -1,5 +1,6 @@
 // Dependabot cannot bump these: they are transitive, and its Gradle updater only edits direct
 // dependencies. The versions below are the minimum releases that clear the open alerts.
+// Guava is only on the build classpath (AGP); the app ships just guava:listenablefuture.
 //
 // logback-core 1.3.16 is not forced. It is only used by ktlint-cli, and the advisories that
 // still apply to 1.3.16 are patched on the 1.5 line, which logback-classic 1.3.16 cannot take.
@@ -7,6 +8,7 @@
 val patchedVersions =
     mapOf(
         "io.netty" to "4.1.137.Final",
+        "com.google.guava:guava" to "33.7.2-jre",
         "org.bouncycastle" to "1.85",
         "org.apache.commons:commons-lang3" to "3.18.0",
         "org.apache.httpcomponents:httpclient" to "4.5.14",

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Build: Guava on the build classpath is forced to 33.7.2-jre to clear a high-severity Dependabot alert (GHSA-xxph-c9ww-hj94). Not in the app.
 - Less work per automation run: saving a run or a variable no longer reprocesses every rule's credentials. The app open/close watch runs only while a rule uses it. Tool argument parsing is shared.
 - Docs: AGENTS.md records #246 as merged.
 - Docs: AGENTS.md and HANDOFF.md record #245 as merged.
