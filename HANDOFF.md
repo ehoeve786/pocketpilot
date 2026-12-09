@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-09 ≈11:45 Z**, this change (records #247 and #248 as merged), written on `main` at `cdce720`.
+**Last updated: 2026-12-09 ≈13:55 Z**, this change (TODO 11 passed; #250 merged as `540326e`), written on branch `claude/docs-todo11-250` from `main` at `540326e`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -50,13 +50,15 @@ The full write-up of each change is in [AGENTS.md → Recent work](AGENTS.md#rec
 | [#247](https://github.com/ehoeve786/pocketpilot/pull/247) | `219bc92` | 2026-12-09 03:48 Z → 03:56 Z | **Review follow-ups.** Cheaper `RuleStore.update`, front-app watch only while an app open/close rule is on, shared JSON argument readers. Not on the phone yet. |
 | [#248](https://github.com/ehoeve786/pocketpilot/pull/248) | `cdce720` | 2026-12-09 11:28 Z → 11:38 Z | **Local Android builds noted.** Docs only: the Builds environment builds Android modules locally once `ANDROID_HOME=/opt/android-sdk` is set. |
 | [#249](https://github.com/ehoeve786/pocketpilot/pull/249) | `d3c5fd3` | 2026-12-09 11:48 Z → 11:59 Z | **Guava pin.** Build classpath Guava forced to 33.7.2-jre (Dependabot #57, high); build-time only. |
+| [#250](https://github.com/ehoeve786/pocketpilot/pull/250) | `540326e` | 2026-12-09 11:55 Z → 12:59 Z | **Kotlin 2.4.21, KSP 2.3.15, AGP 9.5.3** (Dependabot #48, replaces #226), and Maven Central read through Google's mirror after CI hit HTTP 429. Hilt stays 2.59. Not on the phone yet. |
 
 Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the dependency work, #225 (2026-12-01 02:49 Z → 03:29 Z) and #227 (2026-12-01 03:50 Z → 04:07 Z), are also in AGENTS.md. Pacific times and merge SHAs for PocketPilot Bot are in the work log above. `HANDOFF.md` itself was first pushed to `main` on 2026-12-07 14:48 Z (`0f4b45d`).
 
 ### Current state
 
 - `main` is green in CI. The owner runs the release APK of #233 (build 605, `0.1.605`), confirmed on the phone 2026-12-07.
-- The only open PR is [#226](https://github.com/ehoeve786/pocketpilot/pull/226) (Dependabot, Kotlin 2.4.21, opened 2026-12-01 03:33 Z). The recommendation is **HOLD** (reviewed ≈2026-12-04 19:54 Z); see TODO 1.
+- No open PRs. Dependabot's [#226](https://github.com/ehoeve786/pocketpilot/pull/226) was closed 2026-12-09, replaced by [#250](https://github.com/ehoeve786/pocketpilot/pull/250) (TODO 1).
+- **Next install:** the release APK of `main` at `540326e` (#250). Smoke-check it: app start and Hilt injection, the privileged process, the MCP server and the Relay connector, and one rule run. Hilt stayed 2.59 with KSP 2.3.15; it compiled and CI's tests pass, so injection at runtime is the part to watch.
 - [#237](https://github.com/ehoeve786/pocketpilot/pull/237) is merged (`cd39f27`, CI green). Its release APK (`pocketpilot-release` from CI run 48098603666, SHA-256 `74530f38…3b42`) was installed by the owner ≈2026-12-08 16:15 Z (new pid 11312).
 - **Relay live (2026-12-08 ≈21:05 Z):** claude.ai connector "Relay" at `https://pocketpilot-sm-s918w-1.tail5a9fb.ts.net/mcp?relay=1` and a Grok connector, both approved with **Allow relay only**. A message from each side on `bridge` was read by the other (seq 1–3, thread `relay-test`). The original Claude phone connector kept working.
 - The agent relay (TODO 10) is merged in [#238](https://github.com/ehoeve786/pocketpilot/pull/238) (`9144cf4`, 2026-12-08 20:19 Z). The review findings are fixed in [#241](https://github.com/ehoeve786/pocketpilot/pull/241) (`885d220`, merged 2026-12-08 20:51 Z); two open choices for the owner are under Open questions. The queue file `relay-queue.json` is created in the app's private storage when a message is posted.
@@ -66,8 +68,8 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 - **On the phone:** the release APK of `main` at `f171119` (#243: GET `/mcp` refused, `SpinWatchdog`; SHA-256 `61185747…6d82`; R8 mapping artifact 16227576871 from the #243 CI run), installed by the owner ≈2026-12-08 23:12 Z (pid 29826). At 2 min 51 s it had 6.4 s CPU, port 8766 had only live connections, and the phone and Relay connectors worked. Earlier the same day: `885d220` (pid 7162), where the spin was found.
 - The owner restarted the app ≈2026-12-08 15:45 Z (new pid 23931) to clear a steady ~1.65-core load; see the finding below and TODO 11. After the restart the owner reported the phone charging faster than it drains, but the load came back on the #237 build within hours (see the finding).
 - **Local Android builds (2026-12-09):** this session's Builds environment builds `:app:assembleDebug` locally once `ANDROID_HOME=/opt/android-sdk` is set; see [AGENTS.md → Known issues](AGENTS.md#known-issues).
-- **Kotlin 2.4.21 (2026-12-09):** [#250](https://github.com/ehoeve786/pocketpilot/pull/250), branch `claude/kotlin-2.4.21`, bumps Kotlin 2.4.21, KSP 2.3.15 and AGP 9.5.3 together, replacing Dependabot's #226 and clearing alert #48. After install, smoke-check the app: it starts, MCP answers, a rule runs.
-- **Dependabot (2026-12-09):** #57 Guava (high) fixed by [#249](https://github.com/ehoeve786/pocketpilot/pull/249) (`d3c5fd3`); #48 Kotlin (medium) fixed by #250 once merged; #15, #36, #37 logback via ktlint (low) dismissed by the owner as "vulnerable code not used".
+- **Kotlin 2.4.21 (2026-12-09):** merged in [#250](https://github.com/ehoeve786/pocketpilot/pull/250) (`540326e`) with KSP 2.3.15 and AGP 9.5.3; alert #48 closes when Dependabot rescans `main`. Smoke check pending (see Next install).
+- **Dependabot (2026-12-09):** #57 Guava (high) fixed by [#249](https://github.com/ehoeve786/pocketpilot/pull/249) (`d3c5fd3`); #48 Kotlin (medium) fixed by [#250](https://github.com/ehoeve786/pocketpilot/pull/250) (`540326e`); #15, #36, #37 logback via ktlint (low) dismissed by the owner as "vulnerable code not used".
 - Needs checking on device:
   - #232: `device.battery_usage` should mark PocketPilot "likely overcounted".
   - #230: floating buttons step aside for the shade; text rules still fire; open and close rules fire once per visit.
@@ -156,17 +158,9 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
 
 ### TODO
 
-1. *(raised 2026-12-01 03:33 Z when #226 opened; HOLD ≈2026-12-04 19:54 Z)* **Kotlin bump: replace Dependabot [#226](https://github.com/ehoeve786/pocketpilot/pull/226), don't merge it.**
-   - #226 bumps only the Kotlin Gradle plugin, from 2.3.0 to 2.4.21.
-   - CLAUDE.md requires AGP (now 9.3.2), Kotlin and KSP to be bumped together.
-   - KSP 2.3.4 with Hilt/Dagger 2.59 probably can't read Kotlin 2.4 metadata. Dagger's KSP guide pairs Hilt 2.60.1 with KSP 2.3.9 or later.
-   - The PR also predates #224 and #227–#233.
-   - Do it on a new branch:
-     1. Update `gradle/libs.versions.toml`: Kotlin 2.4.21, the newest KSP 2.3.x that supports it, Hilt 2.60.x, and AGP if Kotlin 2.4 needs it.
-     2. Regenerate `gradle/verification-metadata.xml`, in CI or on a machine that can reach `dl.google.com`.
-     3. Fix the compile errors CI reports.
-     4. Smoke-check on device: app start and Hilt injection, the privileged process, the MCP server and rules.
-   - Then close #226. It needs the owner's approval.
+1. *(raised 2026-12-01 03:33 Z; done 2026-12-09 12:59 Z)* **Kotlin bump — done in [#250](https://github.com/ehoeve786/pocketpilot/pull/250)** (`540326e`): Kotlin 2.4.21, KSP 2.3.15, AGP 9.5.3, new checksums; #226 closed. Hilt was **not** bumped: 2.59 compiled against Kotlin 2.4 metadata and all tests passed, contrary to the earlier guess that it needs 2.60.x.
+   - Left: the on-device smoke check under Current state → Next install. If Hilt injection fails at runtime, bump Hilt to 2.60.x (regenerate checksums).
+
 2. *(raised ≈2026-12-05 20:00 Z)* **Optional: fold isolated uids into `device.battery_usage`.** `BatteryUsage.uid()` drops "u0iNN" lines (isolated processes such as WebView renderers and app zygotes) because the dump doesn't say which app owns them. To fold them in:
    - Map isolated uid → host uid from a source the allowlist accepts, such as `dumpsys activity processes` (isolated entries name their host package), or the `pr` process names in the checkin output.
    - Add the mAh to the host app and mention it, e.g. "incl. 3.2 mAh in isolated processes".
@@ -198,18 +192,17 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
    - Neither side is told about a new message; each reads only when prompted or on its own schedule.
    - Accepted when: the checks above pass on the phone and CI is green. Unit tests already cover the round trip, mailbox isolation, shared channel, caps, session binding, and relay tokens being refused for a phone tool.
 
-11. *(raised 2026-12-08 15:50 Z, cause found 22:45 Z)* **Busy Default-pool threads: Ktor CIO selector spin** (finding above). Fixed in [#243](https://github.com/ehoeve786/pocketpilot/pull/243) (`f171119`, merged 2026-12-08 23:08 Z, on the phone since ≈23:12 Z):
+11. *(raised 2026-12-08 15:50 Z, cause found 22:45 Z, passed 2026-12-09 ≈13:45 Z)* **Busy Default-pool threads: Ktor CIO selector spin** (finding above). Fixed in [#243](https://github.com/ehoeve786/pocketpilot/pull/243) (`f171119`, merged 2026-12-08 23:08 Z, on the phone since ≈23:12 Z):
    - `McpAuth` answers an authenticated GET on `/mcp` with 405 (`Allow: POST, DELETE`). PocketPilot sends no server-initiated messages (`listChanged = false`), and streamable HTTP lets a server refuse the GET stream; clients then use POST only. A GET without a token still gets the 401 that starts sign-in.
    - `SpinWatchdog` (`server/http`), run by `PocketPilotService` while the server state is Running (it follows `serverState`): every 5 minutes it compares process CPU (`Process.getElapsedCpuTime`) with elapsed time. After 10 minutes at 0.5 core or more, with no automation run in progress and no MCP request served in that time (`McpHttpServer.requestCount()`; a refused GET does not count), it calls `McpHttpServer.restart()` (same ports; open MCP sessions end and clients re-initialize). Any check during an automation run, after an MCP request, or below the threshold starts the count again.
    - A restart never interrupts an automation run: runs call tools through `CallDispatcher` directly (`AndroidAutomationHost.callTool`), not over HTTP, and the watchdog does not count while `AutomationEngine.running` is non-empty. A rule started by an AI app (`automation.run`) is an MCP request in flight, which also stops the count.
    - Tests: `McpSessionBindingTest` (405 for GET with a token, 401 without, POST still works; served requests are counted, a refused GET is not), `SpinWatchdogTest` (restart after 10 busy minutes; never while idle, during a run, or right after a request).
-   - Check scheduled for 2026-12-09 19:23 Z (11:23 PT) in the session that found it: CPU over the day, `top -H`, `netstat`, one `debug.threads` sample, and the connectors.
+   - **PASSED 2026-12-09 ≈13:45 Z** (checked early at the owner's request; relayed by the Dispatcher session). Build #243 (mapping id `92f77c54…`). The phone restarted itself 10:16 Z; pid 15792, started 10:16:58 Z, used 4 min 6 s of CPU over ≈3 h 29 min, about 0.02 cores. Port 8766: 3 ESTABLISHED, no CLOSE_WAIT. `debug.threads`, 8 samples: the selector's blocking poll on 4 threads plus the tool itself, no selector loop-body frames. The 19:23 Z reminder was deleted.
    - Accepted when: over a day of normal use with the delivery rules on and AI clients connecting and leaving, the app stays under about 5% CPU with the screen off, and `debug.threads` shows no `ActorSelectorManager` frames running. If the watchdog fires, the spin has another trigger. It does not log, and `adb.logs` refuses our package, so add a restart counter if that needs proving.
    - Retrace notes: decode `debug.threads` frames with the `pocketpilot-release-mapping` artifact whose `pg_map_id` matches; ignore the tool's own frames.
 
 ### Open questions for the owner
 
-- Close Dependabot #226 and do the combined Kotlin/KSP/AGP/Hilt bump in TODO 1?
 - Which of the optional TODOs (2, 3, 5) are worth doing? TODO 10 is built and waiting on review, not on a decision to start.
 
 ### Device state
@@ -222,7 +215,8 @@ These phone settings were changed during the battery work, through PocketPilot o
 
 ### Build and test
 
-- **Local (cloud or no Google Maven):**
+- **Local on the Builds environment:** everything CI runs, e.g. `./gradlew checkModuleGraph :app:assembleDebug test :app:lintDebug ktlintCheck`, after `export ANDROID_HOME=/opt/android-sdk` in an older container.
+- **Local (other cloud environments, no Google Maven):**
   - Pure Kotlin modules only: `./gradlew :core:automation:test :agent:runtime:test :core:tools:test`. This works only if Gradle can resolve its plugins, which often fails in cloud sessions.
   - `go test ./...` in `network/gonet/go` always works.
 - **Formatting:** `./gradlew ktlintFormat`, then `./gradlew ktlintCheck`.
