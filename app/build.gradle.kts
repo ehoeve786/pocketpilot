@@ -22,6 +22,9 @@ android {
     namespace = "app.pocketpilot"
 
     defaultConfig {
+        // Emulator tests: each test runs in its own process with the app's data cleared, so each starts as a fresh install.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunnerArguments["clearPackageData"] = "true"
         // The ".oss" ending was the oss flavor's suffix. It stays now that oss is the only build, so installed apps update.
         applicationId = "app.pocketpilot.oss"
         versionCode = commitCount.get()
@@ -30,6 +33,11 @@ android {
 
     buildFeatures {
         buildConfig = true
+    }
+
+    testOptions {
+        execution = "ANDROIDX_TEST_ORCHESTRATOR"
+        animationsDisabled = true
     }
 
     // Every CI runner would otherwise make its own debug key, and Android refuses to update an app
@@ -128,4 +136,11 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test.junit)
+
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.uiautomator)
+    androidTestImplementation(libs.kotlin.test.junit)
+    androidTestUtil(libs.androidx.test.orchestrator)
+    androidTestUtil(libs.androidx.test.services)
 }

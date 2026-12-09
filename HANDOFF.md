@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-09 ≈19:10 Z**, this change (#251 merged and installed; Grok relay connector removed), written on `main` at `b270355`.
+**Last updated: 2026-12-09 ≈20:50 Z**, this change (emulator tests in CI; on-device test list), written on branch `claude/emulator-tests` from `main` at `b7acb60`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -73,7 +73,8 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 - **Kotlin 2.4.21 (2026-12-09):** merged in [#250](https://github.com/ehoeve786/pocketpilot/pull/250) (`540326e`) with KSP 2.3.15 and AGP 9.5.3; alert #48 closes when Dependabot rescans `main`. Smoke check passed on 0.1.632.
 - **Dependabot (2026-12-09):** #57 Guava (high) fixed by [#249](https://github.com/ehoeve786/pocketpilot/pull/249) (`d3c5fd3`); #48 Kotlin (medium) fixed by [#250](https://github.com/ehoeve786/pocketpilot/pull/250) (`540326e`); #15, #36, #37 logback via ktlint (low) dismissed by the owner as "vulnerable code not used".
 - **Front-app fix (2026-12-09):** merged in [#251](https://github.com/ehoeve786/pocketpilot/pull/251) (`b270355`) and installed as 0.1.635; the on-device check is listed under On the phone. Cause and change: AGENTS.md Recent work.
-- Needs checking on device:
+- **Emulator tests (2026-12-09):** branch `claude/emulator-tests` adds `app/src/androidTest` and the "Emulator tests" CI job, and the "On-device tests (PocketPilot)" list below for what the emulator cannot cover.
+- Needs checking on device (also in "On-device tests (PocketPilot)"):
   - #232: `device.battery_usage` should mark PocketPilot "likely overcounted".
   - #230: floating buttons step aside for the shade; text rules still fire; open and close rules fire once per visit.
   - #233: the checks listed at the end of its AGENTS.md section.
@@ -205,6 +206,52 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
    - Accepted when: over a day of normal use with the delivery rules on and AI clients connecting and leaving, the app stays under about 5% CPU with the screen off, and `debug.threads` shows no `ActorSelectorManager` frames running. If the watchdog fires, the spin has another trigger. It does not log, and `adb.logs` refuses our package, so add a restart counter if that needs proving.
    - Retrace notes: decode `debug.threads` frames with the `pocketpilot-release-mapping` artifact whose `pg_map_id` matches; ignore the tool's own frames.
 
+### On-device tests (PocketPilot)
+
+What the emulator job cannot cover, checked on the owner's phone (SM-S918W, Android 17) through the PocketPilot MCP connector. Tool names are the connector's (`adb.query`, `automation.history`, …).
+
+**When to run.** Steps marked **[read]** only read state; run them whenever the owner says OK. Steps marked **[screen]** launch apps, tap or draw overlays: run them only when the owner says they are free, **never while driving**, and stop at once if the owner says so. Steps marked **[owner]** need the owner's own hands (a real offer, the shade); the agent reads the result afterwards.
+
+**How to record.** Add a line to "Results" below: date (UTC), build (`versionName`), step numbers, pass/fail, and for a fail what was seen. A fail goes to Current state and, if it needs a fix, to the TODO list.
+
+**Shizuku and the privileged process**
+
+1. **[read]** `device.info`. Expected: `model` SM-S918W, `sdkInt` 37. Check: the call answers at all (MCP up).
+2. **[read]** `adb.query` `dumpsys package app.pocketpilot.oss` with grep `versionName`. Expected: the build that was installed (for example 0.1.635).
+3. **[read]** `adb.query` `getprop ro.build.version.security_patch`. Expected: a date; any answer proves Shizuku or the privileged process runs commands.
+4. **[read]** `adb.query` `ps -A` with grep `pocketpilot`. Expected: `app.pocketpilot.oss` and `app.pocketpilot.oss:privileged` both listed.
+5. **[read]** `adb.query` `appops get com.ubercab.driver SYSTEM_ALERT_WINDOW`. Expected: `allow` or `deny` with a recent time (the Uber Overlay rule sets it).
+
+**Battery and CPU (Samsung counters)**
+
+6. **[read]** `device.battery_usage`. Expected: an actual-drain line; PocketPilot, if listed, marked "likely overcounted" or below 5% of the drain (#232).
+7. **[read]** `adb.query` `top -b -n 1 -u 10285 -o PID,ETIME,TIME+,NAME` (10285 is PocketPilot's uid). Expected: TIME+ ÷ ETIME under 0.05 for the app process (TODO 11 passed this on #243).
+8. **[read]** `debug.threads`. Expected: no `ActorSelectorManager` loop-body frames running; decode with the release mapping whose `pg_map_id` matches.
+9. **[read]** `adb.query` `netstat -tn` with grep `:876`. Expected: no `CLOSE_WAIT` on 8765 or 8766.
+
+**Front app, floating buttons and delivery apps (#229, #230, #251)**
+
+10. **[screen]** `app.launch` `com.doordash.driverapp`, wait 3 s, then `automation.history` for "Floating Buttons: on when delivery apps in front, off otherwise". Expected: one "Dasher opens" run with "in front: yes"; the floating buttons show (`screen.snapshot` lists them).
+11. **[screen]** `app.launch` `com.ubercab.driver`, wait 3 s, then `app.launch` `com.doordash.driverapp`. Then `automation.history` for "Uber Overlay: allow when open, deny when closed". Expected: "Uber Driver opens … allow", then exactly one "Uber Driver closes … in front: no … deny"; no "closes … in front: yes". Then step 5 reads `deny`.
+12. **[owner]** With Uber's bubble showing over DoorDash (Uber online in the background), the owner works in DoorDash for a minute. Expected: `automation.history` shows no "Uber Driver opens" while DoorDash stayed in front (#251).
+13. **[owner]** Pull down the notification shade over a delivery app. Expected: the floating buttons step aside and come back when the shade closes (#230).
+14. **[screen]** `ui.global_action` home. Expected: Floating Buttons runs "… closes" once and the buttons go.
+
+**Rules that need the real phone**
+
+15. **[read]** `automation.history` for "Courier: refresh and accept on Open Runs (any phone)". Expected: recent runs end OK, no repeated runs within a second of each other.
+16. **[owner]** A stopwatch floating text (Uber: floating timer) starts, pauses and resets from its buttons (#237).
+17. **[read]** After a battery level crossing the owner reports, `automation.history` shows the battery rule ran once for it (#233).
+18. **[owner]** Turn airplane mode on and off. Expected: Tailscale reconnects; the phone connector answers `device.info` within a minute (#233).
+
+**Connectors**
+
+19. **[read]** From claude.ai, the phone connector answers `device.info`, and the Relay connector's `agent.read` answers (claude-dispatcher). The Grok relay connector was removed on 2026-12-09; skip its side.
+
+**Results**
+
+- (none yet)
+
 ### Open questions for the owner
 
 - Which of the optional TODOs (2, 3, 5) are worth doing? TODO 10 is built and waiting on review, not on a decision to start.
@@ -225,10 +272,12 @@ These phone settings were changed during the battery work, through PocketPilot o
   - `go test ./...` in `network/gonet/go` always works.
 - **Formatting:** `./gradlew ktlintFormat`, then `./gradlew ktlintCheck`.
 - **Module rules:** `./gradlew checkModuleGraph`, which enforces spec section 2. Update `ModuleGraphRules` and its test when adding a rule.
-- **CI** (GitHub Actions, on each PR) has 4 checks:
+- **CI** (GitHub Actions, on each PR) has 5 checks:
   - "Lint, tests, module graph, all flavors": ktlint, unit tests and the module graph.
   - "Android lint and debug APK": artifact `pocketpilot-oss-debug`.
   - "Signed release APK": artifact `pocketpilot-release`.
   - "Submit the Gradle dependency graph".
-- **On device:** install the release APK. Shizuku, Accessibility and screen capture are checked by hand (see the task suite in the spec). Through the PocketPilot MCP server, `device.battery_usage`, `adb.query` and `automation.history` are the main diagnostics.
+  - "Emulator tests": `app/src/androidTest` on an API 35 emulator (see below).
+- **Emulator tests:** `app/src/androidTest` (launch and setup, the MCP server over HTTP, a proposed rule accepted and fired by a faked battery drop, a floating button). Run with `./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notAnnotation=app.pocketpilot.DeviceOnly` on an emulator (cloud sessions have no KVM, so only CI runs them). Mark a test that needs the real phone `@DeviceOnly(reason)` and add its check to "On-device tests (PocketPilot)".
+- **On device:** install the release APK, then run "On-device tests (PocketPilot)" above. Shizuku, Accessibility and screen capture are checked by hand (see the task suite in the spec). Through the PocketPilot MCP server, `device.battery_usage`, `adb.query` and `automation.history` are the main diagnostics.
 
