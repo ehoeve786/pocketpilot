@@ -1,8 +1,8 @@
 [versions]
 # AGP, Kotlin and KSP move together; bump them in one change.
-androidGradlePlugin = "9.3.2"
-kotlin = "2.3.0"
-ksp = "2.3.4"
+androidGradlePlugin = "9.5.3"
+kotlin = "2.4.21"
+ksp = "2.3.15"
 hilt = "2.59"
 androidxActivity = "1.9.3"
 androidxComposeBom = "2025.09.00"

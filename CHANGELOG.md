@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Build: Kotlin 2.4.21 (clears Dependabot alert GHSA-r937-wjx7-w2jp in the Kotlin build cache), KSP 2.3.15 and Android Gradle Plugin 9.5.3, bumped together. Build tooling only; no app behaviour change intended.
 - Less work per automation run: saving a run or a variable no longer reprocesses every rule's credentials. The app open/close watch runs only while a rule uses it. Tool argument parsing is shared.
 - Docs: AGENTS.md records #246 as merged.
 - Docs: AGENTS.md and HANDOFF.md record #245 as merged.

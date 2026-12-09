@@ -187,6 +187,10 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
+### Unmerged — Kotlin 2.4.21, KSP 2.3.15, AGP 9.5.3 (branch `claude/kotlin-2.4.21`)
+
+Replaces Dependabot's [#226](https://github.com/ehoeve786/pocketpilot/pull/226), which bumped Kotlin alone and failed dependency verification. Clears Dependabot alert #48 (medium, GHSA-r937-wjx7-w2jp, Kotlin build cache deserialization). `gradle/libs.versions.toml` moves AGP 9.3.2 → 9.5.3, Kotlin 2.3.0 → 2.4.21 (also the Compose compiler plugin, which follows `kotlin`) and KSP 2.3.4 → 2.3.15; `gradle/verification-metadata.xml` has the new checksums. Checked locally on the Builds environment: `checkModuleGraph :app:assembleDebug test :app:lintDebug`, `ktlintCheck` and `-p build-logic :convention:test` pass, and `buildEnvironment` resolves AGP 9.5.3, Kotlin 2.4.21 and KSP 2.3.15. Needs an on-device smoke check after install (app starts, MCP answers, a rule runs), since the compiler changed.
+
 ### [#248](https://github.com/ehoeve786/pocketpilot/pull/248) — local Android builds noted (`cdce720`)
 
 Docs only. `CLAUDE.md`, Known issues and How agents should work here now say the Builds cloud environment builds Android modules locally (`./gradlew :app:assembleDebug` passed) once `ANDROID_HOME=/opt/android-sdk` is set; other environments still build them only in CI.
