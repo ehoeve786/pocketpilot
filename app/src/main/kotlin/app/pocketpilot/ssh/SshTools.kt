@@ -1,7 +1,5 @@
 package app.pocketpilot.ssh
 
-import app.pocketpilot.core.model.Availability
-import app.pocketpilot.core.model.Phase
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -49,7 +47,6 @@ class SshServersTool(
             riskTier = RiskTier.READ,
             requiredScopes = setOf(Scope.DEVICE_READ),
             annotations = ToolAnnotations(readOnly = true),
-            availability = Availability(Phase.P0),
         )
 
     override suspend fun execute(
@@ -94,7 +91,6 @@ class SshAddServerTool(
             riskTier = RiskTier.DESTRUCTIVE,
             requiredScopes = setOf(Scope.SHELL_EXEC),
             annotations = ToolAnnotations(destructive = true),
-            availability = Availability(Phase.P0),
         )
 
     override suspend fun confirmationDetail(call: ToolCall): String {

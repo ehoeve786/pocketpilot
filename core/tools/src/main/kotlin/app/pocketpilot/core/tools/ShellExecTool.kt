@@ -2,11 +2,8 @@ package app.pocketpilot.core.tools
 
 import app.pocketpilot.capability.api.shell.ShellResult
 import app.pocketpilot.capability.api.shell.ShellRunner
-import app.pocketpilot.core.model.Availability
 import app.pocketpilot.core.model.CapabilityId
 import app.pocketpilot.core.model.ContentPart
-import app.pocketpilot.core.model.Flavor
-import app.pocketpilot.core.model.Phase
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -48,7 +45,6 @@ class ShellExecTool(
             requiredScopes = setOf(Scope.SHELL_EXEC),
             requiredCapabilities = setOf(CapabilityId.RUN_SHELL),
             annotations = ToolAnnotations(destructive = true, openWorld = true),
-            availability = Availability(Phase.P0, setOf(Flavor.OSS, Flavor.PRO)),
         )
 
     override val timeoutMs: Long = MAX_TIMEOUT_MS + 5_000

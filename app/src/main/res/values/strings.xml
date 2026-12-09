@@ -7,7 +7,7 @@
     <string name="tab_home">Home</string>
     <string name="tab_settings">Settings</string>
     <string name="home_tagline">Your phone, ready for any AI.</string>
-    <string name="home_build">%1$s build · version %2$s</string>
+    <string name="home_build">Version %1$s</string>
 
     <string name="server_stopped">Stopped</string>
 

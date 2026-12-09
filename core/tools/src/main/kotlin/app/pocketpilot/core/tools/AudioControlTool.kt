@@ -1,8 +1,6 @@
 package app.pocketpilot.core.tools
 
 import app.pocketpilot.capability.api.AudioControl
-import app.pocketpilot.core.model.Availability
-import app.pocketpilot.core.model.Phase
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -30,7 +28,6 @@ class AudioControlTool(
             // Muting the microphone can hide a rule's own recording from the owner, so it asks first.
             riskTier = RiskTier.SENSITIVE,
             requiredScopes = setOf(Scope.SETTINGS_WRITE),
-            availability = Availability(Phase.P0),
         )
 
     override suspend fun confirmationDetail(call: ToolCall): String? = call.arguments.string("action")

@@ -11,11 +11,7 @@ import app.pocketpilot.agent.providers.api.Role
 import app.pocketpilot.agent.providers.api.StopReason
 import app.pocketpilot.core.audit.InMemoryAuditSink
 import app.pocketpilot.core.common.Clock
-import app.pocketpilot.core.model.Availability
 import app.pocketpilot.core.model.ContentPart
-import app.pocketpilot.core.model.Flavor
-import app.pocketpilot.core.model.Phase
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -59,7 +55,6 @@ class AgentRunnerTest {
         inputSchema = anyObject,
         riskTier = RiskTier.READ,
         requiredScopes = setOf(scope),
-        availability = Availability(Phase.P0, Flavor.entries.toSet()),
     )
 
     private class FakeTool(
@@ -129,7 +124,7 @@ class AgentRunnerTest {
         beforeScreenWork: suspend () -> Unit = {},
     ): AgentRunner {
         val clock = Clock { testScheduler.currentTime }
-        val registry = ToolRegistry(setOf(info, snapshot, capture, tap, broken, shell), PolicyProfile.OSS)
+        val registry = ToolRegistry(setOf(info, snapshot, capture, tap, broken, shell))
         return AgentRunner(
             registry,
             CallDispatcher(registry, InMemoryAuditSink(), allowingPolicy(), clock = clock),
@@ -379,7 +374,7 @@ class AgentRunnerTest {
             val provider = ScriptedProvider(say("Nothing to do"))
             val ended = mutableListOf<String>()
             val clock = Clock { testScheduler.currentTime }
-            val registry = ToolRegistry(setOf(info, snapshot), PolicyProfile.OSS)
+            val registry = ToolRegistry(setOf(info, snapshot))
             val audit = InMemoryAuditSink()
             val dispatcher = CallDispatcher(registry, audit, allowingPolicy(), clock = clock)
             val runner = AgentRunner(registry, dispatcher, SessionFactory(clock), clock = clock, onSessionEnd = { ended += it.value })
@@ -394,7 +389,7 @@ class AgentRunnerTest {
     fun `passes the tools the owner allowed to the policy for the run's session`() =
         runTest {
             val clock = Clock { testScheduler.currentTime }
-            val registry = ToolRegistry(setOf(info, snapshot), PolicyProfile.OSS)
+            val registry = ToolRegistry(setOf(info, snapshot))
             val confirmed = mutableListOf<Pair<String, Set<String>>>()
             val runner =
                 AgentRunner(

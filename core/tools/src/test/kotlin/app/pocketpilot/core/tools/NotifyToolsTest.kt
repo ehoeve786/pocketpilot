@@ -5,7 +5,6 @@ import app.pocketpilot.capability.api.notifications.NotificationCommand
 import app.pocketpilot.capability.api.notifications.NotificationSource
 import app.pocketpilot.capability.api.notifications.PhoneNotification
 import app.pocketpilot.core.audit.InMemoryAuditSink
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.orchestrator.CallDispatcher
 import app.pocketpilot.core.orchestrator.SessionFactory
@@ -57,7 +56,7 @@ class NotifyToolsTest {
     private val hidden = { pkg: String -> pkg == "com.td" }
     private val dispatcher =
         CallDispatcher(
-            ToolRegistry(setOf(NotifyListTool(source, hidden), NotifyActTool(source, hidden)), PolicyProfile.OSS),
+            ToolRegistry(setOf(NotifyListTool(source, hidden), NotifyActTool(source, hidden))),
             InMemoryAuditSink(),
             allowingPolicy(),
         )

@@ -8,9 +8,7 @@ import app.pocketpilot.capability.api.screen.ScreenReader
 import app.pocketpilot.capability.api.screen.SwipeDirection
 import app.pocketpilot.capability.api.screen.Target
 import app.pocketpilot.capability.api.screen.swipePoints
-import app.pocketpilot.core.model.Availability
 import app.pocketpilot.core.model.CapabilityId
-import app.pocketpilot.core.model.Phase
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -38,7 +36,6 @@ private fun interactSpec(
     riskTier = RiskTier.INTERACT,
     requiredScopes = setOf(Scope.UI_INTERACT),
     requiredCapabilities = setOf(CapabilityId.INJECT_INPUT),
-    availability = Availability(Phase.P0),
 )
 
 private fun Target.describe(): String =

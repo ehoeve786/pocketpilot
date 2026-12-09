@@ -10,9 +10,7 @@ import app.pocketpilot.capability.api.screen.Snapshot
 import app.pocketpilot.capability.api.screen.SnapshotOptions
 import app.pocketpilot.capability.api.screen.SwipeDirection
 import app.pocketpilot.capability.api.screen.Target
-import app.pocketpilot.core.model.Availability
 import app.pocketpilot.core.model.CapabilityId
-import app.pocketpilot.core.model.Phase
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -198,7 +196,6 @@ class AppDirectionsTool(
             requiredScopes = setOf(Scope.APPS_CONTROL, Scope.SCREEN_READ, Scope.UI_INTERACT),
             requiredCapabilities = setOf(CapabilityId.RUN_SHELL, CapabilityId.READ_UI, CapabilityId.INJECT_INPUT),
             annotations = ToolAnnotations(readOnly = false, destructive = false, idempotent = true),
-            availability = Availability(Phase.P0),
         )
 
     override suspend fun targetPackage(call: ToolCall): String = MAPS

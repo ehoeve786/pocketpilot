@@ -3,7 +3,6 @@ package app.pocketpilot.core.tools
 import app.pocketpilot.capability.api.settings.SettingKey
 import app.pocketpilot.capability.api.settings.SettingsController
 import app.pocketpilot.core.audit.InMemoryAuditSink
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.orchestrator.CallDispatcher
 import app.pocketpilot.core.orchestrator.SessionFactory
@@ -36,7 +35,7 @@ class SettingsToolsTest {
     private val settings = FakeSettings()
     private val dispatcher =
         CallDispatcher(
-            ToolRegistry(setOf(SettingsGetTool(settings), SettingsSetTool(settings)), PolicyProfile.OSS),
+            ToolRegistry(setOf(SettingsGetTool(settings), SettingsSetTool(settings))),
             InMemoryAuditSink(),
             allowingPolicy(),
         )

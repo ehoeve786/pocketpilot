@@ -3,9 +3,7 @@ package app.pocketpilot.core.tools
 import app.pocketpilot.capability.api.apps.AppAdmin
 import app.pocketpilot.capability.api.apps.AppAdminArgs
 import app.pocketpilot.capability.api.apps.AppPermissions
-import app.pocketpilot.core.model.Availability
 import app.pocketpilot.core.model.CapabilityId
-import app.pocketpilot.core.model.Phase
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -35,7 +33,6 @@ internal fun adminSpec(
     requiredScopes = setOf(if (readOnly) Scope.APPS_READ else Scope.APPS_CONTROL),
     requiredCapabilities = setOf(CapabilityId.RUN_SHELL),
     annotations = ToolAnnotations(readOnly = readOnly, destructive = tier == RiskTier.DESTRUCTIVE, idempotent = true),
-    availability = Availability(Phase.P0),
 )
 
 /** The app a call changes, so policy refuses apps on the deny list, such as banking and authenticator apps. */

@@ -2,9 +2,7 @@ package app.pocketpilot.core.tools
 
 import app.pocketpilot.capability.api.settings.SettingKey
 import app.pocketpilot.capability.api.settings.SettingsController
-import app.pocketpilot.core.model.Availability
 import app.pocketpilot.core.model.CapabilityId
-import app.pocketpilot.core.model.Phase
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -37,7 +35,6 @@ class SettingsGetTool(
             requiredScopes = setOf(Scope.DEVICE_READ),
             requiredCapabilities = setOf(CapabilityId.WRITE_SETTINGS),
             annotations = ToolAnnotations(readOnly = true, idempotent = true),
-            availability = Availability(Phase.P0),
         )
 
     override suspend fun execute(
@@ -69,7 +66,6 @@ class SettingsSetTool(
             requiredScopes = setOf(Scope.SETTINGS_WRITE),
             requiredCapabilities = setOf(CapabilityId.WRITE_SETTINGS),
             annotations = ToolAnnotations(idempotent = true),
-            availability = Availability(Phase.P0),
         )
 
     override suspend fun confirmationDetail(call: ToolCall): String =

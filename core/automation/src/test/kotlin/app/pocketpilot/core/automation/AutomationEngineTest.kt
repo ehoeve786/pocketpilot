@@ -170,8 +170,6 @@ class AutomationEngineTest {
             textPrompts += prompt
             return AgentOutcome(askTextReply, 0.001)
         }
-
-        override val sideload = true
     }
 
     private companion object {
@@ -987,7 +985,7 @@ class AutomationEngineTest {
         runTest {
             val store = RuleStore(MemoryPersistence(), clock)
             var told: Rule? = null
-            val tool = AutomationProposeTool(store, sideload = true) { told = it }
+            val tool = AutomationProposeTool(store) { told = it }
             val session = Session(SessionId(ULID), SessionKind.MCP_CLIENT, "Claude", Scope.KNOWN, 0)
             val good =
                 buildJsonObject {
@@ -1025,7 +1023,7 @@ class AutomationEngineTest {
     fun `a proposal's starting values keep their types, and a value its type cannot hold is refused`() =
         runTest {
             val store = RuleStore(MemoryPersistence(), clock)
-            val tool = AutomationProposeTool(store, sideload = true) {}
+            val tool = AutomationProposeTool(store) {}
             val session = Session(SessionId(ULID), SessionKind.MCP_CLIENT, "Claude", Scope.KNOWN, 0)
 
             fun args(count: String) =
@@ -1054,7 +1052,7 @@ class AutomationEngineTest {
             val store = RuleStore(MemoryPersistence(), clock)
             store.upsert(Rule("r1", "Old", enabled = false, pinned = true, triggers = listOf(TriggerSpec("wifi.connected", office))))
             var changed: Rule? = null
-            val tool = AutomationUpdateTool(store, sideload = true, onChanged = { rule, _ -> changed = rule }, onProposed = {})
+            val tool = AutomationUpdateTool(store, onChanged = { rule, _ -> changed = rule }, onProposed = {})
             val session = Session(SessionId(ULID), SessionKind.MCP_CLIENT, "Claude", Scope.KNOWN, 0)
             val result = tool.execute(ToolCall("1", SessionId(ULID), "automation.update", updateArgs("r1", "New", "var.set")), session)
             assertFalse(result.isError)
@@ -1072,7 +1070,7 @@ class AutomationEngineTest {
         runTest {
             val store = RuleStore(MemoryPersistence(), clock)
             store.upsert(Rule("r1", "Old", enabled = true, triggers = listOf(TriggerSpec("wifi.connected"))))
-            val tool = AutomationUpdateTool(store, sideload = true, onChanged = { _, _ -> error("not in place") }, onProposed = {})
+            val tool = AutomationUpdateTool(store, onChanged = { _, _ -> error("not in place") }, onProposed = {})
             val session = Session(SessionId(ULID), SessionKind.MCP_CLIENT, "Claude", Scope.KNOWN, 0)
             val call = ToolCall("1", SessionId(ULID), "automation.update", updateArgs("r1", "New", "var.set"))
 
@@ -1089,7 +1087,7 @@ class AutomationEngineTest {
         runTest {
             val store = RuleStore(MemoryPersistence(), clock)
             store.upsert(Rule("r1", "Old", enabled = true, triggers = listOf(TriggerSpec("wifi.connected", office))))
-            val tool = AutomationUpdateTool(store, sideload = true, onChanged = { _, _ -> error("not in place") }, onProposed = {})
+            val tool = AutomationUpdateTool(store, onChanged = { _, _ -> error("not in place") }, onProposed = {})
             val session = Session(SessionId(ULID), SessionKind.MCP_CLIENT, "Claude", Scope.KNOWN, 0)
             tool.execute(ToolCall("1", SessionId(ULID), "automation.update", updateArgs("r1", "New", "setting.dnd")), session)
             assertEquals("r1", store.rules.single { it.pending }.replaces)
@@ -1111,7 +1109,7 @@ class AutomationEngineTest {
                     variables = mapOf("endpoint" to "https://a.example"),
                 ),
             )
-            val tool = AutomationUpdateTool(store, sideload = true, onChanged = { _, _ -> error("not in place") }, onProposed = {})
+            val tool = AutomationUpdateTool(store, onChanged = { _, _ -> error("not in place") }, onProposed = {})
             val session = Session(SessionId(ULID), SessionKind.MCP_CLIENT, "Claude", Scope.KNOWN, 0)
 
             fun update(
@@ -1152,7 +1150,7 @@ class AutomationEngineTest {
             store.upsert(
                 Rule("r1", "Old", enabled = true, triggers = listOf(TriggerSpec("wifi.connected", office)), actions = listOf(guard)),
             )
-            val tool = AutomationUpdateTool(store, sideload = true, onChanged = { _, _ -> error("not in place") }, onProposed = {})
+            val tool = AutomationUpdateTool(store, onChanged = { _, _ -> error("not in place") }, onProposed = {})
             val session = Session(SessionId(ULID), SessionKind.MCP_CLIENT, "Claude", Scope.KNOWN, 0)
             // updateArgs puts setting.dnd at the top level, outside the flow.if.
             tool.execute(ToolCall("1", SessionId(ULID), "automation.update", updateArgs("r1", "Old", "setting.dnd")), session)
@@ -1165,7 +1163,7 @@ class AutomationEngineTest {
         runTest {
             val store = RuleStore(MemoryPersistence(), clock)
             store.upsert(Rule("r1", "Old", enabled = true, triggers = listOf(TriggerSpec("wifi.connected"))))
-            val tool = AutomationUpdateTool(store, sideload = true, onChanged = { _, _ -> error("not in place") }, onProposed = {})
+            val tool = AutomationUpdateTool(store, onChanged = { _, _ -> error("not in place") }, onProposed = {})
             val session = Session(SessionId(ULID), SessionKind.MCP_CLIENT, "Claude", Scope.KNOWN, 0)
             tool.execute(ToolCall("1", SessionId(ULID), "automation.update", updateArgs("r1", "New", "shell.exec")), session)
             val proposal = store.rules.single { it.pending }
@@ -1429,7 +1427,7 @@ class AutomationEngineTest {
         }
 
     @Test
-    fun `sideload-only triggers are refused in the Play build and places must be coordinates`() {
+    fun `text message triggers are valid and places must be coordinates`() {
         val sms =
             Rule(
                 id = "s",
@@ -1443,8 +1441,7 @@ class AutomationEngineTest {
                         ),
                     ),
             )
-        assertEquals(emptyList(), RuleValidator.problems(sms, sideload = true))
-        assertTrue(RuleValidator.problems(sms, sideload = false).any { "sideload" in it })
+        assertEquals(emptyList(), RuleValidator.problems(sms))
         val badPlace = sms.copy(triggers = listOf(TriggerSpec("location.place", mapOf("at" to "my house"))))
         assertTrue(RuleValidator.problems(badPlace).any { "latitude, longitude" in it })
         assertEquals(1600.0, Place.distanceMeters(49.0, -123.0, 49.0144, -123.0), 10.0)

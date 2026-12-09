@@ -118,9 +118,6 @@ interface AutomationHost {
 
     /** Asks the owner's AI model [prompt] as text only, with no tools and no look at the phone. */
     suspend fun askText(prompt: String): AgentOutcome = AgentOutcome("This build cannot ask AI", costUsd = null, ok = false)
-
-    /** False in the Play build, which has no shell. */
-    val sideload: Boolean
 }
 
 /**
@@ -472,7 +469,6 @@ class AutomationEngine(
     ): String? {
         if (step.off) return "skipped, turned off"
         val def = AutomationCatalog.action(step.type) ?: throw AutomationFailure("This build has no action ${step.type}")
-        if (def.sideloadOnly && !host.sideload) throw AutomationFailure("${def.title} is only in the sideload build")
         if (!def.conditional && !step.constraints.isEmpty && !holds(context, step.constraints)) return "skipped, conditions did not hold"
         if (context.fromOutside && step.type in OUTSIDE_REFUSED) {
             throw AutomationFailure(

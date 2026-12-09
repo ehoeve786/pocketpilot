@@ -1,8 +1,6 @@
 package app.pocketpilot.core.tools
 
 import app.pocketpilot.capability.api.LocationReader
-import app.pocketpilot.core.model.Availability
-import app.pocketpilot.core.model.Phase
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -33,7 +31,6 @@ class DeviceLocationTool(
             riskTier = RiskTier.SENSITIVE,
             requiredScopes = setOf(Scope.LOCATION_READ),
             annotations = ToolAnnotations(readOnly = true),
-            availability = Availability(Phase.P1),
         )
 
     override suspend fun confirmationDetail(call: ToolCall): String = "Read where the phone is"

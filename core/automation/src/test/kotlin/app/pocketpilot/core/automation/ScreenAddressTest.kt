@@ -68,7 +68,7 @@ class ScreenAddressTest {
                 actions = listOf(ActionStep("notify.post", mapOf("title" to "{missing}"))),
             )
 
-        val check = checkSharedRule(rule.shareFileJson(), { "new" }, sideload = true, globals = emptySet())!!
+        val check = checkSharedRule(rule.shareFileJson(), { "new" }, globals = emptySet())!!
 
         assertEquals(emptyList(), check.problems)
         assertEquals(1, check.warnings.size)
@@ -84,13 +84,13 @@ class ScreenAddressTest {
                 actions = listOf(ActionStep("no.such.action")),
             )
 
-        val check = checkSharedRule(rule.shareFileJson(), { "new" }, sideload = true, globals = emptySet())!!
+        val check = checkSharedRule(rule.shareFileJson(), { "new" }, globals = emptySet())!!
 
         assertEquals(listOf("Unknown action no.such.action"), check.problems)
     }
 
     @Test
     fun `a file that is not a rule has no check`() {
-        assertNull(checkSharedRule("not json", { "new" }, sideload = true, globals = emptySet()))
+        assertNull(checkSharedRule("not json", { "new" }, globals = emptySet()))
     }
 }

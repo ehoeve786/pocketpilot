@@ -1,7 +1,5 @@
 package app.pocketpilot.core.automation
 
-import app.pocketpilot.core.model.Availability
-import app.pocketpilot.core.model.Phase
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -42,7 +40,6 @@ private fun automationSpec(
     riskTier = tier,
     requiredScopes = setOf(Scope.TASK_RUN),
     annotations = ToolAnnotations(readOnly = readOnly),
-    availability = Availability(Phase.P1),
 )
 
 /** Proposals the owner has not answered yet, most any client can make; more than this are refused. */
@@ -52,10 +49,7 @@ private fun invalid(message: String): Nothing =
     throw ToolException(ToolErrorCode.INVALID_ARGUMENTS, message, "Call automation.catalog for the types and their settings.")
 
 /** `automation.catalog`: every trigger, condition and action type this build offers, with its settings. */
-class AutomationCatalogTool(
-    /** False in the Play build, which leaves out sideload-only types. */
-    private val sideload: Boolean = true,
-) : ToolHandler {
+class AutomationCatalogTool : ToolHandler {
     override val spec =
         automationSpec(
             "automation.catalog",
@@ -76,7 +70,7 @@ class AutomationCatalogTool(
             buildString {
                 if (kind == null || kind == "triggers") {
                     appendLine("triggers (variables they set: {trigger.<name>}):")
-                    AutomationCatalog.triggers.filter { sideload || !it.sideloadOnly }.forEach {
+                    AutomationCatalog.triggers.forEach {
                         appendLine(
                             line(it.type, it.title, it.fields, it.variables),
                         )
@@ -84,7 +78,7 @@ class AutomationCatalogTool(
                 }
                 if (kind == null || kind == "conditions") {
                     appendLine("conditions:")
-                    AutomationCatalog.constraints.filter { sideload || !it.sideloadOnly }.forEach {
+                    AutomationCatalog.constraints.forEach {
                         appendLine(
                             line(it.type, it.title, it.fields),
                         )
@@ -92,10 +86,7 @@ class AutomationCatalogTool(
                 }
                 if (kind == null || kind == "actions") {
                     appendLine("actions (tier in brackets; flow.if/flow.while/flow.wait_until use the step's conditions):")
-                    AutomationCatalog.actions
-                        .filter {
-                            sideload || !it.sideloadOnly
-                        }.forEach { appendLine(line(it.type, "${it.title} [${it.tier.name.lowercase()}]", it.fields)) }
+                    AutomationCatalog.actions.forEach { appendLine(line(it.type, "${it.title} [${it.tier.name.lowercase()}]", it.fields)) }
                 }
             }
         return ToolResult.success(text.trimEnd())
@@ -336,7 +327,6 @@ private fun ProposedAction.toStep(): ActionStep =
  */
 class AutomationProposeTool(
     private val store: RuleStore,
-    private val sideload: Boolean,
     /** Tells the owner, for example with a notification. */
     private val onProposed: (Rule) -> Unit,
 ) : ToolHandler {
@@ -366,7 +356,7 @@ class AutomationProposeTool(
                 "Wait for the owner to accept or decline some before proposing more.",
             )
         }
-        val rule = validRule(call.arguments, store.newId(), session.principal, sideload)
+        val rule = validRule(call.arguments, store.newId(), session.principal)
         store.upsert(rule)
         onProposed(store.rule(rule.id) ?: rule)
         val warnings = RuleValidator.variableWarnings(rule, store.data.value.variables.keys)
@@ -390,7 +380,6 @@ class AutomationProposeTool(
  */
 class AutomationUpdateTool(
     private val store: RuleStore,
-    private val sideload: Boolean,
     /** Tells the owner a rule was changed, and by whom. */
     private val onChanged: (Rule, String) -> Unit,
     /** Tells the owner a change waits for them, as for a new proposal. */
@@ -412,7 +401,7 @@ class AutomationUpdateTool(
     override suspend fun confirmationDetail(call: ToolCall): String? {
         val id = (call.arguments["id"] as? JsonPrimitive)?.contentOrNull ?: return null
         val current = store.rule(id) ?: return id
-        val changed = runCatching { validRule(JsonObject(call.arguments - "id"), id, "", sideload) }.getOrNull() ?: return current.name
+        val changed = runCatching { validRule(JsonObject(call.arguments - "id"), id, "") }.getOrNull() ?: return current.name
         return buildString {
             appendLine("${current.name} -> ${changed.name}")
             changed.triggers.forEach { appendLine("When: ${Describe.trigger(it)}") }
@@ -432,7 +421,7 @@ class AutomationUpdateTool(
         val id = call.arguments["id"]?.jsonPrimitive?.contentOrNull ?: invalid("Give id")
         val current =
             store.rule(id) ?: throw ToolException(ToolErrorCode.ELEMENT_NOT_FOUND, "No automation $id", "Call automation.list for the ids.")
-        val changed = validRule(JsonObject(call.arguments - "id"), id, session.principal, sideload)
+        val changed = validRule(JsonObject(call.arguments - "id"), id, session.principal)
         val shellChanged = changed.usesShell() && changed.shellCommands() != current.shellCommands()
         // An agent's task and the rule's variables decide what it does as much as its steps do.
         val behaviourChanged =
@@ -515,7 +504,6 @@ private fun validRule(
     arguments: JsonObject,
     id: String,
     principal: String,
-    sideload: Boolean,
 ): Rule {
     val proposed =
         runCatching { AutomationJson.json.decodeFromJsonElement(ProposedRule.serializer(), arguments) }
@@ -547,7 +535,7 @@ private fun validRule(
             variableTypes = types,
             proposedBy = principal,
         )
-    val problems = RuleValidator.problems(rule, sideload)
+    val problems = RuleValidator.problems(rule)
     if (problems.isNotEmpty()) invalid("The rule has problems: ${problems.joinToString("; ")}")
     return rule
 }

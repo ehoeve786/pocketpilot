@@ -2,7 +2,6 @@ package app.pocketpilot.server.http
 
 import app.pocketpilot.capability.api.DeviceInfo
 import app.pocketpilot.core.audit.InMemoryAuditSink
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.orchestrator.CallDispatcher
 import app.pocketpilot.core.orchestrator.SessionFactory
@@ -56,7 +55,7 @@ class RemoteOAuthTest {
 
     @BeforeTest
     fun start() {
-        val registry = ToolRegistry(setOf(DeviceInfoTool { deviceInfo }), PolicyProfile.OSS)
+        val registry = ToolRegistry(setOf(DeviceInfoTool { deviceInfo }))
         val factory = McpServerFactory(registry, CallDispatcher(registry, InMemoryAuditSink(), allowingPolicy()), appVersion = "0.1.0-test")
         server =
             McpHttpServer(

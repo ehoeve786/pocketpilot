@@ -7,7 +7,6 @@ import app.pocketpilot.capability.api.shell.ShellResult
 import app.pocketpilot.capability.api.shell.ShellRunner
 import app.pocketpilot.capability.api.shell.SystemReader
 import app.pocketpilot.core.audit.InMemoryAuditSink
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.orchestrator.CallDispatcher
@@ -129,8 +128,7 @@ class AppAdminAndShellToolsTest {
             },
         )
 
-    private fun dispatcher(vararg tools: ToolHandler) =
-        CallDispatcher(ToolRegistry(tools.toSet(), PolicyProfile.OSS), InMemoryAuditSink(), policy)
+    private fun dispatcher(vararg tools: ToolHandler) = CallDispatcher(ToolRegistry(tools.toSet()), InMemoryAuditSink(), policy)
 
     private val session = SessionFactory().clientSession("Claude", Scope.KNOWN)
 
@@ -231,12 +229,6 @@ class AppAdminAndShellToolsTest {
             assertEquals(ToolErrorCode.CAPABILITY_UNAVAILABLE, off.errorCode)
             assertEquals(listOf("sh cmd uimode night no", "sh cmd uimode night no", "sh cmd uimode night yes"), log)
         }
-
-    @Test
-    fun `shell is not in the Play build`() {
-        val registry = ToolRegistry(setOf(ShellExecTool(shell) { true }), PolicyProfile.PLAY)
-        assertTrue(registry.specs.isEmpty())
-    }
 
     @Test
     fun `lists an app's activities and sends intents only to a named app`() =

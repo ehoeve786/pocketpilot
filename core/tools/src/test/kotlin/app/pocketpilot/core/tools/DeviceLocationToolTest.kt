@@ -4,7 +4,6 @@ import app.pocketpilot.capability.api.DeviceLocation
 import app.pocketpilot.capability.api.LocationReader
 import app.pocketpilot.core.audit.InMemoryAuditSink
 import app.pocketpilot.core.model.ContentPart
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.orchestrator.CallDispatcher
 import app.pocketpilot.core.orchestrator.SessionFactory
@@ -25,7 +24,7 @@ class DeviceLocationToolTest {
 
     private val reader = FakeLocation()
     private val dispatcher =
-        CallDispatcher(ToolRegistry(setOf(DeviceLocationTool(reader)), PolicyProfile.OSS), InMemoryAuditSink(), allowingPolicy())
+        CallDispatcher(ToolRegistry(setOf(DeviceLocationTool(reader))), InMemoryAuditSink(), allowingPolicy())
     private val session = SessionFactory().localTokenSession()
 
     @Test

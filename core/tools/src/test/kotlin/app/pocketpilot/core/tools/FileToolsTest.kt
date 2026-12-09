@@ -3,7 +3,6 @@ package app.pocketpilot.core.tools
 import app.pocketpilot.capability.api.files.FileEntry
 import app.pocketpilot.capability.api.files.FileStore
 import app.pocketpilot.core.audit.InMemoryAuditSink
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.model.ToolException
 import app.pocketpilot.core.orchestrator.CallDispatcher
@@ -65,7 +64,6 @@ class FileToolsTest {
         CallDispatcher(
             ToolRegistry(
                 setOf(FilesListTool(files), FilesReadTool(files), FilesWriteTool(files), FilesCopyTool(files), FilesDeleteTool(files)),
-                PolicyProfile.OSS,
             ),
             InMemoryAuditSink(),
             allowingPolicy(),

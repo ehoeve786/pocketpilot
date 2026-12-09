@@ -1022,7 +1022,6 @@ internal object Actions {
                     tier = RiskTier.SENSITIVE,
                     kind = ActionKind.Engine,
                     tools = setOf("shell.exec"),
-                    sideloadOnly = true,
                     sentence = { p -> "Shell: ${p.p("command")}" },
                 ),
                 ActionDef(

@@ -11,10 +11,8 @@ import app.pocketpilot.capability.api.screen.SnapshotOptions
 import app.pocketpilot.core.imaging.CaptureRequest
 import app.pocketpilot.core.imaging.ImagePipeline
 import app.pocketpilot.core.imaging.Transform
-import app.pocketpilot.core.model.Availability
 import app.pocketpilot.core.model.CapabilityId
 import app.pocketpilot.core.model.ContentPart
-import app.pocketpilot.core.model.Phase
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -46,7 +44,6 @@ private fun readSpec(
     requiredScopes = setOf(Scope.SCREEN_READ),
     requiredCapabilities = setOf(capability),
     annotations = ToolAnnotations(readOnly = true),
-    availability = Availability(Phase.P0),
 )
 
 /** `screen.snapshot`: the UI as a flat element list (spec section 6). */

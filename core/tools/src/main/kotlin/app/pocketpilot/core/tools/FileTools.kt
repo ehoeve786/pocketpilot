@@ -2,9 +2,7 @@ package app.pocketpilot.core.tools
 
 import app.pocketpilot.capability.api.files.FilePaths
 import app.pocketpilot.capability.api.files.FileStore
-import app.pocketpilot.core.model.Availability
 import app.pocketpilot.core.model.CapabilityId
-import app.pocketpilot.core.model.Phase
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -41,7 +39,6 @@ class FilesListTool(
             requiredScopes = setOf(Scope.FILES_READ),
             requiredCapabilities = setOf(CapabilityId.READ_FILES),
             annotations = ToolAnnotations(readOnly = true, idempotent = true),
-            availability = Availability(Phase.P0),
         )
 
     override suspend fun execute(
@@ -94,7 +91,6 @@ class FilesReadTool(
             requiredScopes = setOf(Scope.FILES_READ),
             requiredCapabilities = setOf(CapabilityId.READ_FILES),
             annotations = ToolAnnotations(readOnly = true, idempotent = true),
-            availability = Availability(Phase.P0),
         )
 
     override suspend fun execute(
@@ -157,7 +153,6 @@ class FilesWriteTool(
             requiredScopes = setOf(Scope.FILES_WRITE),
             requiredCapabilities = setOf(CapabilityId.READ_FILES),
             annotations = ToolAnnotations(destructive = true),
-            availability = Availability(Phase.P0),
         )
 
     override suspend fun confirmationDetail(call: ToolCall): String? {
@@ -231,7 +226,6 @@ class FilesCopyTool(
             requiredScopes = setOf(Scope.FILES_WRITE),
             requiredCapabilities = setOf(CapabilityId.READ_FILES),
             annotations = ToolAnnotations(destructive = true),
-            availability = Availability(Phase.P0),
         )
 
     override suspend fun confirmationDetail(call: ToolCall): String? {
@@ -275,7 +269,6 @@ class FilesDeleteTool(
             requiredScopes = setOf(Scope.FILES_WRITE),
             requiredCapabilities = setOf(CapabilityId.READ_FILES),
             annotations = ToolAnnotations(destructive = true),
-            availability = Availability(Phase.P0),
         )
 
     override suspend fun confirmationDetail(call: ToolCall): String? = call.arguments.string("path")?.let { "Delete $it" }

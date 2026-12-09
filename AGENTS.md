@@ -17,7 +17,7 @@ Read this file, then [CLAUDE.md](CLAUDE.md) and [README.md](README.md), before e
 The non-negotiables are in [CLAUDE.md](CLAUDE.md). Short form:
 
 - Package root `app.pocketpilot`. Gradle paths mirror folders. New modules apply a `pocketpilot.*` convention plugin from `build-logic`, never the Android Gradle Plugin or Kotlin plugins directly.
-- No product flavors. The app is the OSS distribution (`app.pocketpilot.oss`); `FlavorModule` binds `PolicyProfile.OSS`.
+- No product flavors. The app is the OSS distribution (`app.pocketpilot.oss`). There is no per-distribution gating: every tool, trigger and action is in the one build.
 - Versions live only in `gradle/libs.versions.toml`. AGP, Kotlin, and KSP are bumped together.
 - Style is ktlint (`ktlint_official`, see `.editorconfig`). Run `./gradlew ktlintFormat` before committing.
 - Library modules prefix string and drawable resources with the module path (`feature_agent_`, `core_designsystem_`). Lint fails otherwise.
@@ -77,11 +77,10 @@ Module level, plus notable files. Source packages under `src/main/kotlin` are om
 │   └── src/main/kotlin/app/pocketpilot/
 │       ├── MainActivity.kt            # single activity
 │       ├── PocketPilotApplication.kt  # Hilt application; starts Shizuku and the privileged process
-│       ├── FlavorModule.kt            # binds PolicyProfile.OSS; place alerts use the platform
 │       ├── automation/AndroidAutomationHost.kt  # phone side of the rules engine (tools, speech, flashlight)
 │       └── server/PocketPilotService.kt         # foreground service for the MCP server, Tailscale, and WireGuard
 ├── core/                              # domain and engine; Gradle path :core:<name>
-│   ├── model/                         # pure Kotlin types: tools, sessions, scopes, PolicyProfile
+│   ├── model/                         # pure Kotlin types: tools, sessions, scopes
 │   ├── common/                        # pure Kotlin helpers: clock, ULID, accessibility listen plan
 │   ├── orchestrator/                  # tool registry and call dispatcher
 │   ├── capabilities/                  # picks Accessibility or Shizuku per call
@@ -188,6 +187,15 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
+### Unmerged — flavor machinery removed (branch `claude/remove-flavors`, on top of `claude/simplify-repo-wide`)
+
+The owner asked for the full flavor cleanup, since this is a personal app that only ever ships the OSS build:
+
+- Deleted `core/model` `PolicyProfile`, `Phase`, `Flavor` and `ToolSpec.availability` (`Availability`), `FlavorModule` and `FlavorModuleTest`. `ToolRegistry(handlers)` no longer filters by flavor. `PlaceAlerts` is now bound in `AutomationModule`.
+- Removed the always-true `sideload` flag and `sideloadOnly` catalog field: `RuleValidator.problems(rule)`, `checkSharedRule`, `AutomationCatalogTool()`, `AutomationProposeTool`/`AutomationUpdateTool`, `AutomationHost`, `AutomationRuntime` (`SIDELOAD_PERMISSIONS`), `TriggerSources`, the rule editor's `Sheets`, `AutomationsState`.
+- Removed `shellExecAvailable`/`PLAY` checks: the shell card always shows in the Tools tab, and the shell switch alone gates rule shell steps. Settings shows "Version x" instead of "oss build · version x".
+- Tests that only covered the Play profile were dropped; the rest no longer pass a profile.
+
 ### Unmerged — repo-wide cleanup (branch `claude/simplify-repo-wide`)
 
 Small, behaviour-preserving fixes from a repo-wide /simplify review (reuse, simplification, efficiency, altitude):
@@ -198,7 +206,7 @@ Small, behaviour-preserving fixes from a repo-wide /simplify review (reuse, simp
 - The "text on screen" watch checks, then waits a period, instead of `sample(period)`: `sample` kept a ticker waking the process every period all day, screen off included, while any text rule was on.
 - `RuleStore.secretKey` uses a compiled `Regex` constant; `SettingCommands.isSet` replaces three copies of the "set and not 0" test; `A11yOverlay` uses one `Context.dp`; `DeviceInfoTool` uses `schema()`.
 
-Larger findings from the same review, not done here: removing the leftover flavor machinery (`PolicyProfile`/`Flavor`/`Availability`, the always-true `sideload` flag); one shared screen-on state; publishing the front app from application windows only; a policy-filtered notification source; cheaper `RuleStore.update`; `RuleStore` load off the main thread at start; starting the front-app watch only for app open/close rules; shared JSON argument helpers across tool modules.
+Larger findings from the same review, not done here: one shared screen-on state; publishing the front app from application windows only; a policy-filtered notification source; cheaper `RuleStore.update`; `RuleStore` load off the main thread at start; starting the front-app watch only for app open/close rules; shared JSON argument helpers across tool modules.
 
 ### [#243](https://github.com/ehoeve786/pocketpilot/pull/243) — MCP server selector spin (`f171119`)
 

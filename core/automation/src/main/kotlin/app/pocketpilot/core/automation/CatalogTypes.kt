@@ -156,8 +156,6 @@ class TriggerDef(
     val variables: List<String> = emptyList(),
     /** Fired by its own schedule for one rule, never matched against events. */
     val scheduled: Boolean = false,
-    /** Sideload builds only. */
-    val sideloadOnly: Boolean = false,
     val sentence: (Map<String, String>) -> String = { title },
     /** True when [event] should start a rule with these settings; [previous] is the same type's last event. */
     val match: (params: Map<String, String>, event: Map<String, String>, previous: Map<String, String>?) -> Boolean =
@@ -210,8 +208,6 @@ class ConstraintDef(
     val description: String,
     val fields: List<FieldDef> = emptyList(),
     val source: Source = Source.SYSTEM,
-    /** Sideload builds only. */
-    val sideloadOnly: Boolean = false,
     val sentence: (Map<String, String>) -> String = { title },
     val check: suspend CheckScope.(Map<String, String>) -> Boolean,
 )
@@ -248,8 +244,6 @@ class ActionDef(
     val container: Boolean = false,
     /** Uses its constraints as its condition (If, While, Wait until). */
     val conditional: Boolean = false,
-    /** Sideload builds only. */
-    val sideloadOnly: Boolean = false,
     val sentence: (Map<String, String>) -> String = { title },
 )
 

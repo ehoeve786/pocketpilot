@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Removed the leftover build-distribution code (Play/Pro profiles, tool availability tags, the sideload flag). The app behaves the same; Settings shows only the version.
 - Less background work: the "text on screen" watch no longer wakes on a timer when nothing on screen changes, and Home Assistant no longer reads its token from the Keystore on every rule run. Shared code for atomic file saves and a few small cleanups.
 - The server watchdog checks every 5 minutes instead of every minute, so it adds fewer wakeups, and a client retrying the refused listening connection no longer counts as activity.
 - Docs: HANDOFF.md and AGENTS.md record #243 as merged and installed, with the check still to come.

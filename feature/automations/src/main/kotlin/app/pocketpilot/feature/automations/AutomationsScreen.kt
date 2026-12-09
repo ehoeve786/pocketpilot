@@ -103,8 +103,6 @@ data class AutomationsState(
     val options: Map<PickSource, List<PickOption>> = emptyMap(),
     /** Tool names for "Call any tool". */
     val tools: List<String> = emptyList(),
-    /** False in the Play build: no shell actions. */
-    val sideload: Boolean = true,
     /** A Home Assistant access token is saved. */
     val homeAssistantToken: Boolean = false,
     val sshServers: List<SshServerItem> = emptyList(),

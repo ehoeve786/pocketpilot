@@ -3,10 +3,6 @@ package app.pocketpilot.core.automation
 import app.pocketpilot.core.audit.AuditDecision
 import app.pocketpilot.core.audit.InMemoryAuditSink
 import app.pocketpilot.core.common.Clock
-import app.pocketpilot.core.model.Availability
-import app.pocketpilot.core.model.Flavor
-import app.pocketpilot.core.model.Phase
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -93,8 +89,6 @@ class AutomationDispatchTest {
             prompt: String,
             fromOutside: Boolean,
         ) = AgentOutcome("", 0.0)
-
-        override val sideload = true
     }
 
     private companion object {
@@ -111,7 +105,6 @@ class AutomationDispatchTest {
                 inputSchema = buildJsonObject { put("type", "object") },
                 riskTier = RiskTier.READ,
                 requiredScopes = setOf(scope),
-                availability = Availability(Phase.P0, setOf(Flavor.OSS)),
             ),
         )
     }
@@ -141,7 +134,6 @@ class AutomationDispatchTest {
                 CallDispatcher(
                     ToolRegistry(
                         setOf(tool("notify.post", Scope.NOTIFY_ACT), tool("app.stop", Scope.APPS_CONTROL)),
-                        PolicyProfile.OSS,
                     ),
                     audit,
                     allowingPolicy(),
@@ -176,7 +168,7 @@ class AutomationDispatchTest {
             val audit = InMemoryAuditSink()
             val dispatcher =
                 CallDispatcher(
-                    ToolRegistry(setOf(tool("app.stop", Scope.APPS_CONTROL)), PolicyProfile.OSS),
+                    ToolRegistry(setOf(tool("app.stop", Scope.APPS_CONTROL))),
                     audit,
                     allowingPolicy(),
                     clock = clock,

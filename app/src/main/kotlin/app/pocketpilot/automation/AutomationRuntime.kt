@@ -71,8 +71,6 @@ class AutomationRuntime(
     private val calendars: Calendars,
     private val homeAssistant: HomeAssistant,
     private val ssh: SshServers,
-    /** False in the Play build, which never asks for call log or text message access. */
-    private val sideload: Boolean,
     sources: (emit: (TriggerEvent) -> Unit) -> TriggerSources,
 ) {
     val engine = AutomationEngine(store, host, scope)
@@ -548,7 +546,6 @@ class AutomationRuntime(
                 .filter { (prefix, _) -> types.any { it.startsWith(prefix) } }
                 .flatMap { it.second }
         (wanted + types.flatMap { EXACT_PERMISSIONS[it].orEmpty() })
-            .filter { sideload || it !in SIDELOAD_PERMISSIONS }
             .distinct()
             .filterNot(::granted)
             .forEach { commands += "pm grant ${context.packageName} $it" }
@@ -632,7 +629,6 @@ class AutomationRuntime(
                 "cell.tower" to LOCATION_PERMISSIONS,
                 "mobile.service" to listOf(Manifest.permission.READ_PHONE_STATE),
             )
-        val SIDELOAD_PERMISSIONS = setOf(Manifest.permission.READ_CALL_LOG, Manifest.permission.RECEIVE_SMS)
         const val SHELL_TIMEOUT_MS = 5_000L
 
         private val SAVED_NETWORK = Regex("\"([^\"]+)\"")

@@ -1,8 +1,6 @@
 package app.pocketpilot.core.policy
 
 import app.pocketpilot.core.common.Clock
-import app.pocketpilot.core.model.Availability
-import app.pocketpilot.core.model.Phase
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -58,7 +56,6 @@ class PolicyEngineTest {
         inputSchema = JsonObject(emptyMap()),
         riskTier = tier,
         requiredScopes = setOf(scope),
-        availability = Availability(Phase.P1),
     )
 
     private val snapshot = spec("screen.snapshot", RiskTier.READ, Scope.SCREEN_READ)

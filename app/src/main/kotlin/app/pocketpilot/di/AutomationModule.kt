@@ -12,6 +12,7 @@ import app.pocketpilot.automation.HomeAssistant
 import app.pocketpilot.automation.PhoneState
 import app.pocketpilot.automation.PlaceAlerts
 import app.pocketpilot.automation.PlaceWatcher
+import app.pocketpilot.automation.PlatformPlaceAlerts
 import app.pocketpilot.automation.Prompts
 import app.pocketpilot.automation.SecretStoreRuleSecrets
 import app.pocketpilot.automation.TermuxRunner
@@ -32,8 +33,6 @@ import app.pocketpilot.core.automation.AutomationUpdateTool
 import app.pocketpilot.core.automation.FilePersistence
 import app.pocketpilot.core.automation.RuleStore
 import app.pocketpilot.core.imaging.ImagePipeline
-import app.pocketpilot.core.model.Flavor
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.orchestrator.CallDispatcher
 import app.pocketpilot.core.orchestrator.ToolHandler
 import app.pocketpilot.core.policy.AppMode
@@ -151,6 +150,13 @@ object AutomationModule {
         server: Lazy<McpHttpServer>,
     ): PhoneState = PhoneState(context, shizuku, shell) { server.get() }
 
+    /** Place triggers use the platform's proximity alerts, since the app ships no Google libraries. */
+    @Provides
+    @Singleton
+    fun placeAlerts(
+        @ApplicationContext context: Context,
+    ): PlaceAlerts = PlatformPlaceAlerts(context)
+
     @Provides
     @Singleton
     fun automationRuntime(
@@ -163,7 +169,6 @@ object AutomationModule {
         shellSwitch: ShellSwitch,
         appPolicy: AppPolicy,
         agent: Lazy<AgentCoordinator>,
-        profile: PolicyProfile,
         notifier: AutomationNotifier,
         shizuku: ShizukuConnection,
         scope: CoroutineScope,
@@ -199,7 +204,7 @@ object AutomationModule {
                 policy = policy,
                 phone = phone,
                 shell = shell,
-                shellOn = { profile.shellExecAvailable && shellSwitch.enabled.value },
+                shellOn = { shellSwitch.enabled.value },
                 hidden = hidden,
                 agent = { agent.get() },
                 files = files,
@@ -214,8 +219,6 @@ object AutomationModule {
                 imagePipeline = imaging,
                 confirmer = approvals,
                 floatingTexts = floatingTexts,
-                // Sideload-only triggers and conditions follow the distribution, not the shell capability.
-                sideload = profile.flavor != Flavor.PLAY,
             )
         return AutomationRuntime(
             context,
@@ -227,7 +230,6 @@ object AutomationModule {
             calendars,
             homeAssistant,
             ssh,
-            profile.shellExecAvailable,
         ) { emit ->
             TriggerSources(
                 context,
@@ -238,7 +240,6 @@ object AutomationModule {
                 calendars,
                 homeAssistant,
                 logs,
-                profile.shellExecAvailable,
                 shizuku.state,
                 emit,
             )
@@ -255,15 +256,14 @@ object AutomationModule {
         store: RuleStore,
         runtime: Lazy<AutomationRuntime>,
         notifier: AutomationNotifier,
-        profile: PolicyProfile,
     ): Set<ToolHandler> =
         setOf(
             NotifyPostTool(notifier),
-            AutomationCatalogTool(profile.shellExecAvailable),
+            AutomationCatalogTool(),
             AutomationListTool(store),
             AutomationHistoryTool(store),
-            AutomationProposeTool(store, profile.shellExecAvailable) { notifier.proposed(it) },
-            AutomationUpdateTool(store, profile.shellExecAvailable, notifier::changed) { notifier.proposed(it) },
+            AutomationProposeTool(store) { notifier.proposed(it) },
+            AutomationUpdateTool(store, notifier::changed) { notifier.proposed(it) },
             AutomationRunTool(store) { runtime.get().engine },
         )
 

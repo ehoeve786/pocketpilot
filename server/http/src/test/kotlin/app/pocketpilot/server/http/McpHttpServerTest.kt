@@ -2,7 +2,6 @@ package app.pocketpilot.server.http
 
 import app.pocketpilot.capability.api.DeviceInfo
 import app.pocketpilot.core.audit.InMemoryAuditSink
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.orchestrator.CallDispatcher
 import app.pocketpilot.core.orchestrator.SessionFactory
 import app.pocketpilot.core.orchestrator.ToolRegistry
@@ -46,7 +45,7 @@ class McpHttpServerTest {
 
     @BeforeTest
     fun start() {
-        val registry = ToolRegistry(setOf(DeviceInfoTool { deviceInfo }), PolicyProfile.OSS)
+        val registry = ToolRegistry(setOf(DeviceInfoTool { deviceInfo }))
         val factory = McpServerFactory(registry, CallDispatcher(registry, audit, allowingPolicy()), appVersion = "0.1.0-test")
         server = McpHttpServer(factory, SessionFactory(), localToken = { token })
         server.start(port = 0)
@@ -98,7 +97,7 @@ class McpHttpServerTest {
 
     @Test
     fun `a port another app holds is reported as a failed start, not a crash`() {
-        val registry = ToolRegistry(setOf(DeviceInfoTool { deviceInfo }), PolicyProfile.OSS)
+        val registry = ToolRegistry(setOf(DeviceInfoTool { deviceInfo }))
         val factory = McpServerFactory(registry, CallDispatcher(registry, audit, allowingPolicy()), appVersion = "0.1.0-test")
         val second = McpHttpServer(factory, SessionFactory(), localToken = { token })
         java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { busy ->
