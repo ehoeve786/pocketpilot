@@ -9,19 +9,18 @@ import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.model.ToolException
 import app.pocketpilot.core.model.ToolResult
 import app.pocketpilot.core.model.ToolSpec
+import app.pocketpilot.core.model.int
+import app.pocketpilot.core.model.string
 import app.pocketpilot.core.orchestrator.ToolHandler
 import app.pocketpilot.network.ssh.SshServer
 import app.pocketpilot.network.ssh.SshServers
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 
 private fun schema(json: String): JsonObject = Json.parseToJsonElement(json).jsonObject
 
-private fun JsonObject.text(name: String): String = (this[name] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+private fun JsonObject.text(name: String): String = string(name)?.trim().orEmpty()
 
 private fun SshServer.line(): String =
     buildString {
@@ -113,7 +112,7 @@ class SshAddServerTool(
         val args = call.arguments
         val name = args.text("name")
         val existing = servers.find(name)?.takeIf { it.name.equals(name, ignoreCase = true) }
-        val port = (args["port"] as? JsonPrimitive)?.intOrNull ?: args.text("port").toIntOrNull()
+        val port = args.int("port") ?: args.text("port").toIntOrNull()
         val base = existing ?: SshServer(name = name, user = args.text("user"))
         val server =
             base.copy(

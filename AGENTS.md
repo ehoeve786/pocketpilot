@@ -187,7 +187,21 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
-### Unmerged — flavor machinery removed (branch `claude/remove-flavors`, PR [#246](https://github.com/ehoeve786/pocketpilot/pull/246))
+### Unmerged — review follow-ups (branch `claude/review-followups`)
+
+Three of the seven larger findings left by the #245 review:
+
+- `RuleStore.update` reuses the protected and opened rules when a change leaves the rule list as it was (a run, a variable or a stopwatch), instead of mapping every rule's credentials twice and copying every rule to compare history. Removed secrets are looked for only when rules or variables changed. Plaintext credentials in an old file are still moved out at start (`update(reuseRules = false)`). Tests in `RuleSecretsTest`.
+- The front-app watch (`app.opened`/`app.closed`) runs only while an on rule uses one of those triggers; window changes were debounced, checked against the keyboard setting and sent to the engine all day.
+- `core/model` `JsonArgs.kt` has `JsonObject.string/int/long/boolean`, replacing copies in `core/tools` `ToolSupport`, `server/relay`, `AutomationTools` and `SshTools`. Test: `JsonArgsTest`.
+
+Not done, by choice:
+- One shared screen-on state: `A11yBridge` gets screen on/off from `TriggerSources`' receiver, and `FloatingTexts` registers a receiver only while it waits for the screen. Merging them saves no wakeup.
+- Front app from application windows only: changes what `frontPackage` reports for other apps' dialogs and toasts, and costs a window walk per state event. It needs an on-device check first, like #229.
+- A policy-filtered notification source: each user needs a different view (the tools count what was withheld, `ScreenPrivacy` needs the hidden texts), so one filter would not remove the checks.
+- `RuleStore` load off the main thread: `AutomationRuntime.init()` needs the store on the main thread at start, so loading elsewhere would still block it; doing it properly means making the runtime start asynchronously.
+
+### [#246](https://github.com/ehoeve786/pocketpilot/pull/246) — flavor machinery removed (`ff0b4ff`)
 
 The owner asked for the full flavor cleanup, since this is a personal app that only ever ships the OSS build:
 
@@ -206,7 +220,7 @@ Small, behaviour-preserving fixes from a repo-wide /simplify review (reuse, simp
 - The "text on screen" watch checks, then waits a period, instead of `sample(period)`: `sample` kept a ticker waking the process every period all day, screen off included, while any text rule was on.
 - `RuleStore.secretKey` uses a compiled `Regex` constant; `SettingCommands.isSet` replaces three copies of the "set and not 0" test; `A11yOverlay` uses one `Context.dp`; `DeviceInfoTool` uses `schema()`.
 
-Larger findings from the same review, not done here: one shared screen-on state; publishing the front app from application windows only; a policy-filtered notification source; cheaper `RuleStore.update`; `RuleStore` load off the main thread at start; starting the front-app watch only for app open/close rules; shared JSON argument helpers across tool modules.
+Larger findings from the same review are handled under "review follow-ups" above.
 
 ### [#243](https://github.com/ehoeve786/pocketpilot/pull/243) — MCP server selector spin (`f171119`)
 

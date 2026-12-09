@@ -86,7 +86,7 @@ class RuleStore(
     init {
         // A file written before the secret store existed still holds its credentials. Moving them now keeps them out of
         // the file from the first run on.
-        if (secrets != null) update { it }
+        if (secrets != null) update(reuseRules = false) { it }
     }
 
     val rules: List<Rule> get() = view.value.rules
@@ -95,18 +95,25 @@ class RuleStore(
 
     fun newId(): String = ids.next()
 
+    fun update(transform: (AutomationData) -> AutomationData) = update(reuseRules = true, transform)
+
+    /** [reuseRules] false protects every rule again, as when credentials are first moved out of the file. */
     @Synchronized
-    fun update(transform: (AutomationData) -> AutomationData) {
+    private fun update(
+        reuseRules: Boolean,
+        transform: (AutomationData) -> AutomationData,
+    ) {
         val before = state.value
-        val next = protect(transform(view.value), before)
+        val opened = view.value
+        val next = protect(transform(opened), before, opened.takeIf { reuseRules })
         if (next == before) {
             // Only a credential's value changed: the file holds the same reference, but the rules must show the new value.
-            val opened = open(next)
-            if (opened != view.value) view.value = opened
+            val reopened = open(next, before, opened)
+            if (reopened != view.value) view.value = reopened
             return
         }
         state.value = next
-        view.value = open(next)
+        view.value = open(next, before, opened)
         val scheduler = writer
         if (scheduler != null && onlyHistoryChanged(before, next)) {
             unsaved = true
@@ -134,17 +141,23 @@ class RuleStore(
         before: AutomationData,
         next: AutomationData,
     ): Boolean {
-        fun withoutHistory(data: AutomationData) =
-            data.copy(
-                runs = emptyList(),
-                variables = emptyMap(),
-                variableTypes = emptyMap(),
-                // A stopwatch step runs inside rule loops; saving it at once cost a file write per step.
-                stopwatches = emptyMap(),
-                rules = data.rules.map { it.copy(lastRun = null) },
-            )
-        return withoutHistory(before) == withoutHistory(next)
+        // A stopwatch step runs inside rule loops; saving it at once cost a file write per step.
+        val sameOtherwise =
+            before.copy(
+                runs = next.runs,
+                variables = next.variables,
+                variableTypes = next.variableTypes,
+                stopwatches = next.stopwatches,
+                rules = next.rules,
+            ) == next
+        // A run that left the rules alone keeps the same list, so most changes skip the per-rule comparison.
+        return sameOtherwise && (before.rules === next.rules || sameButLastRun(before.rules, next.rules))
     }
+
+    private fun sameButLastRun(
+        before: List<Rule>,
+        next: List<Rule>,
+    ): Boolean = before.size == next.size && before.indices.all { i -> before[i].copy(lastRun = null) == next[i].copy(lastRun = null) }
 
     /**
      * Adds [rule], or replaces the rule with its id. The stored rule's last run and pin stay: the builder holds the
@@ -296,30 +309,19 @@ class RuleStore(
     /**
      * The data with each credential value, and each secret-named variable, stored in [secrets] and replaced by a
      * reference; secrets no rule or variable uses are removed. Run history keeps no secret-named variable.
+     * Rules left as they were in [opened] (a run, a variable or a stopwatch change) reuse [before]'s protected rules.
      */
     private fun protect(
         data: AutomationData,
         before: AutomationData,
+        opened: AutomationData?,
     ): AutomationData {
         val store = secrets ?: return data
         val rules =
-            data.rules.map { rule ->
-                rule
-                    .mapCredentials { path, key, value ->
-                        protectValue(store, "rule_${rule.id}_${path}_$key".secretKey(), value)
-                    }.copy(
-                        variables =
-                            rule.variables.mapValues { (name, value) ->
-                                if (isSecretVariable(
-                                        name,
-                                    )
-                                ) {
-                                    protectValue(store, "rule_${rule.id}_var_${name.hex()}".secretKey(), value)
-                                } else {
-                                    value
-                                }
-                            },
-                    )
+            if (opened != null && data.rules === opened.rules) {
+                before.rules
+            } else {
+                protectRules(store, data.rules)
             }
         val variables =
             data.variables.mapValues { (name, value) ->
@@ -327,13 +329,39 @@ class RuleStore(
             }
         val runs = data.runs.map { run -> run.copy(variables = run.variables.filterKeys { !isSecretVariable(it) }) }
         val result = data.copy(rules = rules, variables = variables, runs = runs)
-        val kept = referencesIn(result)
-        referencesIn(before).filterNot { it in kept }.forEach { name ->
-            store.remove(name)
-            secretValues.remove(name)
+        // References live only in rules and variables, so nothing can have been dropped while both are the same.
+        if (result.rules !== before.rules || result.variables != before.variables) {
+            val kept = referencesIn(result)
+            referencesIn(before).filterNot { it in kept }.forEach { name ->
+                store.remove(name)
+                secretValues.remove(name)
+            }
         }
         return result
     }
+
+    private fun protectRules(
+        store: RuleSecrets,
+        rules: List<Rule>,
+    ): List<Rule> =
+        rules.map { rule ->
+            rule
+                .mapCredentials { path, key, value ->
+                    protectValue(store, "rule_${rule.id}_${path}_$key".secretKey(), value)
+                }.copy(
+                    variables =
+                        rule.variables.mapValues { (name, value) ->
+                            if (isSecretVariable(
+                                    name,
+                                )
+                            ) {
+                                protectValue(store, "rule_${rule.id}_var_${name.hex()}".secretKey(), value)
+                            } else {
+                                value
+                            }
+                        },
+                )
+        }
 
     private fun protectValue(
         store: RuleSecrets,
@@ -351,8 +379,15 @@ class RuleStore(
             SECRET_REF + name
         }
 
-    /** The data with each reference replaced by its value, so the rest of the app never sees a reference. */
-    private fun open(data: AutomationData): AutomationData {
+    /**
+     * The data with each reference replaced by its value, so the rest of the app never sees a reference. Rules
+     * [protect] reused from [before] are taken from [opened] as they are.
+     */
+    private fun open(
+        data: AutomationData,
+        before: AutomationData? = null,
+        opened: AutomationData? = null,
+    ): AutomationData {
         val store = secrets ?: return data
 
         fun resolve(value: String): String {
@@ -364,10 +399,14 @@ class RuleStore(
         }
         return data.copy(
             rules =
-                data.rules.map { rule ->
-                    rule
-                        .mapCredentials { _, _, value -> resolve(value) }
-                        .copy(variables = rule.variables.mapValues { (_, value) -> resolve(value) })
+                if (opened != null && data.rules === before?.rules) {
+                    opened.rules
+                } else {
+                    data.rules.map { rule ->
+                        rule
+                            .mapCredentials { _, _, value -> resolve(value) }
+                            .copy(variables = rule.variables.mapValues { (_, value) -> resolve(value) })
+                    }
                 },
             variables = data.variables.mapValues { (_, value) -> resolve(value) },
         )

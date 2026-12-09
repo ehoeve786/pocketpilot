@@ -133,6 +133,53 @@ class RuleSecretsTest {
         assertFalse(disk.text!!.contains("tok-111"))
     }
 
+    @Test
+    fun `a file written before the vault existed has its credentials moved out when opened`() {
+        val disk = Disk()
+        RuleStore(disk).upsert(rule("Authorization: Bearer abc123"))
+        assertTrue(disk.text!!.contains("abc123"))
+        val store = RuleStore(disk, secrets = Vault())
+        assertFalse(disk.text!!.contains("abc123"))
+        assertEquals(
+            "Authorization: Bearer abc123",
+            store
+                .rule("r1")!!
+                .actions
+                .single()
+                .params["headers"],
+        )
+    }
+
+    @Test
+    fun `a run or variable change keeps the rules and their credentials as they were`() {
+        val disk = Disk()
+        val vault = Vault()
+        val store = RuleStore(disk, secrets = vault)
+        store.upsert(rule("Authorization: Bearer abc123"))
+        val rules = store.data.value.rules
+        store.setVariable("count", "1")
+        assertTrue(rules === store.data.value.rules)
+        assertFalse(disk.text!!.contains("abc123"))
+        assertEquals(1, vault.values.size)
+        store.upsert(rule("Authorization: Bearer xyz789"))
+        assertEquals(
+            "Authorization: Bearer xyz789",
+            store
+                .rule("r1")!!
+                .actions
+                .single()
+                .params["headers"],
+        )
+        assertEquals(
+            "Authorization: Bearer xyz789",
+            RuleStore(disk, secrets = vault)
+                .rule("r1")!!
+                .actions
+                .single()
+                .params["headers"],
+        )
+    }
+
     /** A vault that takes only the names the Keystore-backed store accepts. */
     private class StrictVault : RuleSecrets {
         private val inner = Vault()

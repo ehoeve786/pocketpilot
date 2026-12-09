@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Less work per automation run: saving a run or a variable no longer reprocesses every rule's credentials. The app open/close watch runs only while a rule uses it. Tool argument parsing is shared.
+- Docs: AGENTS.md records #246 as merged.
 - Docs: AGENTS.md and HANDOFF.md record #245 as merged.
 - Removed the leftover build-distribution code (Play/Pro profiles, tool availability tags, the sideload flag). The app behaves the same; Settings shows only the version.
 - Less background work: the "text on screen" watch no longer wakes on a timer when nothing on screen changes, and Home Assistant no longer reads its token from the Keystore on every rule run. Shared code for atomic file saves and a few small cleanups.
