@@ -24,6 +24,7 @@ The non-negotiables are in [CLAUDE.md](CLAUDE.md). Short form:
 - Prefer short, accurate commit messages and pull request descriptions.
 - When forcing a transitive dependency version, also record checksums in `gradle/verification-metadata.xml`, including `.module` files when verification rejects them.
 - Do not turn Automatic dependency submission back on. Fix the repo-owned workflow in `.github/workflows/dependency-submission.yml` instead.
+- Maven Central is reached only through Google's mirror (`MavenCentralMirror` in both settings files), never `mavenCentral()`: the real host rate-limits CI with HTTP 429, which Gradle treats as fatal.
 - Battery: reduce always-on accessibility and polling work. Leave the app Unrestricted. Battery optimization stays off because automations, MCP, and overlays need the process to keep running.
 
 ## Purpose
@@ -187,9 +188,14 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
-### Unmerged — Guava pin (branch `claude/guava-pin`)
+### Unmerged — Kotlin 2.4.21, KSP 2.3.15, AGP 9.5.3 ([#250](https://github.com/ehoeve786/pocketpilot/pull/250), branch `claude/kotlin-2.4.21`)
 
-Dependabot alert #57 (high, GHSA-xxph-c9ww-hj94): AGP 9.3.2's build classpath resolved `com.google.guava:guava` 33.4.0-jre. `gradle/force-patched-versions.settings.gradle.kts` now forces 33.7.2-jre (the first fixed release) and `gradle/verification-metadata.xml` has its checksums. Build-time only; the APK bundles just `guava:listenablefuture`. Checked locally: `checkModuleGraph :app:assembleDebug test :app:lintDebug` and `ktlintCheck` pass, and `buildEnvironment` shows every Guava request resolved to 33.7.2-jre. Remaining alerts: #48 (Kotlin build cache, medium) goes with the Kotlin 2.4.21 / KSP 2.3.15 / AGP 9.5.3 bump that replaces Dependabot's #226; #15, #36, #37 (logback-core via ktlint, low) stay unfixed as in #227.
+Replaces Dependabot's [#226](https://github.com/ehoeve786/pocketpilot/pull/226), which bumped Kotlin alone and failed dependency verification. Clears Dependabot alert #48 (medium, GHSA-r937-wjx7-w2jp, Kotlin build cache deserialization). `gradle/libs.versions.toml` moves AGP 9.3.2 → 9.5.3, Kotlin 2.3.0 → 2.4.21 (also the Compose compiler plugin, which follows `kotlin`) and KSP 2.3.4 → 2.3.15; `gradle/verification-metadata.xml` has the new checksums. Checked locally on the Builds environment: `checkModuleGraph :app:assembleDebug test :app:lintDebug`, `ktlintCheck` and `-p build-logic :convention:test` pass, and `buildEnvironment` resolves AGP 9.5.3, Kotlin 2.4.21 and KSP 2.3.15. Needs an on-device smoke check after install (app starts, MCP answers, a rule runs), since the compiler changed.
+
+CI's "Android lint and debug APK" job failed twice on this PR with HTTP 429 from Maven Central (`repo.maven.apache.org`, also reached through the Gradle Plugin Portal's redirects) while downloading the new plugins. `settings.gradle.kts` and `build-logic/settings.gradle.kts` now resolve Maven Central through Google's mirror (`maven-central.storage-download.googleapis.com/maven2/`, repository name `MavenCentralMirror`) instead of `mavenCentral()`, listed before the Plugin Portal. `verification-metadata.xml` still checks every artifact. A new Maven Central release can take a little while to reach the mirror.
+### [#249](https://github.com/ehoeve786/pocketpilot/pull/249) — Guava pin (`d3c5fd3`)
+
+Dependabot alert #57 (high, GHSA-xxph-c9ww-hj94): AGP 9.3.2's build classpath resolved `com.google.guava:guava` 33.4.0-jre. `gradle/force-patched-versions.settings.gradle.kts` now forces 33.7.2-jre (the first fixed release) and `gradle/verification-metadata.xml` has its checksums. Build-time only; the APK bundles just `guava:listenablefuture`. Checked locally: `checkModuleGraph :app:assembleDebug test :app:lintDebug` and `ktlintCheck` pass, and `buildEnvironment` shows every Guava request resolved to 33.7.2-jre. Remaining alerts: #48 (Kotlin build cache, medium) is fixed by #250; #15, #36, #37 (logback-core via ktlint, low) were dismissed as not used.
 
 ### [#248](https://github.com/ehoeve786/pocketpilot/pull/248) — local Android builds noted (`cdce720`)
 
@@ -376,7 +382,7 @@ Needs an on-device check: `debug.threads` answers within about 5 s with the defa
 As of after [#227](https://github.com/ehoeve786/pocketpilot/pull/227):
 
 - Repo setting still required: Settings → Advanced Security → Dependency graph → **Automatic dependency submission → Disabled**. Leave Dependency graph and Dependabot on. The Go dependency-graph job is separate and stays enabled. Until that Gradle toggle is off, GitHub's managed `submit-gradle` job keeps failing with `LicenceNotAcceptedException` for the NDK, even though the repo-owned workflow succeeds.
-- Open Dependabot alerts: `logback-core` 1.3.16 via ktlint (#15, #36, #37; see [#227](https://github.com/ehoeve786/pocketpilot/pull/227)) and `kotlin-gradle-plugin` 2.3.0 (#48, fixed by the Kotlin 2.4.21 bump). Guava (#57) is pinned to 33.7.2-jre.
+- Dependabot alerts: #57 Guava is fixed by the 33.7.2-jre pin (#249) and #48 `kotlin-gradle-plugin` by the Kotlin 2.4.21 bump (#250). #15, #36, #37 (`logback-core` 1.3.16, only on ktlint-cli's classpath; see [#227](https://github.com/ehoeve786/pocketpilot/pull/227)) were dismissed by the owner on 2026-12-09 as "vulnerable code not used".
 - Remaining product work is tracked in the technical specification (Claude Doc linked from [CLAUDE.md](CLAUDE.md)), not in GitHub issues.
 - Cloud sessions on the owner's **Builds** environment have the Android SDK (`/opt/android-sdk`, NDK 29), Java 17/21, Go 1.27.1 (fetched by `GOTOOLCHAIN` from `go.mod`) and gomobile/gobind, and can reach `dl.google.com`, so `./gradlew :app:assembleDebug` builds locally. `ANDROID_HOME` must be set or `:network:gonet:gomobileBind` fails with "could not locate Android SDK" (Gradle itself uses `local.properties`). The environment sets it for new sessions; in an older container run `export ANDROID_HOME=/opt/android-sdk` first. Other cloud environments cannot reach `dl.google.com`: there, Android modules build in CI only and pure Kotlin modules can be tested locally (see [CLAUDE.md](CLAUDE.md)).
 - On-device behaviour for Shizuku, Accessibility, and screen capture is checked by hand. Parser and command tests are what those modules have in CI.

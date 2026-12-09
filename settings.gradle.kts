@@ -8,7 +8,8 @@ pluginManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
-        mavenCentral()
+        // Maven Central through Google's mirror: repo.maven.apache.org answers shared CI runners with HTTP 429.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") { name = "MavenCentralMirror" }
         gradlePluginPortal()
     }
 }
@@ -25,7 +26,8 @@ dependencyResolutionManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
-        mavenCentral()
+        // Maven Central through Google's mirror: repo.maven.apache.org answers shared CI runners with HTTP 429.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") { name = "MavenCentralMirror" }
     }
 }
 
