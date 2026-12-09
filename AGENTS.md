@@ -187,6 +187,10 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
+### Unmerged — Guava pin (branch `claude/guava-pin`)
+
+Dependabot alert #57 (high, GHSA-xxph-c9ww-hj94): AGP 9.3.2's build classpath resolved `com.google.guava:guava` 33.4.0-jre. `gradle/force-patched-versions.settings.gradle.kts` now forces 33.7.2-jre (the first fixed release) and `gradle/verification-metadata.xml` has its checksums. Build-time only; the APK bundles just `guava:listenablefuture`. Checked locally: `checkModuleGraph :app:assembleDebug test :app:lintDebug` and `ktlintCheck` pass, and `buildEnvironment` shows every Guava request resolved to 33.7.2-jre. Remaining alerts: #48 (Kotlin build cache, medium) goes with the Kotlin 2.4.21 / KSP 2.3.15 / AGP 9.5.3 bump that replaces Dependabot's #226; #15, #36, #37 (logback-core via ktlint, low) stay unfixed as in #227.
+
 ### [#248](https://github.com/ehoeve786/pocketpilot/pull/248) — local Android builds noted (`cdce720`)
 
 Docs only. `CLAUDE.md`, Known issues and How agents should work here now say the Builds cloud environment builds Android modules locally (`./gradlew :app:assembleDebug` passed) once `ANDROID_HOME=/opt/android-sdk` is set; other environments still build them only in CI.
@@ -372,7 +376,7 @@ Needs an on-device check: `debug.threads` answers within about 5 s with the defa
 As of after [#227](https://github.com/ehoeve786/pocketpilot/pull/227):
 
 - Repo setting still required: Settings → Advanced Security → Dependency graph → **Automatic dependency submission → Disabled**. Leave Dependency graph and Dependabot on. The Go dependency-graph job is separate and stays enabled. Until that Gradle toggle is off, GitHub's managed `submit-gradle` job keeps failing with `LicenceNotAcceptedException` for the NDK, even though the repo-owned workflow succeeds.
-- Open Dependabot alert: `logback-core` 1.3.16 via ktlint (see [#227](https://github.com/ehoeve786/pocketpilot/pull/227)).
+- Open Dependabot alerts: `logback-core` 1.3.16 via ktlint (#15, #36, #37; see [#227](https://github.com/ehoeve786/pocketpilot/pull/227)) and `kotlin-gradle-plugin` 2.3.0 (#48, fixed by the Kotlin 2.4.21 bump). Guava (#57) is pinned to 33.7.2-jre.
 - Remaining product work is tracked in the technical specification (Claude Doc linked from [CLAUDE.md](CLAUDE.md)), not in GitHub issues.
 - Cloud sessions on the owner's **Builds** environment have the Android SDK (`/opt/android-sdk`, NDK 29), Java 17/21, Go 1.27.1 (fetched by `GOTOOLCHAIN` from `go.mod`) and gomobile/gobind, and can reach `dl.google.com`, so `./gradlew :app:assembleDebug` builds locally. `ANDROID_HOME` must be set or `:network:gonet:gomobileBind` fails with "could not locate Android SDK" (Gradle itself uses `local.properties`). The environment sets it for new sessions; in an older container run `export ANDROID_HOME=/opt/android-sdk` first. Other cloud environments cannot reach `dl.google.com`: there, Android modules build in CI only and pure Kotlin modules can be tested locally (see [CLAUDE.md](CLAUDE.md)).
 - On-device behaviour for Shizuku, Accessibility, and screen capture is checked by hand. Parser and command tests are what those modules have in CI.

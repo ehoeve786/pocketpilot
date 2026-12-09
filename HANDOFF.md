@@ -65,6 +65,7 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 - **On the phone:** the release APK of `main` at `f171119` (#243: GET `/mcp` refused, `SpinWatchdog`; SHA-256 `61185747…6d82`; R8 mapping artifact 16227576871 from the #243 CI run), installed by the owner ≈2026-12-08 23:12 Z (pid 29826). At 2 min 51 s it had 6.4 s CPU, port 8766 had only live connections, and the phone and Relay connectors worked. Earlier the same day: `885d220` (pid 7162), where the spin was found.
 - The owner restarted the app ≈2026-12-08 15:45 Z (new pid 23931) to clear a steady ~1.65-core load; see the finding below and TODO 11. After the restart the owner reported the phone charging faster than it drains, but the load came back on the #237 build within hours (see the finding).
 - **Local Android builds (2026-12-09):** this session's Builds environment builds `:app:assembleDebug` locally once `ANDROID_HOME=/opt/android-sdk` is set; see [AGENTS.md → Known issues](AGENTS.md#known-issues).
+- **Dependabot (2026-12-09):** 5 open alerts, all build-time. #57 Guava (high) is fixed on branch `claude/guava-pin`; #48 Kotlin (medium) is next, as a Kotlin 2.4.21 / KSP 2.3.15 / AGP 9.5.3 PR replacing #226; #15, #36, #37 logback via ktlint (low) stay as decided in #227.
 - Needs checking on device:
   - #232: `device.battery_usage` should mark PocketPilot "likely overcounted".
   - #230: floating buttons step aside for the shade; text rules still fire; open and close rules fire once per visit.
