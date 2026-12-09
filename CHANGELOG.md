@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: audit of open items; finished history removed from HANDOFF.md Current state, TODO 11 closed, the relay choices spelled out, a TODO for the still-open Dependabot alert #48.
 - Docs: HANDOFF.md records the first on-device [screen] checks on 0.1.637; the Uber overlay fix (#251) passed on the phone.
 - Docs: HANDOFF.md records the first on-device [read] checks on 0.1.637 and corrects two commands in the list.
 - Docs: HANDOFF.md and AGENTS.md record #252 as merged.
