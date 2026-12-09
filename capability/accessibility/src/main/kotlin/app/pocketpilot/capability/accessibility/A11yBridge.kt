@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import app.pocketpilot.core.common.A11yListen
+import app.pocketpilot.core.common.FrontApp
 import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.model.ToolException
 import kotlinx.coroutines.delay
@@ -41,7 +42,7 @@ object A11yBridge {
 
     private val windowPackage = MutableStateFlow<String?>(null)
 
-    /** The package of the last window that came to the front, for "app opened" automations. */
+    /** The app whose application window came to the front last, for "app opened" and "app closed" automations. */
     val frontPackage: StateFlow<String?> = windowPackage.asStateFlow()
 
     @Volatile
@@ -254,19 +255,14 @@ object A11yBridge {
         val own = event.packageName?.toString() == current.value?.packageName
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val pkg = event.packageName?.toString()
-            if (own) {
-                // Our overlays (floating buttons, texts, the pill) are not the front app. Taking them as one closed the app
-                // below, a rule hid the overlay, the app "opened" again and the overlay came back, in a loop.
-                val front = current.value?.let { appPackage(it) }
-                if (front != null) windowPackage.value = front
-                val cls = event.className?.toString()
-                // Our own activity really is in front: keep its class, as for any other app.
-                if (front != null && front == pkg && cls != null) lastWindowClass = front to cls
-            } else {
-                val cls = event.className?.toString()
-                if (pkg != null && cls != null) lastWindowClass = pkg to cls
-                if (pkg != null) windowPackage.value = pkg
-            }
+            val cls = event.className?.toString()
+            // Overlays, popups and bubbles (ours or another app's) are not the front app: the application window is.
+            // Taking ours as one made a show/hide loop (#229); taking another app's sent "closed" for the app still on
+            // screen, and the real switch later sent nothing.
+            val appWindow = current.value?.let { runCatching { appPackage(it) }.getOrNull() }
+            FrontApp.afterStateChange(pkg, own, appWindow, windowPackage.value)?.let { windowPackage.value = it }
+            // Our own activity really is in front: keep its class, as for any other app.
+            if (pkg != null && cls != null && (!own || appWindow == pkg)) lastWindowClass = pkg to cls
         }
         // Going home or to another app can change the windows without a state event naming the new app,
         // so the front app is also read from the windows themselves.
@@ -304,9 +300,8 @@ object A11yBridge {
         )
 
     /**
-     * The package of the app window the owner is using now, or the last window that came to the front
-     * while the service is off. Unlike [frontPackage], a floating button, toast or keyboard from another
-     * app does not replace it.
+     * The package of the app window the owner is using now, read from the windows at the time of the call,
+     * or [frontPackage] while the service is off. A floating button, toast or keyboard from another app does not replace it.
      */
     fun frontAppPackage(): String? = current.value?.let { runCatching { appPackage(it) }.getOrNull() } ?: windowPackage.value
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix "app opened" and "app closed" rules reacting to another app's popup or floating bubble: the front app is now the app window on screen. The Uber overlay rule could leave Uber's bubble allowed over DoorDash.
 - Docs: HANDOFF.md records 0.1.632 (#250) as installed and smoke-checked.
 - Docs: HANDOFF.md and AGENTS.md record #250 as merged and the day-long battery check of #243 as passed.
 - Build: Maven Central is read through Google's mirror, so CI no longer fails on Maven Central's rate limit (HTTP 429).
