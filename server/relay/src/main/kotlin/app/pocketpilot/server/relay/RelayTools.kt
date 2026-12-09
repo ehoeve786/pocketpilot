@@ -1,7 +1,5 @@
 package app.pocketpilot.server.relay
 
-import app.pocketpilot.core.model.Availability
-import app.pocketpilot.core.model.Phase
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -57,7 +55,6 @@ class AgentPostTool(
             riskTier = RiskTier.READ,
             requiredScopes = setOf(Scope.AGENT_RELAY),
             annotations = ToolAnnotations(readOnly = false, idempotent = false),
-            availability = Availability(Phase.P1),
         )
 
     override suspend fun execute(
@@ -114,7 +111,6 @@ class AgentReadTool(
             riskTier = RiskTier.READ,
             requiredScopes = setOf(Scope.AGENT_RELAY),
             annotations = ToolAnnotations(readOnly = true, idempotent = true),
-            availability = Availability(Phase.P1),
         )
 
     override suspend fun execute(

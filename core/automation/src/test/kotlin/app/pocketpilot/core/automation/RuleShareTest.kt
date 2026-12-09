@@ -157,7 +157,7 @@ class RuleShareTest {
                     ),
             )
         val file = toggle.shareFileJson(mapOf("a1" to "Auto accept", "a2" to "Unassign")::get)
-        val check = checkSharedRule(file, { "new" }, sideload = true, globals = emptySet(), idOf = mapOf("Auto accept" to "b1")::get)!!
+        val check = checkSharedRule(file, { "new" }, globals = emptySet(), idOf = mapOf("Auto accept" to "b1")::get)!!
         val received = check.rule
         assertEquals("b1", received.triggers.single().params["rule"])
         assertEquals("b1", (received.constraints.items.single() as ConstraintNode.Check).spec.params["rule"])

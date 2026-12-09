@@ -100,10 +100,7 @@ private class StepOptions(
 }
 
 /** Opens sheets for the editor's sections, so nested editors share one sheet slot. */
-private class Sheets(
-    /** False in the Play build, which hides sideload-only triggers and conditions. */
-    private val sideload: Boolean,
-) {
+private class Sheets {
     var open by mutableStateOf<EditorSheet?>(null)
 
     /** Shown under [open], so a condition picked for the step opens on top of it. */
@@ -124,7 +121,6 @@ private class Sheets(
             EditorSheet.Pick(
                 title,
                 AutomationCatalog.triggers
-                    .filter { sideload || !it.sideloadOnly }
                     .map { PickerItem(it.type, it.title, it.description, it.category) },
             ) { type ->
                 val def = AutomationCatalog.trigger(type) ?: return@Pick
@@ -145,7 +141,6 @@ private class Sheets(
             EditorSheet.Pick(
                 title,
                 AutomationCatalog.constraints
-                    .filter { sideload || !it.sideloadOnly }
                     .map { PickerItem(it.type, it.title, it.description, it.category) },
             ) { type ->
                 val def = AutomationCatalog.constraint(type) ?: return@Pick
@@ -160,14 +155,12 @@ private class Sheets(
 
     fun pickAction(
         title: String,
-        sideload: Boolean,
         onPicked: (ActionStep) -> Unit,
     ) {
         open =
             EditorSheet.Pick(
                 title,
                 AutomationCatalog.actions
-                    .filter { sideload || !it.sideloadOnly }
                     .map { PickerItem(it.type, it.title, it.description, it.category, it.tier) },
             ) { type ->
                 val def = AutomationCatalog.action(type) ?: return@Pick
@@ -213,8 +206,8 @@ internal fun RuleEditor(
     modifier: Modifier = Modifier,
 ) {
     var rule by remember(initial.id) { mutableStateOf(initial) }
-    val sheets = remember(state.sideload) { Sheets(state.sideload) }
-    val problems = RuleValidator.problems(rule, state.sideload)
+    val sheets = remember { Sheets() }
+    val problems = RuleValidator.problems(rule)
     val lastVariables =
         state.runs
             .firstOrNull { it.ruleId == rule.id }
@@ -407,7 +400,7 @@ internal fun RuleEditor(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
-                    ActionListEditor(rule.actions, sheets, state.sideload, ruleName, depth = 0) { rule = rule.copy(actions = it) }
+                    ActionListEditor(rule.actions, sheets, ruleName, depth = 0) { rule = rule.copy(actions = it) }
                 }
             }
 
@@ -745,7 +738,6 @@ private fun modeLabel(mode: GroupMode): String =
 private fun ActionListEditor(
     steps: List<ActionStep>,
     sheets: Sheets,
-    sideload: Boolean,
     ruleName: (String) -> String,
     depth: Int,
     extraAdd: (@Composable () -> Unit)? = null,
@@ -757,7 +749,6 @@ private fun ActionListEditor(
                 index = i,
                 step = step,
                 sheets = sheets,
-                sideload = sideload,
                 ruleName = ruleName,
                 depth = depth,
                 canMoveUp = i > 0,
@@ -771,7 +762,7 @@ private fun ActionListEditor(
         val add = stringResource(R.string.feature_automations_add_action)
         // Add Else sits beside Add action, so nested blocks do not stack a column of add buttons.
         Row {
-            AddButton(add) { sheets.pickAction(add, sideload) { onChange(steps + it) } }
+            AddButton(add) { sheets.pickAction(add) { onChange(steps + it) } }
             extraAdd?.invoke()
         }
     }
@@ -786,7 +777,6 @@ private fun ActionStepCard(
     index: Int,
     step: ActionStep,
     sheets: Sheets,
-    sideload: Boolean,
     ruleName: (String) -> String,
     depth: Int,
     canMoveUp: Boolean,
@@ -797,7 +787,7 @@ private fun ActionStepCard(
     onDelete: () -> Unit,
 ) {
     val row: @Composable () -> Unit = {
-        ActionStepRow(index, step, sheets, sideload, ruleName, depth, canMoveUp, canMoveDown, onChange, onMove, onDuplicate, onDelete)
+        ActionStepRow(index, step, sheets, ruleName, depth, canMoveUp, canMoveDown, onChange, onMove, onDuplicate, onDelete)
     }
     if (depth == 0) {
         LiquidGlassBentoCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp)) {
@@ -813,7 +803,6 @@ private fun ActionStepRow(
     index: Int,
     step: ActionStep,
     sheets: Sheets,
-    sideload: Boolean,
     ruleName: (String) -> String,
     depth: Int,
     canMoveUp: Boolean,
@@ -905,14 +894,14 @@ private fun ActionStepRow(
                 val addElse = stringResource(R.string.feature_automations_add_else)
                 val extraAdd: (@Composable () -> Unit)? =
                     if (isIf && !hasElse) {
-                        { AddButton(addElse) { sheets.pickAction(addElse, sideload) { onChange(step.copy(elseChildren = listOf(it))) } } }
+                        { AddButton(addElse) { sheets.pickAction(addElse) { onChange(step.copy(elseChildren = listOf(it))) } } }
                     } else {
                         null
                     }
-                ActionListEditor(step.children, sheets, sideload, ruleName, depth + 1, extraAdd) { onChange(step.copy(children = it)) }
+                ActionListEditor(step.children, sheets, ruleName, depth + 1, extraAdd) { onChange(step.copy(children = it)) }
                 if (hasElse) {
                     Text(stringResource(R.string.feature_automations_else), style = MaterialTheme.typography.labelLarge)
-                    ActionListEditor(step.elseChildren, sheets, sideload, ruleName, depth + 1) { onChange(step.copy(elseChildren = it)) }
+                    ActionListEditor(step.elseChildren, sheets, ruleName, depth + 1) { onChange(step.copy(elseChildren = it)) }
                 }
             }
         }

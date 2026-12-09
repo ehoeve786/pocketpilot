@@ -8,7 +8,6 @@ import app.pocketpilot.capability.api.screen.ScreenCapturer
 import app.pocketpilot.core.audit.InMemoryAuditSink
 import app.pocketpilot.core.imaging.ImagePipeline
 import app.pocketpilot.core.model.ContentPart
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.model.ToolException
 import app.pocketpilot.core.model.ToolResult
@@ -62,7 +61,7 @@ class ScreenAndUiToolsTest {
             AppLaunchTool(apps, reader),
             AppOpenUrlTool(apps, reader),
         )
-    private val dispatcher = CallDispatcher(ToolRegistry(handlers, PolicyProfile.OSS), InMemoryAuditSink(), allowingPolicy())
+    private val dispatcher = CallDispatcher(ToolRegistry(handlers), InMemoryAuditSink(), allowingPolicy())
 
     private suspend fun call(
         tool: String,
@@ -73,7 +72,7 @@ class ScreenAndUiToolsTest {
 
     @Test
     fun `every M3 tool registers with a valid schema`() {
-        assertEquals(15, ToolRegistry(handlers, PolicyProfile.PLAY).specs.size)
+        assertEquals(15, ToolRegistry(handlers).specs.size)
     }
 
     @Test

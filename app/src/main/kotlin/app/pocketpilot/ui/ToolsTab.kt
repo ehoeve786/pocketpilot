@@ -65,8 +65,6 @@ internal class ToolsTabState(
     val auditEvents: List<AuditEvent>,
     /** The deny list: apps PocketPilot never reads or acts in. */
     val protectedApps: List<String>,
-    /** False in the Play build, which has no shell tool. */
-    val shellAvailable: Boolean,
     val shellEnabled: Boolean,
     /** Remote clients such as the Claude app may use the shell too, while it is on. */
     val shellRemoteEnabled: Boolean = false,
@@ -168,9 +166,7 @@ internal fun ToolsTab(
         item(key = "protected") {
             ProtectedAppsCard(state.protectedApps, showAllApps) { showAllApps = !showAllApps }
         }
-        if (state.shellAvailable) {
-            item(key = "shell") { ShellCard(state.shellEnabled, onShellChange, state.shellRemoteEnabled, onShellRemoteChange) }
-        }
+        item(key = "shell") { ShellCard(state.shellEnabled, onShellChange, state.shellRemoteEnabled, onShellRemoteChange) }
     }
 
     val opened = openedTool?.let { name -> state.tools.firstOrNull { it.name == name } }

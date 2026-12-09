@@ -71,8 +71,6 @@ class TriggerSources(
     private val calendars: Calendars,
     private val homeAssistant: HomeAssistant,
     logs: LogFollower,
-    /** Text messages are read in the sideload build only. */
-    private val sideload: Boolean,
     private val shizukuState: StateFlow<ShizukuState>,
     private val emit: (TriggerEvent) -> Unit,
 ) {
@@ -193,7 +191,7 @@ class TriggerSources(
             emit(TriggerEvent("ha.state", mapOf("entity" to entity, "state" to state, "previous" to previous)))
         }
         if ("call.changed" in types) watchCalls() else unregister(callReceiver).also { callReceiver = null }
-        if ("sms.received" in types && sideload) watchSms() else unregister(smsReceiver).also { smsReceiver = null }
+        if ("sms.received" in types) watchSms() else unregister(smsReceiver).also { smsReceiver = null }
         watchActions(params("intent.action").mapNotNull { it["action"]?.trim()?.takeIf(String::isNotEmpty) }.toSet())
         if ("media.changed" in types) {
             if (mediaWatch == null) mediaWatch = MediaWatch(context, hidden, emit).also { it.start() }
@@ -273,7 +271,7 @@ class TriggerSources(
 
     /**
      * Ringing, answered, ended and missed, from the call state broadcasts. The number comes with
-     * call log access, in the sideload build; Android then sends each broadcast twice, once without it.
+     * call log access; Android then sends each broadcast twice, once without it.
      */
     private fun watchCalls() {
         if (callReceiver != null) return

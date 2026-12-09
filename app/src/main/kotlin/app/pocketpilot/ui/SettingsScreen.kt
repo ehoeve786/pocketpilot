@@ -44,7 +44,6 @@ import app.pocketpilot.capability.files.SharedFolder
 import app.pocketpilot.capability.shizuku.BuiltInStatus
 import app.pocketpilot.capability.shizuku.ShizukuState
 import app.pocketpilot.core.capabilities.CapabilityStatus
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.designsystem.LiquidGlassBentoCard
 import app.pocketpilot.feature.clients.ClientRow
 import app.pocketpilot.feature.clients.ClientsCard
@@ -55,7 +54,6 @@ import app.pocketpilot.core.designsystem.R as DsR
 
 /** What the Settings screen shows. */
 internal class SettingsState(
-    val policyProfile: PolicyProfile,
     val versionName: String,
     val accessibilityOn: Boolean,
     val remoteState: NetworkState,
@@ -175,12 +173,7 @@ internal fun SettingsScreen(
                 SectionList(state) { section = it }
                 Text(stringResource(R.string.home_tagline), style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    stringResource(
-                        R.string.home_build,
-                        state.policyProfile.flavor.name
-                            .lowercase(),
-                        state.versionName,
-                    ),
+                    stringResource(R.string.home_build, state.versionName),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -3,7 +3,6 @@ package app.pocketpilot.core.tools
 import app.pocketpilot.capability.api.home.HomeControl
 import app.pocketpilot.capability.api.home.HomeEntity
 import app.pocketpilot.core.audit.InMemoryAuditSink
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.orchestrator.CallDispatcher
 import app.pocketpilot.core.orchestrator.SessionFactory
@@ -80,7 +79,6 @@ class HomeToolsTest {
         CallDispatcher(
             ToolRegistry(
                 setOf(HomeEntitiesTool(home), HomeStateTool(home), HomeControlTool(home), HomeControlSecureTool(home)),
-                PolicyProfile.OSS,
             ),
             InMemoryAuditSink(),
             PolicyEngine(

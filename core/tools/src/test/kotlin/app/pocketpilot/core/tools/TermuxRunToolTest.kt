@@ -5,7 +5,6 @@ import app.pocketpilot.capability.api.termux.TermuxException
 import app.pocketpilot.capability.api.termux.TermuxOutput
 import app.pocketpilot.core.audit.InMemoryAuditSink
 import app.pocketpilot.core.model.ContentPart
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.model.ToolResult
@@ -52,7 +51,7 @@ class TermuxRunToolTest {
             ConfirmationAnswer.APPROVED
         })
     private val dispatcher =
-        CallDispatcher(ToolRegistry(setOf(TermuxRunTool(termux) { on }), PolicyProfile.OSS), InMemoryAuditSink(), policy)
+        CallDispatcher(ToolRegistry(setOf(TermuxRunTool(termux) { on })), InMemoryAuditSink(), policy)
     private val session = SessionFactory().clientSession("Claude", Scope.KNOWN)
 
     private fun call(

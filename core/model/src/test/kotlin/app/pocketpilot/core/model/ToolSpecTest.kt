@@ -18,7 +18,6 @@ class ToolSpecTest {
             riskTier = RiskTier.INTERACT,
             requiredScopes = setOf(Scope.UI_INTERACT),
             requiredCapabilities = setOf(CapabilityId.INJECT_INPUT),
-            availability = Availability(Phase.P0),
         )
 
     @Test
@@ -48,12 +47,5 @@ class ToolSpecTest {
     fun `risk tiers are ordered least to most dangerous`() {
         assertTrue(RiskTier.READ < RiskTier.INTERACT)
         assertTrue(RiskTier.SENSITIVE < RiskTier.DESTRUCTIVE)
-    }
-
-    @Test
-    fun `play profile drops shell exec`() {
-        assertFalse(PolicyProfile.PLAY.shellExecAvailable)
-        assertTrue(PolicyProfile.OSS.shellExecAvailable)
-        assertTrue(PolicyProfile.PRO.shellExecAvailable)
     }
 }

@@ -162,14 +162,13 @@ data class SharedRuleCheck(
 fun checkSharedRule(
     json: String,
     newId: () -> String,
-    sideload: Boolean,
     globals: Set<String>,
     idOf: (String) -> String? = { null },
 ): SharedRuleCheck? {
     val (rule, missing) = parseShared(json, newId, idOf) ?: return null
     return SharedRuleCheck(
         rule = rule,
-        problems = RuleValidator.problems(rule, sideload),
+        problems = RuleValidator.problems(rule),
         warnings =
             RuleValidator.variableWarnings(rule, globals) +
                 missing.map { "It uses the rule \"$it\", which this phone does not have" },

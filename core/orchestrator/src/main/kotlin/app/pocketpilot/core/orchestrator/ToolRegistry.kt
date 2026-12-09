@@ -1,12 +1,10 @@
 package app.pocketpilot.core.orchestrator
 
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.model.ToolSpec
 
-/** All tools this build offers, filtered by the flavor's [PolicyProfile]. */
+/** All tools this build offers, by name. */
 class ToolRegistry(
     handlers: Set<ToolHandler>,
-    policyProfile: PolicyProfile,
 ) {
     private val byName: Map<String, ToolHandler>
 
@@ -15,7 +13,6 @@ class ToolRegistry(
         require(duplicates.isEmpty()) { "Duplicate tool names: $duplicates" }
         byName =
             handlers
-                .filter { policyProfile.flavor in it.spec.availability.flavors }
                 .associateBy { it.spec.name }
                 .toSortedMap()
     }

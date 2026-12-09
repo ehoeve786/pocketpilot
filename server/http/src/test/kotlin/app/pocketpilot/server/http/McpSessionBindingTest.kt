@@ -2,7 +2,6 @@ package app.pocketpilot.server.http
 
 import app.pocketpilot.capability.api.DeviceInfo
 import app.pocketpilot.core.audit.InMemoryAuditSink
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.orchestrator.CallDispatcher
 import app.pocketpilot.core.orchestrator.SessionFactory
 import app.pocketpilot.core.orchestrator.ToolRegistry
@@ -67,7 +66,6 @@ class McpSessionBindingTest {
         val registry =
             ToolRegistry(
                 setOf(DeviceInfoTool { device }, AgentPostTool(queue), AgentReadTool(queue)),
-                PolicyProfile.OSS,
             )
         val factory = McpServerFactory(registry, CallDispatcher(registry, audit, allowingPolicy()), appVersion = "0.1.0-test")
         server =

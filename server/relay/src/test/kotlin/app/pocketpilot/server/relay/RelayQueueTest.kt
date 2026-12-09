@@ -2,9 +2,6 @@ package app.pocketpilot.server.relay
 
 import app.pocketpilot.core.audit.InMemoryAuditSink
 import app.pocketpilot.core.common.Clock
-import app.pocketpilot.core.model.Availability
-import app.pocketpilot.core.model.Phase
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -248,7 +245,6 @@ class RelayQueueTest {
                             inputSchema = JsonObject(emptyMap()),
                             riskTier = RiskTier.READ,
                             requiredScopes = setOf(Scope.DEVICE_READ),
-                            availability = Availability(Phase.P0),
                         )
 
                     override suspend fun execute(
@@ -256,7 +252,7 @@ class RelayQueueTest {
                         session: Session,
                     ) = ToolResult.success("should not run")
                 }
-            val registry = ToolRegistry(setOf(phone), PolicyProfile.OSS)
+            val registry = ToolRegistry(setOf(phone))
             val dispatcher =
                 CallDispatcher(
                     registry,

@@ -3,10 +3,6 @@ package app.pocketpilot.core.orchestrator
 import app.pocketpilot.core.audit.AuditDecision
 import app.pocketpilot.core.audit.AuditOutcome
 import app.pocketpilot.core.audit.InMemoryAuditSink
-import app.pocketpilot.core.model.Availability
-import app.pocketpilot.core.model.Flavor
-import app.pocketpilot.core.model.Phase
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -46,7 +42,6 @@ class CallDispatcherTest {
     private fun spec(
         name: String,
         scopes: Set<Scope> = setOf(Scope.DEVICE_READ),
-        flavors: Set<Flavor> = Flavor.entries.toSet(),
     ) = ToolSpec(
         name = name,
         title = name,
@@ -54,7 +49,6 @@ class CallDispatcherTest {
         inputSchema = schema,
         riskTier = RiskTier.READ,
         requiredScopes = scopes,
-        availability = Availability(Phase.P0, flavors),
     )
 
     private class FakeTool(
@@ -71,8 +65,7 @@ class CallDispatcherTest {
     private val audit = InMemoryAuditSink()
     private val session = SessionFactory().localTokenSession()
 
-    private fun dispatcher(vararg tools: ToolHandler) =
-        CallDispatcher(ToolRegistry(tools.toSet(), PolicyProfile.OSS), audit, allowingPolicy())
+    private fun dispatcher(vararg tools: ToolHandler) = CallDispatcher(ToolRegistry(tools.toSet()), audit, allowingPolicy())
 
     private fun args(text: String? = "hi") = buildJsonObject { text?.let { put("text", it) } }
 
@@ -161,13 +154,6 @@ class CallDispatcherTest {
         }
 
     @Test
-    fun `registry hides tools not built for the flavor`() {
-        val playOnly = FakeTool(spec("test.play", flavors = setOf(Flavor.PLAY)))
-        val registry = ToolRegistry(setOf(playOnly, FakeTool(spec("test.all"))), PolicyProfile.OSS)
-        assertEquals(listOf("test.all"), registry.specs.map { it.name })
-    }
-
-    @Test
     fun `local token session never holds shell scopes`() {
         assertTrue(Scope.DEVICE_READ in session.grantedScopes)
         assertFalse(Scope.SHELL_EXEC in session.grantedScopes)
@@ -187,7 +173,7 @@ class CallDispatcherTest {
                     front = "com.example.bank"
                     ToolResult.success("account balance")
                 }
-            val dispatcher = CallDispatcher(ToolRegistry(setOf(snapshot), PolicyProfile.OSS), audit, policy)
+            val dispatcher = CallDispatcher(ToolRegistry(setOf(snapshot)), audit, policy)
             val result = dispatcher.dispatch(session, "test.snapshot", args())
 
             assertEquals(ToolErrorCode.DENIED_BY_POLICY, result.errorCode)

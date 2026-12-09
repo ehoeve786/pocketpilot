@@ -2,10 +2,7 @@ package app.pocketpilot.core.automation
 
 /** Checks a rule against the catalog before it is saved or proposed. */
 object RuleValidator {
-    fun problems(
-        rule: Rule,
-        sideload: Boolean = true,
-    ): List<String> {
+    fun problems(rule: Rule): List<String> {
         val problems = mutableListOf<String>()
         if (rule.name.isBlank()) problems += "Give the rule a name"
         if (rule.triggers.isEmpty()) problems += "Add a trigger, or \"Run button only\""
@@ -14,19 +11,18 @@ object RuleValidator {
             if (def == null) {
                 problems += "Unknown trigger ${spec.type}"
             } else {
-                if (def.sideloadOnly && !sideload) problems += "${def.title} is only in the sideload build"
                 missing(def.fields, spec.params).forEach { problems += "${def.title}: set ${it.label}" }
                 place(def.title, def.fields, spec.params, problems)
                 schedule(def.title, def.fields, spec.params, problems)
             }
         }
-        group(rule.constraints, problems, sideload)
+        group(rule.constraints, problems)
         if (rule.runAs == RunMode.AGENT) {
             if (rule.agentPrompt.isBlank()) problems += "Write the task for Agent mode"
         } else if (rule.actions.isEmpty()) {
             problems += "Add an action"
         }
-        actions(rule.actions, problems, sideload)
+        actions(rule.actions, problems)
         return problems
     }
 
@@ -110,7 +106,6 @@ object RuleValidator {
     private fun actions(
         steps: List<ActionStep>,
         problems: MutableList<String>,
-        sideload: Boolean,
     ) {
         steps.forEach { step ->
             val def = AutomationCatalog.action(step.type)
@@ -118,7 +113,6 @@ object RuleValidator {
                 problems += "Unknown action ${step.type}"
                 return@forEach
             }
-            if (def.sideloadOnly && !sideload) problems += "${def.title} is only in the sideload build"
             missing(def.fields, step.params).forEach { problems += "${def.title}: set ${it.label}" }
             schedule(def.title, def.fields, step.params, problems)
             if (def.conditional && def.type != "flow.while" && step.constraints.isEmpty && def.type != "flow.wait_until") {
@@ -128,16 +122,15 @@ object RuleValidator {
             if (!def.container && (step.children.isNotEmpty() || step.elseChildren.isNotEmpty())) {
                 problems += "${def.title} cannot hold other actions"
             }
-            group(step.constraints, problems, sideload)
-            actions(step.children, problems, sideload)
-            actions(step.elseChildren, problems, sideload)
+            group(step.constraints, problems)
+            actions(step.children, problems)
+            actions(step.elseChildren, problems)
         }
     }
 
     private fun group(
         group: ConstraintGroup,
         problems: MutableList<String>,
-        sideload: Boolean,
     ) {
         group.items.forEach { node ->
             when (node) {
@@ -146,7 +139,6 @@ object RuleValidator {
                     if (def == null) {
                         problems += "Unknown condition ${node.spec.type}"
                     } else {
-                        if (def.sideloadOnly && !sideload) problems += "${def.title} is only in the sideload build"
                         missing(def.fields, node.spec.params).forEach { problems += "${def.title}: set ${it.label}" }
                         place(def.title, def.fields, node.spec.params, problems)
                         schedule(def.title, def.fields, node.spec.params, problems)
@@ -154,7 +146,7 @@ object RuleValidator {
                 }
 
                 is ConstraintNode.Group -> {
-                    group(node.group, problems, sideload)
+                    group(node.group, problems)
                 }
             }
         }

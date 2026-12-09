@@ -45,7 +45,6 @@ import app.pocketpilot.capability.shizuku.BuiltInStatus
 import app.pocketpilot.capability.shizuku.ShizukuState
 import app.pocketpilot.core.audit.AuditEvent
 import app.pocketpilot.core.capabilities.CapabilityStatus
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.model.ToolSpec
 import app.pocketpilot.core.policy.ToolMode
 import app.pocketpilot.designsystem.PocketPilotTheme
@@ -79,7 +78,6 @@ data class RemoteActions(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
-    policyProfile: PolicyProfile,
     versionName: String,
     serverState: ServerState,
     accessibilityOn: Boolean,
@@ -118,7 +116,7 @@ fun HomeScreen(
     builtInPhase: BuiltInStatus.Phase = BuiltInStatus.Phase.NOT_PAIRED,
     /** True while a rule is open in the builder, which then takes the whole screen. */
     automationsFullScreen: Boolean = false,
-    /** The raw shell switch; the Play build has no shell tool, so it never shows there. */
+    /** The raw shell switch. */
     shellEnabled: Boolean = false,
     onShellChange: (Boolean) -> Unit = {},
     shellRemoteEnabled: Boolean = false,
@@ -197,7 +195,6 @@ fun HomeScreen(
         SettingsScreen(
             state =
                 SettingsState(
-                    policyProfile = policyProfile,
                     versionName = versionName,
                     accessibilityOn = accessibilityOn,
                     remoteState = remoteState,
@@ -377,7 +374,6 @@ fun HomeScreen(
                                 modes = toolModes,
                                 auditEvents = auditEvents,
                                 protectedApps = protectedApps,
-                                shellAvailable = policyProfile != PolicyProfile.PLAY,
                                 shellEnabled = shellEnabled,
                                 shellRemoteEnabled = shellRemoteEnabled,
                             ),
@@ -457,7 +453,6 @@ private const val DOT_BADGE = -1
 private fun HomeScreenPreview() {
     PocketPilotTheme {
         HomeScreen(
-            policyProfile = PolicyProfile.OSS,
             versionName = "0.1.0",
             serverState = ServerState.Running(8765, 8766),
             accessibilityOn = false,

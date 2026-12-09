@@ -8,7 +8,7 @@ import android.location.LocationManager
 import app.pocketpilot.core.automation.Place
 
 /**
- * Where [PlaceWatcher] sets its "Arrive at or leave a place" alerts. FlavorModule binds the platform's proximity
+ * Where [PlaceWatcher] sets its "Arrive at or leave a place" alerts. AutomationModule binds the platform's proximity
  * alerts, since the app ships no Google libraries.
  */
 interface PlaceAlerts {

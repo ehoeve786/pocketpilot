@@ -2,7 +2,6 @@ package app.pocketpilot.core.tools
 
 import app.pocketpilot.capability.api.DeviceInfo
 import app.pocketpilot.core.audit.InMemoryAuditSink
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.orchestrator.CallDispatcher
 import app.pocketpilot.core.orchestrator.SessionFactory
 import app.pocketpilot.core.orchestrator.ToolRegistry
@@ -32,7 +31,7 @@ class DeviceInfoToolTest {
     fun `returns a summary and structured content`() =
         runTest {
             val dispatcher =
-                CallDispatcher(ToolRegistry(setOf(DeviceInfoTool { info }), PolicyProfile.OSS), InMemoryAuditSink(), allowingPolicy())
+                CallDispatcher(ToolRegistry(setOf(DeviceInfoTool { info })), InMemoryAuditSink(), allowingPolicy())
             val result = dispatcher.dispatch(SessionFactory().localTokenSession(), "device.info", JsonObject(emptyMap()))
             assertFalse(result.isError)
             val structured = result.structured!!

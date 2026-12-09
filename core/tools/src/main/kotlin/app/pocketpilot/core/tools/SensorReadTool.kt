@@ -1,9 +1,7 @@
 package app.pocketpilot.core.tools
 
 import app.pocketpilot.capability.api.SensorReader
-import app.pocketpilot.core.model.Availability
 import app.pocketpilot.core.model.CapabilityId
-import app.pocketpilot.core.model.Phase
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -35,7 +33,6 @@ class SensorReadTool(
             riskTier = RiskTier.READ,
             requiredScopes = setOf(Scope.DEVICE_READ),
             annotations = ToolAnnotations(readOnly = true, idempotent = true),
-            availability = Availability(Phase.P0),
         )
 
     override suspend fun execute(

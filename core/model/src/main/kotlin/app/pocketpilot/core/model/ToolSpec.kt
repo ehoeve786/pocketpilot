@@ -29,13 +29,6 @@ sealed interface ToolSource {
     ) : ToolSource
 }
 
-/** Compile-time and runtime gating for a tool. */
-@Serializable
-data class Availability(
-    val phase: Phase,
-    val flavors: Set<Flavor> = Flavor.entries.toSet(),
-)
-
 /**
  * The contract for one device action (spec section 4). Every call made by an MCP client, the agent
  * or a plugin is a call against a [ToolSpec].
@@ -58,7 +51,6 @@ data class ToolSpec(
     val requiredCapabilities: Set<CapabilityId> = emptySet(),
     val annotations: ToolAnnotations = ToolAnnotations(),
     val source: ToolSource = ToolSource.Core,
-    val availability: Availability,
 ) {
     init {
         require(isValidName(name)) { "Tool name must be namespace.verb, got '$name'" }

@@ -3,9 +3,7 @@ package app.pocketpilot.core.tools
 import app.pocketpilot.capability.api.home.HomeControl
 import app.pocketpilot.capability.api.home.HomeEntity
 import app.pocketpilot.capability.api.home.HomeSafety
-import app.pocketpilot.core.model.Availability
 import app.pocketpilot.core.model.CapabilityId
-import app.pocketpilot.core.model.Phase
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -72,7 +70,6 @@ class HomeEntitiesTool(
             requiredScopes = setOf(Scope.HOME_READ),
             requiredCapabilities = setOf(CapabilityId.HOME_ASSISTANT),
             annotations = ToolAnnotations(readOnly = true, idempotent = true),
-            availability = Availability(Phase.P1),
         )
 
     override suspend fun execute(
@@ -145,7 +142,6 @@ class HomeStateTool(
             requiredScopes = setOf(Scope.HOME_READ),
             requiredCapabilities = setOf(CapabilityId.HOME_ASSISTANT),
             annotations = ToolAnnotations(readOnly = true, idempotent = true),
-            availability = Availability(Phase.P1),
         )
 
     override suspend fun execute(
@@ -202,7 +198,6 @@ open class HomeControlTool(
             requiredScopes = setOf(Scope.HOME_CONTROL),
             requiredCapabilities = setOf(CapabilityId.HOME_ASSISTANT),
             annotations = ToolAnnotations(destructive = secure),
-            availability = Availability(Phase.P1),
         )
 
     override suspend fun confirmationDetail(call: ToolCall): String {

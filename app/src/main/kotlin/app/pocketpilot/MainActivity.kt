@@ -62,7 +62,6 @@ import app.pocketpilot.core.automation.needsAcceptCheck
 import app.pocketpilot.core.automation.sensitiveTools
 import app.pocketpilot.core.automation.usesShell
 import app.pocketpilot.core.capabilities.CapabilityGraph
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.model.SessionKind
 import app.pocketpilot.core.model.ToolSpec
 import app.pocketpilot.core.orchestrator.ToolRegistry
@@ -128,8 +127,6 @@ import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
-    @Inject lateinit var policyProfile: PolicyProfile
-
     @Inject lateinit var ruleStore: RuleStore
 
     @Inject lateinit var server: McpHttpServer
@@ -276,7 +273,7 @@ class MainActivity : ComponentActivity() {
         val check =
             json?.let {
                 val data = ruleStore.data.value
-                checkSharedRule(it, { ruleStore.newId() }, policyProfile.shellExecAvailable, data.variables.keys) { name ->
+                checkSharedRule(it, { ruleStore.newId() }, data.variables.keys) { name ->
                     data.rules.firstOrNull { rule -> !rule.pending && rule.name.trim().equals(name.trim(), ignoreCase = true) }?.id
                 }
             }
@@ -536,7 +533,6 @@ class MainActivity : ComponentActivity() {
                     apps = automations.apps.collectAsStateWithLifecycle().value,
                     options = automations.options.collectAsStateWithLifecycle().value,
                     tools = remember(tools) { tools.map { it.name }.sorted() },
-                    sideload = policyProfile.shellExecAvailable,
                     homeAssistantToken = homeAssistantToken.value,
                     sshServers =
                         sshServers.servers
@@ -606,7 +602,6 @@ class MainActivity : ComponentActivity() {
                         startOnSettings = homeOnSettings,
                         setupSteps = setup,
                         onOpenSetup = { onboarding.setFinished(false) },
-                        policyProfile = policyProfile,
                         versionName = BuildConfig.VERSION_NAME,
                         serverState = serverState,
                         accessibilityOn = accessibilityOn,

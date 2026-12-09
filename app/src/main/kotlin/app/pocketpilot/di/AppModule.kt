@@ -49,7 +49,6 @@ import app.pocketpilot.core.capabilities.ResolvingScreenCapturer
 import app.pocketpilot.core.capabilities.ResolvingScreenReader
 import app.pocketpilot.core.imaging.ImagePipeline
 import app.pocketpilot.core.model.CapabilityId
-import app.pocketpilot.core.model.PolicyProfile
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
 import app.pocketpilot.core.model.SessionKind
@@ -492,10 +491,7 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun toolRegistry(
-        handlers: Set<@JvmSuppressWildcards ToolHandler>,
-        policyProfile: PolicyProfile,
-    ): ToolRegistry = ToolRegistry(handlers, policyProfile)
+    fun toolRegistry(handlers: Set<@JvmSuppressWildcards ToolHandler>): ToolRegistry = ToolRegistry(handlers)
 
     @Provides
     @Singleton

@@ -699,7 +699,6 @@ internal object Triggers {
                         textField("text", "Text contains", required = false),
                     ),
                 variables = listOf("from", "text"),
-                sideloadOnly = true,
                 sentence = { p ->
                     buildString {
                         append("Text message")

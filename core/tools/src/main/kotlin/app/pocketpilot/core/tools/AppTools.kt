@@ -4,9 +4,7 @@ import app.pocketpilot.capability.api.apps.AppAdminArgs
 import app.pocketpilot.capability.api.apps.AppController
 import app.pocketpilot.capability.api.apps.AppInfo
 import app.pocketpilot.capability.api.screen.ScreenReader
-import app.pocketpilot.core.model.Availability
 import app.pocketpilot.core.model.CapabilityId
-import app.pocketpilot.core.model.Phase
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -44,7 +42,6 @@ class AppListTool(
             requiredScopes = setOf(Scope.APPS_READ),
             requiredCapabilities = setOf(CapabilityId.LAUNCH_APPS),
             annotations = ToolAnnotations(readOnly = true, idempotent = true),
-            availability = Availability(Phase.P0),
         )
 
     override suspend fun execute(
@@ -75,7 +72,6 @@ class AppCurrentTool(
             requiredScopes = setOf(Scope.APPS_READ),
             requiredCapabilities = setOf(CapabilityId.READ_UI),
             annotations = ToolAnnotations(readOnly = true),
-            availability = Availability(Phase.P0),
         )
 
     override suspend fun execute(
@@ -113,7 +109,6 @@ class AppLaunchTool(
             riskTier = RiskTier.INTERACT,
             requiredScopes = setOf(Scope.APPS_CONTROL),
             requiredCapabilities = setOf(CapabilityId.LAUNCH_APPS),
-            availability = Availability(Phase.P0),
         )
 
     override suspend fun targetPackage(call: ToolCall): String =
@@ -185,7 +180,6 @@ class AppOpenUrlTool(
             requiredScopes = setOf(Scope.APPS_CONTROL),
             requiredCapabilities = setOf(CapabilityId.LAUNCH_APPS),
             annotations = ToolAnnotations(openWorld = true),
-            availability = Availability(Phase.P0),
         )
 
     // Checked against the deny list before the link opens, like the other tools that start an app.

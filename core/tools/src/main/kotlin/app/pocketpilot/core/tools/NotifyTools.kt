@@ -4,9 +4,7 @@ import app.pocketpilot.capability.api.notifications.NotificationCommand
 import app.pocketpilot.capability.api.notifications.NotificationPoster
 import app.pocketpilot.capability.api.notifications.NotificationSource
 import app.pocketpilot.capability.api.notifications.PhoneNotification
-import app.pocketpilot.core.model.Availability
 import app.pocketpilot.core.model.CapabilityId
-import app.pocketpilot.core.model.Phase
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -48,7 +46,6 @@ class NotifyListTool(
             requiredScopes = setOf(Scope.NOTIFY_READ),
             requiredCapabilities = setOf(CapabilityId.READ_NOTIFICATIONS),
             annotations = ToolAnnotations(readOnly = true),
-            availability = Availability(Phase.P0),
         )
 
     override suspend fun execute(
@@ -132,7 +129,6 @@ class NotifyActTool(
             requiredScopes = setOf(Scope.NOTIFY_ACT),
             requiredCapabilities = setOf(CapabilityId.READ_NOTIFICATIONS),
             annotations = ToolAnnotations(),
-            availability = Availability(Phase.P0),
         )
 
     /** Names the notification too, so approving one reply does not approve acting on any other. */
@@ -211,7 +207,6 @@ class NotifyPostTool(
                 ),
             riskTier = RiskTier.SENSITIVE,
             requiredScopes = setOf(Scope.NOTIFY_ACT),
-            availability = Availability(Phase.P1),
         )
 
     override suspend fun confirmationDetail(call: ToolCall): String =

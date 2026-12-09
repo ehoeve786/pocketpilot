@@ -108,7 +108,6 @@ class AndroidAutomationHost(
     private val imagePipeline: ImagePipeline,
     private val confirmer: Confirmer,
     private val floatingTexts: FloatingTexts,
-    override val sideload: Boolean,
     private val clock: Clock = Clock.System,
 ) : AutomationHost {
     private val ids = UlidGenerator(clock)
