@@ -188,6 +188,12 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
+### Unmerged — front app from application windows (branch `claude/front-app-windows`)
+
+The "Uber Overlay: allow when open, deny when closed" rule left Uber Driver's bubble allowed over DoorDash (owner's screenshot, 2026-12-09 ≈11:42 local). The `app.opened`/`app.closed` triggers followed `A11yBridge.frontPackage`, which took any other app's window-state event as the front app, while the rule's `app.foreground` check reads the real application window (`frontAppPackage()`). A DoorDash popup over Uber sent "Uber closes" while Uber was still on screen, so the check said Uber was in front and re-allowed the overlay; the real switch to DoorDash then sent nothing. The run history shows "Uber Driver closes … in front: yes" at 11:40:55 and 11:42:09. Floating Buttons had the same mismatch.
+
+Now a window-state event from any app moves the front app only to the package of the active, focused or top application window (`FrontApp.afterStateChange` in `core/common`); popups, bubbles and toasts do not. With no window list, other apps' events still name the front app, as before. Cost: one window-list read per state event from another app (it was already done for ours). Tests: `FrontAppTest` (popup over the app in front, the real switch after a popup, a bubble over another app, our overlay, our activity, no window list). On device: with Uber's bubble up over DoorDash, Uber should not "open"; switching from Uber to DoorDash should run the deny branch once.
+
 ### [#250](https://github.com/ehoeve786/pocketpilot/pull/250) — Kotlin 2.4.21, KSP 2.3.15, AGP 9.5.3 (`540326e`)
 
 Replaces Dependabot's [#226](https://github.com/ehoeve786/pocketpilot/pull/226), which bumped Kotlin alone and failed dependency verification. Clears Dependabot alert #48 (medium, GHSA-r937-wjx7-w2jp, Kotlin build cache deserialization). `gradle/libs.versions.toml` moves AGP 9.3.2 → 9.5.3, Kotlin 2.3.0 → 2.4.21 (also the Compose compiler plugin, which follows `kotlin`) and KSP 2.3.4 → 2.3.15; `gradle/verification-metadata.xml` has the new checksums. Checked locally on the Builds environment: `checkModuleGraph :app:assembleDebug test :app:lintDebug`, `ktlintCheck` and `-p build-logic :convention:test` pass, and `buildEnvironment` resolves AGP 9.5.3, Kotlin 2.4.21 and KSP 2.3.15. On-device smoke check passed 2026-12-09 on 0.1.632: app and privileged processes start (Hilt 2.59 injection OK), MCP and Relay answer, a rule runs.
@@ -211,7 +217,7 @@ Three of the seven larger findings left by the #245 review:
 
 Not done, by choice:
 - One shared screen-on state: `A11yBridge` gets screen on/off from `TriggerSources`' receiver, and `FloatingTexts` registers a receiver only while it waits for the screen. Merging them saves no wakeup.
-- Front app from application windows only: changes what `frontPackage` reports for other apps' dialogs and toasts, and costs a window walk per state event. It needs an on-device check first, like #229.
+- Front app from application windows only: changes what `frontPackage` reports for other apps' dialogs and toasts, and costs a window walk per state event. It needs an on-device check first, like #229. (Done since, on branch `claude/front-app-windows`, after the Uber overlay rule failed on the phone.)
 - A policy-filtered notification source: each user needs a different view (the tools count what was withheld, `ScreenPrivacy` needs the hidden texts), so one filter would not remove the checks.
 - `RuleStore` load off the main thread: `AutomationRuntime.init()` needs the store on the main thread at start, so loading elsewhere would still block it; doing it properly means making the runtime start asynchronously.
 
