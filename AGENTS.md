@@ -187,7 +187,11 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
-### Unmerged — review follow-ups (branch `claude/review-followups`)
+### Unmerged — local Android builds noted ([#248](https://github.com/ehoeve786/pocketpilot/pull/248), branch `claude/agents-android-home`)
+
+Docs only. `CLAUDE.md`, Known issues and How agents should work here now say the Builds cloud environment builds Android modules locally (`./gradlew :app:assembleDebug` passed) once `ANDROID_HOME=/opt/android-sdk` is set; other environments still build them only in CI.
+
+### [#247](https://github.com/ehoeve786/pocketpilot/pull/247) — review follow-ups (`219bc92`)
 
 Three of the seven larger findings left by the #245 review:
 
