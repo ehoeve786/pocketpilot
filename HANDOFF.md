@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-09 ≈00:45 Z**, this change (repo-wide cleanup; #244 merged as `a945311`), written on branch `claude/simplify-repo-wide` from `main` at `a945311`.
+**Last updated: 2026-12-09 ≈11:45 Z**, this change (records #247 and #248 as merged), written on `main` at `cdce720`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -47,6 +47,8 @@ The full write-up of each change is in [AGENTS.md → Recent work](AGENTS.md#rec
 | [#244](https://github.com/ehoeve786/pocketpilot/pull/244) | `a945311` | 2026-12-09 00:06 Z → 00:14 Z | **Watchdog cleanup.** 5-minute checks, a served-request counter, refused GETs not counted, follows the server state. Not on the phone yet. |
 | [#245](https://github.com/ehoeve786/pocketpilot/pull/245) | `ddc7be7` | 2026-12-09 02:15 Z → 02:23 Z | **Repo-wide cleanup.** Shared `writeAtomically`, text-on-screen watch without a ticker, Home Assistant token read only on change, small dedups. Not on the phone yet. |
 | [#246](https://github.com/ehoeve786/pocketpilot/pull/246) | `ff0b4ff` | 2026-12-09 02:19 Z → 02:32 Z | **Flavor machinery removed.** `PolicyProfile`, `Flavor`, `Phase`, `Availability`, `FlavorModule` and the `sideload` flag deleted; Settings shows only the version. |
+| [#247](https://github.com/ehoeve786/pocketpilot/pull/247) | `219bc92` | 2026-12-09 03:48 Z → 03:56 Z | **Review follow-ups.** Cheaper `RuleStore.update`, front-app watch only while an app open/close rule is on, shared JSON argument readers. Not on the phone yet. |
+| [#248](https://github.com/ehoeve786/pocketpilot/pull/248) | `cdce720` | 2026-12-09 11:28 Z → 11:38 Z | **Local Android builds noted.** Docs only: the Builds environment builds Android modules locally once `ANDROID_HOME=/opt/android-sdk` is set. |
 
 Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the dependency work, #225 (2026-12-01 02:49 Z → 03:29 Z) and #227 (2026-12-01 03:50 Z → 04:07 Z), are also in AGENTS.md. Pacific times and merge SHAs for PocketPilot Bot are in the work log above. `HANDOFF.md` itself was first pushed to `main` on 2026-12-07 14:48 Z (`0f4b45d`).
 
@@ -59,7 +61,7 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 - The agent relay (TODO 10) is merged in [#238](https://github.com/ehoeve786/pocketpilot/pull/238) (`9144cf4`, 2026-12-08 20:19 Z). The review findings are fixed in [#241](https://github.com/ehoeve786/pocketpilot/pull/241) (`885d220`, merged 2026-12-08 20:51 Z); two open choices for the owner are under Open questions. The queue file `relay-queue.json` is created in the app's private storage when a message is posted.
 - **Launch crash after #238 (2026-12-08 20:24 Z):** relay token secret names with hyphens, which `KeystoreSecretStore` refuses, made every launch throw. Fixed in [#240](https://github.com/ehoeve786/pocketpilot/pull/240) (`d541639`). The owner installed its release APK (SHA-256 `6ecc7835…e9ef`) ≈20:42 Z; the app starts (pid 23536) and MCP answers.
 - [#239](https://github.com/ehoeve786/pocketpilot/pull/239) (`debug.threads`, TODO 11) is merged (`9670bde`).
-- [#246](https://github.com/ehoeve786/pocketpilot/pull/246) (flavor machinery removed) is merged (`ff0b4ff`). **In flight:** branch `claude/review-followups` with three of the seven remaining review findings (cheaper `RuleStore.update`, front-app watch only for app rules, shared JSON argument readers); the other four are left with reasons in AGENTS.md.
+- [#246](https://github.com/ehoeve786/pocketpilot/pull/246) (flavor machinery removed) is merged (`ff0b4ff`). The review follow-ups are merged in [#247](https://github.com/ehoeve786/pocketpilot/pull/247) (`219bc92`); the four findings left by choice are listed with reasons in AGENTS.md.
 - **On the phone:** the release APK of `main` at `f171119` (#243: GET `/mcp` refused, `SpinWatchdog`; SHA-256 `61185747…6d82`; R8 mapping artifact 16227576871 from the #243 CI run), installed by the owner ≈2026-12-08 23:12 Z (pid 29826). At 2 min 51 s it had 6.4 s CPU, port 8766 had only live connections, and the phone and Relay connectors worked. Earlier the same day: `885d220` (pid 7162), where the spin was found.
 - The owner restarted the app ≈2026-12-08 15:45 Z (new pid 23931) to clear a steady ~1.65-core load; see the finding below and TODO 11. After the restart the owner reported the phone charging faster than it drains, but the load came back on the #237 build within hours (see the finding).
 - **Local Android builds (2026-12-09):** this session's Builds environment builds `:app:assembleDebug` locally once `ANDROID_HOME=/opt/android-sdk` is set; see [AGENTS.md → Known issues](AGENTS.md#known-issues).
