@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-09 ≈21:10 Z**, this change (#252 merged: emulator tests in CI, on-device test list), written on `main` at `b09bebb`.
+**Last updated: 2026-12-09 ≈23:45 Z**, this change (handoff review: current build 0.1.637, closed TODOs 1 and 10, pending checks, new gotchas), written on `main` at `0751213`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -54,32 +54,27 @@ The full write-up of each change is in [AGENTS.md → Recent work](AGENTS.md#rec
 | [#251](https://github.com/ehoeve786/pocketpilot/pull/251) | `b270355` | 2026-12-09 18:51 Z → 18:58 Z | **Front app from application windows.** App open/close triggers ignore other apps' popups and bubbles, so the Uber Overlay rule denies Uber's bubble when DoorDash comes to the front. On the phone as 0.1.635; on-device check pending. |
 | [#252](https://github.com/ehoeve786/pocketpilot/pull/252) | `b09bebb` | 2026-12-09 20:38 Z → 21:03 Z | **Emulator tests in CI.** `app/src/androidTest` on an API 35 emulator (launch and setup, MCP server, a rule proposed, accepted and fired, a floating button); fifth CI check "Emulator tests"; the "On-device tests (PocketPilot)" list for the rest. Test-only; nothing to install. |
 
+Closed TODOs: **TODO 1** (Kotlin bump, done in #250 2026-12-09 12:59 Z; Hilt stayed 2.59) and **TODO 10** (agent relay, #238/#240/#241, live since 2026-12-08 21:05 Z; details under Current state and in AGENTS.md).
+
 Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the dependency work, #225 (2026-12-01 02:49 Z → 03:29 Z) and #227 (2026-12-01 03:50 Z → 04:07 Z), are also in AGENTS.md. Pacific times and merge SHAs for PocketPilot Bot are in the work log above. `HANDOFF.md` itself was first pushed to `main` on 2026-12-07 14:48 Z (`0f4b45d`).
 
 ### Current state
 
-- `main` is green in CI. The owner runs the release APK of #233 (build 605, `0.1.605`), confirmed on the phone 2026-12-07.
+- `main` is green in CI. **On the phone: 0.1.637** (release APK of #252, `main` at `b09bebb`), checked 2026-12-09 ≈21:05–21:10 Z with the [read] and some [screen] steps of "On-device tests (PocketPilot)" (see Results there).
+- **Install history:** 0.1.605 (#233, confirmed 2026-12-07) → #237 build ≈2026-12-08 16:15 Z → #240 ≈20:42 Z → #243 (`f171119`) ≈23:12 Z → 0.1.632 (#250) ≈2026-12-09 13:50 Z, smoke check passed → 0.1.635 (#251) ≈19:05 Z → 0.1.637 (#252). SHA-256s and pids for each are in AGENTS.md Recent work and the git history of this file.
 - No open PRs. Dependabot's [#226](https://github.com/ehoeve786/pocketpilot/pull/226) was closed 2026-12-09, replaced by [#250](https://github.com/ehoeve786/pocketpilot/pull/250) (TODO 1).
-- **On the phone (2026-12-09 ≈19:05 Z):** release APK 0.1.635 of #251 (`main` at `b270355`, built from #251's head `08afec9`; SHA-256 `8ff26a3e…f9dc`, same release key as 0.1.632), installed by the owner. Still to check: with Uber's bubble up over DoorDash the Uber Overlay rule does not run "opens"; switching Uber → DoorDash runs the deny branch once and the bubble goes; Floating Buttons still follow the delivery apps.
-- **Before that (2026-12-09 ≈13:50 Z):** release APK 0.1.632 of #250 (`main` at `540326e`, built from #250's head `25a72f7`; SHA-256 `e214c406…3e96`), installed by the owner. Smoke check passed (relayed by the Dispatcher session): version 0.1.632 confirmed; the app and privileged processes run, so Hilt 2.59 injection works at start; MCP and the Relay read work; a rule ran (floating buttons appeared). A `device.info` call from this session also answered.
-- [#237](https://github.com/ehoeve786/pocketpilot/pull/237) is merged (`cd39f27`, CI green). Its release APK (`pocketpilot-release` from CI run 48098603666, SHA-256 `74530f38…3b42`) was installed by the owner ≈2026-12-08 16:15 Z (new pid 11312).
 - **Relay live (2026-12-08 ≈21:05 Z):** claude.ai connector "Relay" at `https://pocketpilot-sm-s918w-1.tail5a9fb.ts.net/mcp?relay=1` and a Grok connector, both approved with **Allow relay only**. A message from each side on `bridge` was read by the other (seq 1–3, thread `relay-test`). The original Claude phone connector kept working. **Update 2026-12-09 ≈19:05 Z:** the owner removed the Grok relay connector (its relay-only grant showed as a second "Grok" chip on Home next to Grok's phone connector). Only the claude.ai Relay connector is left; nothing reads `grok-entry`'s mailbox now.
 - The agent relay (TODO 10) is merged in [#238](https://github.com/ehoeve786/pocketpilot/pull/238) (`9144cf4`, 2026-12-08 20:19 Z). The review findings are fixed in [#241](https://github.com/ehoeve786/pocketpilot/pull/241) (`885d220`, merged 2026-12-08 20:51 Z); two open choices for the owner are under Open questions. The queue file `relay-queue.json` is created in the app's private storage when a message is posted.
 - **Launch crash after #238 (2026-12-08 20:24 Z):** relay token secret names with hyphens, which `KeystoreSecretStore` refuses, made every launch throw. Fixed in [#240](https://github.com/ehoeve786/pocketpilot/pull/240) (`d541639`). The owner installed its release APK (SHA-256 `6ecc7835…e9ef`) ≈20:42 Z; the app starts (pid 23536) and MCP answers.
 - [#239](https://github.com/ehoeve786/pocketpilot/pull/239) (`debug.threads`, TODO 11) is merged (`9670bde`).
 - [#246](https://github.com/ehoeve786/pocketpilot/pull/246) (flavor machinery removed) is merged (`ff0b4ff`). The review follow-ups are merged in [#247](https://github.com/ehoeve786/pocketpilot/pull/247) (`219bc92`); the four findings left by choice are listed with reasons in AGENTS.md.
-- **On the phone:** the release APK of `main` at `f171119` (#243: GET `/mcp` refused, `SpinWatchdog`; SHA-256 `61185747…6d82`; R8 mapping artifact 16227576871 from the #243 CI run), installed by the owner ≈2026-12-08 23:12 Z (pid 29826). At 2 min 51 s it had 6.4 s CPU, port 8766 had only live connections, and the phone and Relay connectors worked. Earlier the same day: `885d220` (pid 7162), where the spin was found.
 - The owner restarted the app ≈2026-12-08 15:45 Z (new pid 23931) to clear a steady ~1.65-core load; see the finding below and TODO 11. After the restart the owner reported the phone charging faster than it drains, but the load came back on the #237 build within hours (see the finding).
 - **Local Android builds (2026-12-09):** this session's Builds environment builds `:app:assembleDebug` locally once `ANDROID_HOME=/opt/android-sdk` is set; see [AGENTS.md → Known issues](AGENTS.md#known-issues).
 - **Kotlin 2.4.21 (2026-12-09):** merged in [#250](https://github.com/ehoeve786/pocketpilot/pull/250) (`540326e`) with KSP 2.3.15 and AGP 9.5.3; alert #48 closes when Dependabot rescans `main`. Smoke check passed on 0.1.632.
 - **Dependabot (2026-12-09):** #57 Guava (high) fixed by [#249](https://github.com/ehoeve786/pocketpilot/pull/249) (`d3c5fd3`); #48 Kotlin (medium) fixed by [#250](https://github.com/ehoeve786/pocketpilot/pull/250) (`540326e`); #15, #36, #37 logback via ktlint (low) dismissed by the owner as "vulnerable code not used".
 - **Front-app fix (2026-12-09):** merged in [#251](https://github.com/ehoeve786/pocketpilot/pull/251) (`b270355`) and installed as 0.1.635; the on-device check is listed under On the phone. Cause and change: AGENTS.md Recent work.
 - **Emulator tests (2026-12-09):** merged in [#252](https://github.com/ehoeve786/pocketpilot/pull/252) (`b09bebb`); all seven pass on CI's API 35 emulator. The phone-only checks are "On-device tests (PocketPilot)" below; none run yet.
-- Needs checking on device (also in "On-device tests (PocketPilot)"):
-  - #232: `device.battery_usage` should mark PocketPilot "likely overcounted".
-  - #230: floating buttons step aside for the shade; text rules still fire; open and close rules fire once per visit.
-  - #233: the checks listed at the end of its AGENTS.md section.
-  - #237: a stopwatch floating text still starts, pauses and resets; an SSH rule with Live output stopped mid-command leaves no redraw running.
+- Earlier PRs' on-device checks (#230, #232, #233, #237) are in "On-device tests (PocketPilot)" → "Pending checks from earlier PRs".
 
 ### `device.battery_usage` design
 
@@ -147,7 +142,7 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
 
 ### Known bugs and gotchas
 
-- **Cloud sessions cannot build Android modules.** `dl.google.com` is blocked, and Maven Central and the Gradle plugin portal often return HTTP 429. Even `:core:tools:test` failed locally because plugins couldn't be resolved. Rely on CI, and push early.
+- **Android builds depend on the environment.** The Builds environment builds Android modules locally once `ANDROID_HOME=/opt/android-sdk` is set (see AGENTS.md Known issues). Other cloud environments cannot reach `dl.google.com`, and Maven Central and the Gradle plugin portal can return HTTP 429, so there even `:core:tools:test` may fail to resolve plugins: rely on CI and push early.
 - **ktlint (`ktlint_official`) runs first in CI**, and a violation stops it before the unit tests. Run `./gradlew ktlintFormat` where Gradle works. Rules that tripped up recent PRs:
   - In a `when`, if any branch is multiline (a comment counts), put blank lines between all branches.
   - If one `when` branch body has braces or spans several lines, every branch needs braces.
@@ -160,18 +155,22 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
 - **Accessibility events from our own overlays** (`TYPE_ACCESSIBILITY_OVERLAY` windows) must never be taken as the front app; see #229.
 - **`RuleStore`** saves history-only changes up to 2 s late. Call `flush()` before anything that reads the file directly.
 - The repo setting "Automatic dependency submission" must stay **Disabled**; see AGENTS.md Known issues.
+- **`device.battery_usage` can outlast its own timeout.** The tool timeout is 65 s, but the worst case is the stats read (45 s) + the package list (15 s) + the parallel checks (18 s). The checks are optional and fail soft, but a slow first read can still time out the call. Not changed yet; lower `STATS_TIMEOUT_MS` or raise `timeoutMs` if it happens.
+- **`top` time formats:** TIME+ is minutes:seconds (`315:47.56` is about 5.3 h), ETIME is `[[dd-]hh:]mm:ss`. `BatteryUsage.clockSeconds` handles both.
+- **Checkin `pr` lines** include a `"*wakelock*"` pseudo-process under some uids; skip it when mapping processes to apps (TODO 2).
+- **GitHub API scope:** per-repo `gh api` calls reach only the repos attached to the session, but `gh api -X GET search/issues -f q='user:ehoeve786 is:pr …'` searches all the owner's repos (useful for cross-repo times).
+- **No force-push.** It is refused in these sessions. After a squash merge deletes the remote branch, reset the session branch to `origin/main` and push it with a plain `git push -u`.
 
 ### TODO
 
-1. *(raised 2026-12-01 03:33 Z; done 2026-12-09 12:59 Z)* **Kotlin bump — done in [#250](https://github.com/ehoeve786/pocketpilot/pull/250)** (`540326e`): Kotlin 2.4.21, KSP 2.3.15, AGP 9.5.3, new checksums; #226 closed. Hilt was **not** bumped: 2.59 compiled against Kotlin 2.4 metadata and all tests passed, contrary to the earlier guess that it needs 2.60.x.
-   - On-device smoke check passed 2026-12-09 on 0.1.632 (see Current state).
+1. *(closed)* Kotlin bump: done in #250, see Done.
 
 2. *(raised ≈2026-12-05 20:00 Z)* **Optional: fold isolated uids into `device.battery_usage`.** `BatteryUsage.uid()` drops "u0iNN" lines (isolated processes such as WebView renderers and app zygotes) because the dump doesn't say which app owns them. To fold them in:
    - Map isolated uid → host uid from a source the allowlist accepts, such as `dumpsys activity processes` (isolated entries name their host package), or the `pr` process names in the checkin output.
    - Add the mAh to the host app and mention it, e.g. "incl. 3.2 mAh in isolated processes".
    - First check whether batterystats on Android 17 already attributes isolated CPU to the host. If it does, folding would double count.
 3. *(raised 2026-12-05 22:43 Z, at the #232 merge)* **Optional: tune the #232 thresholds** (300 s, 10×, 60 s) against the owner's phone over a full charge cycle.
-4. *(raised at each merge: #230 2026-12-04 17:33 Z, #232 2026-12-05 22:43 Z, #233 2026-12-06 22:00 Z)* **Check the open on-device items** listed under Current state.
+4. *(raised at each merge: #230 2026-12-04 17:33 Z, #232 2026-12-05 22:43 Z, #233 2026-12-06 22:00 Z, #237 2026-12-08 15:59 Z)* **Run the earlier PRs' on-device checks**: now in "On-device tests (PocketPilot)" → "Pending checks from earlier PRs".
 5. *(raised ≈2026-12-05 20:00 Z)* **Optional: Samsung bug report on the batterystats counters,** with the evidence above. Get a `dumpsys batterystats --checkin` and `top` pair a few minutes apart, plus a counter that survives a full charge.
 6. *(raised ≈2026-12-07 14:46 Z, relayed by the Dispatcher session)* **Screen-off drain** was about 92 mAh/h against a baseline of about 65. Re-measure with #233 installed, using `device.battery_usage` and the screen-off drain in `dumpsys batterystats`, before looking for more. Also check that the Tesla app's Bluetooth reconnects stay at 0 (see Device state).
 7. *(raised ≈2026-12-07 14:45 Z, from the Dispatcher's diagnostics)* **Cap `PrivilegedService.run()` output.** `run()` (`capability/shizuku/.../PrivilegedService.kt`, the `pp-output` reader) reads a command's whole output with `readText()` before callers trim it. It is used by `dumpPackage` (then `AppAdminParsers.trimDump`, 200,000 characters), `appOps`, `startIntent` and the settings commands. It runs in the privileged process (uid 2000), not the app.
@@ -184,19 +183,7 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
 9. *(raised ≈2026-12-07 14:45 Z)* **Explain the transient memory spike.** On 2026-12-07 the app (pid 30881) went from RES 190M to 569M, with SHR 106M to 451M, during a `top` call after large `adb.logs`/`dumpsys` calls, then back to 181M within minutes. Java heap stayed small (41 MB used). Command output is filtered and capped at 60,000 characters in the privileged process, so the app never holds a whole log.
    - Next time it happens, capture `dumpsys meminfo app.pocketpilot.oss` and, if allowed, the process's `smaps_rollup` while it is high, through `adb.query`.
    - Accepted when: the mapping that grows is named (a file, `ashmem`, graphics, or binder) and either a fix is filed here or it is recorded as harmless.
-10. *(raised 2026-12-07, merged in #238 2026-12-08 20:19 Z, working end to end 2026-12-08 21:05 Z)* **Inter-agent message relay.** `agent.post` and `agent.read` are on the MCP server. The queue is `relay-queue.json` in app-private storage (the same kind of file as the OAuth store; the app still has no database). Two credentials, `claude-dispatcher` and `grok-entry`, can only post and read. The sender is the credential, not the message body. Each reads its own mailbox plus named channels (`bridge` by default). A cursor is stored so a poll does not repeat messages. `wait_ms` waits only while that request is open (at most 20 s). No timer runs when nobody is polling. A webhook out is not built.
-   - Settings → Token and security shows both tokens. Revoke stops the old token at once. New token issues another.
-   - Claude Code uses the `claude-dispatcher` bearer with `claude mcp add --scope local` in the dispatcher directory only. That entry is stored in the user profile for that directory, not in the git worktree. A git worktree is another directory, so it does not get the entry. Do not use `--scope project` (that writes `.mcp.json`, now gitignored) or `--scope user` (every project). Kepler is GitKraken's local orchestrator and is not in this repo. Whether Kepler copies MCP config into worker worktrees is unverified; check `claude mcp list` in a worker directory and confirm `pocketpilot-relay` is absent.
-   - From a computer, the URL is the phone's tailnet or public `https://<host>/mcp`, not the phone's `127.0.0.1`. The relay bearers work on that remote port. The local phone token still does not.
-   - **claude.ai refuses a second connector with a URL it already has.** Add the relay connector at the same address plus a query, such as `…/mcp?relay=1`; the server routes by path and ignores the query. Grok can use `…/mcp?relay=grok`. That worked on 2026-12-08.
-   - Every Claude session with the relay connector posts and reads as `claude-dispatcher` and shares its read positions: a default read in one session moves them for the others. Read with `since=0` to see everything.
-   - Grok's custom connector: OAuth to that same URL, then on the phone tap **Allow relay only** (not Allow). That grant is `grok-entry` and cannot control the phone. Remove it under Connected apps. Whether grok.com accepts a static bearer header is unconfirmed; the `grok-entry` bearer is there if it does.
-   - **2026-12-09:** the owner removed the Grok relay grant; the `grok-entry` side is unused until it is added again.
-   - The designated Grok bot is the only Grok side of this relay. It fans out to other Grok bots on its own. Those bots do not get a PocketPilot credential.
-   - On-device checks, after this is installed: both tools show for a relay token and `device.info` does not; a post from one side is read once by the other and not by the sender; a message on channel `bridge` is read by both; revoking a token makes the next call fail; with no client polling, the app gains no new repeating wakeups.
-   - Done on the phone 2026-12-08: both connectors connect as relay-only, and a `bridge` post from each side is read by the other. Still to check: revoking a token stops the next call; no new wakeups while nobody polls.
-   - Neither side is told about a new message; each reads only when prompted or on its own schedule.
-   - Accepted when: the checks above pass on the phone and CI is green. Unit tests already cover the round trip, mailbox isolation, shared channel, caps, session binding, and relay tokens being refused for a phone tool.
+10. *(closed: merged in #238 2026-12-08 20:19 Z, live 21:05 Z)* **Inter-agent message relay**: see Done. Its setup notes are under "Agent relay (reference)" below; its two remaining phone checks (revoking a token stops the next call; no new wakeups while nobody polls) are in "Pending checks from earlier PRs".
 
 11. *(raised 2026-12-08 15:50 Z, cause found 22:45 Z, passed 2026-12-09 ≈13:45 Z)* **Busy Default-pool threads: Ktor CIO selector spin** (finding above). Fixed in [#243](https://github.com/ehoeve786/pocketpilot/pull/243) (`f171119`, merged 2026-12-08 23:08 Z, on the phone since ≈23:12 Z):
    - `McpAuth` answers an authenticated GET on `/mcp` with 405 (`Allow: POST, DELETE`). PocketPilot sends no server-initiated messages (`listChanged = false`), and streamable HTTP lets a server refuse the GET stream; clients then use POST only. A GET without a token still gets the 401 that starts sign-in.
@@ -249,6 +236,14 @@ What the emulator job cannot cover, checked on the owner's phone (SM-S918W, Andr
 
 19. **[read]** From claude.ai, the phone connector answers `device.info`, and the Relay connector's `agent.read` answers (claude-dispatcher). The Grok relay connector was removed on 2026-12-09; skip its side.
 
+**Pending checks from earlier PRs** (from TODO 4 and TODO 10; mark them in Results when run)
+
+- #230 **[owner]**: floating buttons step aside when the notification shade is pulled down; text-on-screen rules still fire; app open/close rules fire once per visit, about 0.4 s after the switch.
+- #232 **[read]**: `device.battery_usage` marks PocketPilot "likely overcounted" while the Samsung counters are inflated (see the finding above). A normal app such as DoorDash should not be flagged.
+- #233 **[read]/[screen]**: the checks at the end of its AGENTS.md section (Tailscale reconnect after airplane mode, text rule after leaving an app and coming back, battery level rule on its next crossing, privileged process exits after an update, countdown restarts with its stopwatch, app open/close rules).
+- #237 **[screen]**: a stopwatch floating text still starts, pauses and resets; an SSH rule with Live output stopped mid-command leaves no redraw running.
+- Relay (#238) **[owner]**: revoking a relay token (Settings → Token and security) makes its next call fail; with no client polling, the app gains no new repeating wakeups.
+
 **Results**
 
 - **2026-12-09 ≈21:05 Z, 0.1.637 (#252), [read] steps, run by Claude through the PocketPilot connector, phone charging at 100%:**
@@ -273,7 +268,26 @@ What the emulator job cannot cover, checked on the owner's phone (SM-S918W, Andr
 
 ### Open questions for the owner
 
-- Which of the optional TODOs (2, 3, 5) are worth doing? TODO 10 is built and waiting on review, not on a decision to start.
+- Which of the optional TODOs (2, 3, 5) are worth doing?
+- The two agent-relay choices noted under Current state (from the #241 review), if still undecided.
+
+### Agent relay (reference)
+
+Set-up and behaviour of the relay from TODO 10 (closed), kept for agents that use it:
+
+`agent.post` and `agent.read` are on the MCP server. The queue is `relay-queue.json` in app-private storage (the same kind of file as the OAuth store; the app still has no database). Two credentials, `claude-dispatcher` and `grok-entry`, can only post and read. The sender is the credential, not the message body. Each reads its own mailbox plus named channels (`bridge` by default). A cursor is stored so a poll does not repeat messages. `wait_ms` waits only while that request is open (at most 20 s). No timer runs when nobody is polling. A webhook out is not built.
+- Settings → Token and security shows both tokens. Revoke stops the old token at once. New token issues another.
+- Claude Code uses the `claude-dispatcher` bearer with `claude mcp add --scope local` in the dispatcher directory only. That entry is stored in the user profile for that directory, not in the git worktree. A git worktree is another directory, so it does not get the entry. Do not use `--scope project` (that writes `.mcp.json`, now gitignored) or `--scope user` (every project). Kepler is GitKraken's local orchestrator and is not in this repo. Whether Kepler copies MCP config into worker worktrees is unverified; check `claude mcp list` in a worker directory and confirm `pocketpilot-relay` is absent.
+- From a computer, the URL is the phone's tailnet or public `https://<host>/mcp`, not the phone's `127.0.0.1`. The relay bearers work on that remote port. The local phone token still does not.
+- **claude.ai refuses a second connector with a URL it already has.** Add the relay connector at the same address plus a query, such as `…/mcp?relay=1`; the server routes by path and ignores the query. Grok can use `…/mcp?relay=grok`. That worked on 2026-12-08.
+- Every Claude session with the relay connector posts and reads as `claude-dispatcher` and shares its read positions: a default read in one session moves them for the others. Read with `since=0` to see everything.
+- Grok's custom connector: OAuth to that same URL, then on the phone tap **Allow relay only** (not Allow). That grant is `grok-entry` and cannot control the phone. Remove it under Connected apps. Whether grok.com accepts a static bearer header is unconfirmed; the `grok-entry` bearer is there if it does.
+- **2026-12-09:** the owner removed the Grok relay grant; the `grok-entry` side is unused until it is added again.
+- The designated Grok bot is the only Grok side of this relay. It fans out to other Grok bots on its own. Those bots do not get a PocketPilot credential.
+- On-device checks, after this is installed: both tools show for a relay token and `device.info` does not; a post from one side is read once by the other and not by the sender; a message on channel `bridge` is read by both; revoking a token makes the next call fail; with no client polling, the app gains no new repeating wakeups.
+- Done on the phone 2026-12-08: both connectors connect as relay-only, and a `bridge` post from each side is read by the other. Still to check: revoking a token stops the next call; no new wakeups while nobody polls.
+- Neither side is told about a new message; each reads only when prompted or on its own schedule.
+- Accepted when: the checks above pass on the phone and CI is green. Unit tests already cover the round trip, mailbox isolation, shared channel, caps, session binding, and relay tokens being refused for a phone tool.
 
 ### Device state
 
@@ -292,7 +306,7 @@ These phone settings were changed during the battery work, through PocketPilot o
 - **Formatting:** `./gradlew ktlintFormat`, then `./gradlew ktlintCheck`.
 - **Module rules:** `./gradlew checkModuleGraph`, which enforces spec section 2. Update `ModuleGraphRules` and its test when adding a rule.
 - **CI** (GitHub Actions, on each PR) has 5 checks:
-  - "Lint, tests, module graph, all flavors": ktlint, unit tests and the module graph.
+  - "Lint, tests, module graph": ktlint, unit tests and the module graph.
   - "Android lint and debug APK": artifact `pocketpilot-oss-debug`.
   - "Signed release APK": artifact `pocketpilot-release`.
   - "Submit the Gradle dependency graph".

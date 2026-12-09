@@ -17,7 +17,7 @@ permissions:
 # comes from the Gradle build cache that main writes, unless the pull request changed Go code.
 jobs:
   checks:
-    name: Lint, tests, module graph, all flavors
+    name: Lint, tests, module graph
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
