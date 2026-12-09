@@ -2,7 +2,9 @@
 
 ## Unreleased
 
+- Docs: AGENTS.md and HANDOFF.md record #249 as merged and the logback alerts as dismissed.
 - Build: Kotlin 2.4.21 (clears Dependabot alert GHSA-r937-wjx7-w2jp in the Kotlin build cache), KSP 2.3.15 and Android Gradle Plugin 9.5.3, bumped together. Build tooling only; no app behaviour change intended.
+- Build: Guava on the build classpath is forced to 33.7.2-jre to clear a high-severity Dependabot alert (GHSA-xxph-c9ww-hj94). Not in the app.
 - Less work per automation run: saving a run or a variable no longer reprocesses every rule's credentials. The app open/close watch runs only while a rule uses it. Tool argument parsing is shared.
 - Docs: AGENTS.md records #246 as merged.
 - Docs: AGENTS.md and HANDOFF.md record #245 as merged.
