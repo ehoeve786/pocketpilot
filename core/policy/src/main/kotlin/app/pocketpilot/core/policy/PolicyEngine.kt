@@ -1,5 +1,6 @@
 package app.pocketpilot.core.policy
 
+import app.pocketpilot.core.common.Clock
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
@@ -81,7 +82,7 @@ class PolicyEngine(
     private val clientsStopped: () -> Boolean = { false },
     /** The owner's Allow, Ask or Block per tool; null keeps every tool at its tier's default. */
     private val toolModes: ToolModes? = null,
-    private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val clock: Clock = Clock.System,
 ) {
     private val confirmedSensitive = HashMap<SessionId, MutableSet<String>>()
 
@@ -296,7 +297,7 @@ class PolicyEngine(
     ): Boolean {
         dropIdle()
         val confirmed = confirmedSensitive[id] ?: return false
-        lastUsed[id] = nowMillis()
+        lastUsed[id] = clock.nowMillis()
         return tool in confirmed || confirmationKey(tool, detail) in confirmed
     }
 
@@ -310,12 +311,12 @@ class PolicyEngine(
 
     private fun confirmed(id: SessionId): MutableSet<String> {
         dropIdle()
-        lastUsed[id] = nowMillis()
+        lastUsed[id] = clock.nowMillis()
         return confirmedSensitive.getOrPut(id) { HashSet() }
     }
 
     private fun dropIdle() {
-        val cutoff = nowMillis() - SESSION_IDLE_MS
+        val cutoff = clock.nowMillis() - SESSION_IDLE_MS
         lastUsed.filterValues { it < cutoff }.keys.forEach(::endSession)
     }
 

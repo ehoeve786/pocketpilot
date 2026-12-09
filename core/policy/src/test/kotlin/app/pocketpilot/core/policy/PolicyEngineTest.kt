@@ -44,7 +44,7 @@ class PolicyEngineTest {
         leaveDeniedApp = leave,
         indicator = { acting += it.principal },
         clientsStopped = { stopped },
-        nowMillis = { now },
+        clock = Clock { now },
     )
 
     private fun spec(

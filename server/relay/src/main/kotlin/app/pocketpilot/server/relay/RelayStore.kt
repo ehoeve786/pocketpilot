@@ -1,12 +1,10 @@
 package app.pocketpilot.server.relay
 
+import app.pocketpilot.core.common.writeAtomically
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.io.File
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.util.logging.Logger
 
 /** One stored message. [mailbox] is the recipient credential; [channel] is a shared name. One of them is set. */
@@ -70,14 +68,5 @@ class FileRelayStore(
                 RelayState()
             }
 
-    override fun save(state: RelayState) {
-        file.parentFile?.mkdirs()
-        val temp = File(file.parentFile, file.name + ".tmp")
-        temp.writeText(json.encodeToString(RelayState.serializer(), state))
-        try {
-            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
-    }
+    override fun save(state: RelayState) = writeAtomically(file, json.encodeToString(RelayState.serializer(), state))
 }

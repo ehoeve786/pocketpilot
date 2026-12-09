@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-09 ≈00:00 Z**, this change (/simplify of #243: request counter, 5-minute watchdog checks, watchdog follows the server state), written on branch `claude/simplify-spin-watchdog` from `main` at `2554150`.
+**Last updated: 2026-12-09 ≈00:45 Z**, this change (repo-wide cleanup; #244 merged as `a945311`), written on branch `claude/simplify-repo-wide` from `main` at `a945311`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -44,6 +44,7 @@ The full write-up of each change is in [AGENTS.md → Recent work](AGENTS.md#rec
 | [#241](https://github.com/ehoeve786/pocketpilot/pull/241) | `885d220` | 2026-12-08 20:38 Z → 20:51 Z | **Relay review fixes.** Per-stream read positions, stale positions after a reset start over, session bindings only on initialize, 404 on a credential mismatch, relay and phone grants kept apart. |
 | [#242](https://github.com/ehoeve786/pocketpilot/pull/242) | `60d424c` | 2026-12-08 20:56 Z → 21:02 Z | **R8 mapping artifact.** CI uploads `mapping.txt` with the release APK, so release stacks can be decoded. |
 | [#243](https://github.com/ehoeve786/pocketpilot/pull/243) | `f171119` | 2026-12-08 23:00 Z → 23:08 Z | **MCP server selector spin (the background drain).** GET `/mcp` gets 405; `SpinWatchdog` restarts the server engine after 10 busy minutes with no request and no automation run. |
+| [#244](https://github.com/ehoeve786/pocketpilot/pull/244) | `a945311` | 2026-12-09 00:06 Z → 00:14 Z | **Watchdog cleanup.** 5-minute checks, a served-request counter, refused GETs not counted, follows the server state. Not on the phone yet. |
 
 Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the dependency work, #225 (2026-12-01 02:49 Z → 03:29 Z) and #227 (2026-12-01 03:50 Z → 04:07 Z), are also in AGENTS.md. Pacific times and merge SHAs for PocketPilot Bot are in the work log above. `HANDOFF.md` itself was first pushed to `main` on 2026-12-07 14:48 Z (`0f4b45d`).
 

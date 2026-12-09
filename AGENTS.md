@@ -188,6 +188,18 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
+### Unmerged — repo-wide cleanup (branch `claude/simplify-repo-wide`)
+
+Small, behaviour-preserving fixes from a repo-wide /simplify review (reuse, simplification, efficiency, altitude):
+
+- `core/common` `writeAtomically(file, text)` replaces three identical temp-file-and-atomic-move copies in `FileOAuthStore`, `FileRelayStore` and `AgentProfile`. `RuleStore` keeps its own write, which syncs to disk. Test: `AtomicFileTest`.
+- `PolicyEngine` takes `Clock` like the rest of `core/policy` instead of a raw `() -> Long`.
+- `HomeAssistant.available` recomputes only when the Home Assistant address or token changes, not on every rule-store change (each recompute read and decrypted the token through the Keystore twice).
+- The "text on screen" watch checks, then waits a period, instead of `sample(period)`: `sample` kept a ticker waking the process every period all day, screen off included, while any text rule was on.
+- `RuleStore.secretKey` uses a compiled `Regex` constant; `SettingCommands.isSet` replaces three copies of the "set and not 0" test; `A11yOverlay` uses one `Context.dp`; `DeviceInfoTool` uses `schema()`.
+
+Larger findings from the same review, not done here: removing the leftover flavor machinery (`PolicyProfile`/`Flavor`/`Availability`, the always-true `sideload` flag); one shared screen-on state; publishing the front app from application windows only; a policy-filtered notification source; cheaper `RuleStore.update`; `RuleStore` load off the main thread at start; starting the front-app watch only for app open/close rules; shared JSON argument helpers across tool modules.
+
 ### [#243](https://github.com/ehoeve786/pocketpilot/pull/243) — MCP server selector spin (`f171119`)
 
 The background CPU drain (about 1.5 cores on `DefaultDispatcher` workers) was Ktor's CIO selector loop spinning in the MCP server: `ActorSelectorManager.select` → `yield()` → re-dispatch on `Dispatchers.IO`, found with `debug.threads` and the R8 mapping, confirmed by restarting only the server (CPU 164% → idle). See HANDOFF.md TODO 11.
@@ -196,6 +208,8 @@ The background CPU drain (about 1.5 cores on `DefaultDispatcher` workers) was Kt
 - `McpHttpServer.requestCount()` (authenticated requests served; a refused GET is not counted) and `restart()` (same ports).
 - `SpinWatchdog` (`server/http`), run by `PocketPilotService` while `serverState` is Running, checking every 5 minutes: restarts the server engine after 10 minutes at 0.5 core or more with no automation run and no MCP request. Runs call tools through the dispatcher, not HTTP, so a restart never touches them, and the watchdog does not count during one.
 - Tests: `McpSessionBindingTest`, `SpinWatchdogTest`.
+
+[#244](https://github.com/ehoeve786/pocketpilot/pull/244) (`a945311`) simplified it: the watchdog checks every 5 minutes, counts served requests (`requestCount()`) instead of keeping a timestamp, ignores refused GETs, and follows `serverState`.
 
 Needs an on-device check: AI clients (Claude, the relay, Grok) still connect and call tools; CPU stays low over a day.
 

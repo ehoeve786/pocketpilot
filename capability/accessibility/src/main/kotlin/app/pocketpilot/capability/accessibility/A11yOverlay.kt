@@ -1,5 +1,6 @@
 package app.pocketpilot.capability.accessibility
 
+import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
@@ -62,9 +63,7 @@ object A11yOverlay {
             // A pill left from an earlier service would stay beside the new one, with its old stop button still live.
             shown?.let { old -> runCatching { manager.removeView(old) } }
             shown = null
-            val dp = { value: Int ->
-                TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), service.resources.displayMetrics).toInt()
-            }
+            val dp = service::dp
             val message =
                 TextView(service).apply {
                     this.text = text
@@ -155,9 +154,7 @@ object A11yOverlay {
         main.post {
             removeButtons()
             val manager = service.getSystemService(WindowManager::class.java)
-            val dp = { value: Int ->
-                TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), service.resources.displayMetrics).toInt()
-            }
+            val dp = service::dp
             buttons.forEachIndexed { index, button ->
                 val view =
                     TextView(service).apply {
@@ -319,3 +316,7 @@ object A11yOverlay {
     private const val ICON_DP = 24
     private const val ICON_SMALL_DP = 16
 }
+
+/** [value] density-independent pixels in this context's pixels. */
+private fun Context.dp(value: Int): Int =
+    TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).toInt()
