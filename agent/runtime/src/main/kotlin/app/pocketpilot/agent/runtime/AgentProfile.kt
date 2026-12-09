@@ -1,5 +1,6 @@
 package app.pocketpilot.agent.runtime
 
+import app.pocketpilot.core.common.writeAtomically
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -10,8 +11,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
 /** The provider families the agent can talk to (spec section 9, Adapters). */
 @Serializable
@@ -181,18 +180,3 @@ private val json =
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
-
-private fun writeAtomically(
-    file: File,
-    text: String,
-) {
-    file.parentFile?.mkdirs()
-    val tmp = File(file.parentFile, "${file.name}.tmp")
-    tmp.writeText(text)
-    // Replaces the live file in one step. The fallback is only for a file system without atomic moves.
-    try {
-        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-    } catch (e: java.nio.file.AtomicMoveNotSupportedException) {
-        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
-    }
-}

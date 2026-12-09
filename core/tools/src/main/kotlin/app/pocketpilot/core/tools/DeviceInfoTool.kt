@@ -14,7 +14,6 @@ import app.pocketpilot.core.model.ToolSpec
 import app.pocketpilot.core.orchestrator.ToolHandler
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
 
 /** `device.info`: model, Android version, screen, battery and network (spec section 5). */
 class DeviceInfoTool(
@@ -27,7 +26,7 @@ class DeviceInfoTool(
             description =
                 "Returns the phone's manufacturer, model, Android version, screen size in pixels, " +
                     "battery level and charging state, and network connection. Takes no arguments.",
-            inputSchema = Json.parseToJsonElement("""{"type":"object","properties":{},"additionalProperties":false}""").jsonObject,
+            inputSchema = schema("""{"type":"object","properties":{},"additionalProperties":false}"""),
             riskTier = RiskTier.READ,
             requiredScopes = setOf(Scope.DEVICE_READ),
             annotations = ToolAnnotations(readOnly = true, idempotent = true),

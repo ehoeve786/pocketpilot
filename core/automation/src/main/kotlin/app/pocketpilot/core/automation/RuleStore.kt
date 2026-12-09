@@ -383,7 +383,7 @@ class RuleStore(
      * A lowercase name of letters, digits and underscores only, the form the secret store accepts. Rule ids are ULIDs,
      * which are uppercase, so they are lowercased here.
      */
-    private fun String.secretKey(): String = lowercase().replace(Regex("[^a-z0-9_]"), "_")
+    private fun String.secretKey(): String = lowercase().replace(NOT_SECRET_KEY_CHAR, "_")
 
     /** Hex digits of the name's bytes: unique for each name, and safe in a secret store key. */
     private fun String.hex(): String = encodeToByteArray().joinToString("") { "%02x".format(it) }
@@ -412,6 +412,8 @@ class RuleStore(
     }
 
     companion object {
+        private val NOT_SECRET_KEY_CHAR = Regex("[^a-z0-9_]")
+
         /** Marks a parameter whose value is kept in the secret store; the rest of it is the secret's name. */
         const val SECRET_REF = "@secret:"
 

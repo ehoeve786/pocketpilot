@@ -46,11 +46,11 @@ import app.pocketpilot.core.automation.appsOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.TimeZone
@@ -426,7 +426,6 @@ class TriggerSources(
      * "Text appears on screen": checks the front window's text at most every [screenReadMillis] while it changes. Waiting
      * for the screen to go quiet instead never fired in apps that redraw all the time, such as a driver app's live map.
      */
-    @OptIn(FlowPreview::class)
     private fun watchScreenText(
         texts: Set<String>,
         apps: Set<String>?,
@@ -449,24 +448,31 @@ class TriggerSources(
                 var shown = emptySet<String>()
                 var lastPackage: String? = null
                 var first = true
-                A11yBridge.changeCount.sample(period).collect {
+
+                fun readScreen() {
                     // The screen is off: nothing new can be read, and a map left in front would keep this searching.
-                    if (!context.getSystemService(PowerManager::class.java).isInteractive) return@collect
+                    if (!context.getSystemService(PowerManager::class.java).isInteractive) return
                     // Another app redrawing (a video, a map no rule names) leaves nothing new to find in front.
                     // The first check of a new watch reads whatever is in front now.
                     val changed = A11yBridge.screenTextMayHaveChanged(readable)
-                    if (!changed && !first) return@collect
+                    if (!changed && !first) return
                     first = false
-                    val (pkg, now) = A11yBridge.frontWindowMatches(texts, wanted = readable) ?: return@collect
+                    val (pkg, now) = A11yBridge.frontWindowMatches(texts, wanted = readable) ?: return
                     if (pkg != lastPackage) {
                         shown = emptySet()
                         lastPackage = pkg
                     }
-                    if (pkg == context.packageName || hidden(pkg)) return@collect
+                    if (pkg == context.packageName || hidden(pkg)) return
                     (now.keys - shown).forEach { wanted ->
                         emit(TriggerEvent("screen.text", mapOf("text" to now.getValue(wanted).take(MAX_EXTRA_VALUE), "package" to pkg)))
                     }
                     shown = now.keys
+                }
+                // At most one check per period, and none while nothing changes: sample() would keep a ticker waking the
+                // phone every period, screen off included, even with no content events arriving.
+                A11yBridge.changeCount.collect {
+                    readScreen()
+                    delay(period)
                 }
             }
         screenText = key to job

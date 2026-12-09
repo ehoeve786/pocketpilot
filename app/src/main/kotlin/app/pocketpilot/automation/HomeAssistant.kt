@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -68,7 +70,9 @@ class HomeAssistant(
 
     /** True once the address and a token are set; until then the `home.*` tools say how to set it up. */
     override val available: StateFlow<Boolean> =
-        combine(store.data, tokenChanges) { _, _ -> configured }.stateIn(scope, SharingStarted.Eagerly, configured)
+        // Only the address and the token matter; a run or a variable change must not read the token from the Keystore again.
+        combine(store.data.map { it.settings.homeAssistantUrl }.distinctUntilChanged(), tokenChanges) { _, _ -> configured }
+            .stateIn(scope, SharingStarted.Eagerly, configured)
 
     fun saveToken(token: String) {
         if (token.isBlank()) secrets.remove(TOKEN) else secrets.put(TOKEN, token.trim())

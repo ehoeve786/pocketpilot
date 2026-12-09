@@ -36,7 +36,7 @@ internal class SettingCommands(
 
             // zen_mode: 0 off; 1 priority only, 2 total silence, 3 alarms only.
             SettingKey.DND -> {
-                if (setting("global", "zen_mode").let { it.isNotEmpty() && it != "0" && it != "null" }) ON else OFF
+                onOff(isSet("global", "zen_mode"))
             }
 
             SettingKey.BRIGHTNESS -> {
@@ -66,7 +66,7 @@ internal class SettingCommands(
             }
 
             SettingKey.LOCATION -> {
-                onOff(setting("secure", "location_mode").let { it.isNotEmpty() && it != "0" && it != "null" })
+                onOff(isSet("secure", "location_mode"))
             }
 
             SettingKey.BATTERY_SAVER -> {
@@ -74,7 +74,7 @@ internal class SettingCommands(
             }
 
             SettingKey.STAY_AWAKE -> {
-                onOff(setting("global", "stay_on_while_plugged_in").let { it.isNotEmpty() && it != "0" && it != "null" })
+                onOff(isSet("global", "stay_on_while_plugged_in"))
             }
 
             SettingKey.SCREEN_TIMEOUT -> {
@@ -205,6 +205,12 @@ internal class SettingCommands(
     }
 
     private fun onOff(on: Boolean) = if (on) ON else OFF
+
+    /** True when the setting has a value other than 0: a mode such as Do Not Disturb or location is on. */
+    private fun isSet(
+        namespace: String,
+        name: String,
+    ): Boolean = setting(namespace, name).let { it.isNotEmpty() && it != "0" && it != "null" }
 
     private fun stream(key: SettingKey): String =
         when (key) {
