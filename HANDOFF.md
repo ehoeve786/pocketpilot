@@ -264,6 +264,12 @@ What the emulator job cannot cover, checked on the owner's phone (SM-S918W, Andr
   - 15 pass: the Courier rule's last 10 runs all ended OK; the closest two started 10 s apart, none within a second.
   - 17 skipped: no battery crossing reported.
   - 19 partly: the phone connector answers. The Relay `agent.read` was not called, because every Claude session shares its read positions and a read here would move the Dispatcher's.
+- **2026-12-09 ≈21:10 Z (14:10 MST), 0.1.637, [screen] steps 10, 11, 14 and a re-run of 7, run by Claude with the owner's OK ("not driving"):**
+  - 10 pass: `app.launch` DoorDash → Floating Buttons ran "Dasher opens … in front: yes" and turned both button rules on. (`screen.snapshot` leaves out Accessibility overlays, so the buttons themselves are not listed; check by eye if needed.)
+  - 11 pass (the #251 fix on the phone): `app.launch` Uber → "Uber Driver opens … in front: yes … allow"; `app.launch` DoorDash 5 s later → exactly one "Uber Driver closes … in front: no … deny"; `appops` reads `deny`. No "closes … in front: yes".
+  - 14 not clean: the owner switched to the Claude app while it ran. The rules followed the real app each time: "Uber Driver opens … yes … allow" at 14:10:47, then "Uber Driver closes … no … deny" and Floating Buttons off at 14:10:49 when Claude came to the front; Uber ended on `deny`.
+  - 14 re-run 14:13 MST, pass: DoorDash launched ("Dasher opens … yes", buttons on), then Home → Nova Launcher (`com.teslacoilsw.launcher`) in front and exactly one "Dasher closes … in front: no" turning both button rules off; Uber stays `deny`.
+  - 7 provisional pass: 11.9 s CPU over 4 min 58 s (0.04 cores), including these app switches. Re-check after an hour of normal use.
 
 ### Open questions for the owner
 

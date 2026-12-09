@@ -200,6 +200,7 @@ Asked by the owner through the Dispatcher session on 2026-12-09. Plan approved b
 - New versions in `libs.versions.toml`: AndroidX Test runner 1.7.0, orchestrator 1.6.1, ext-junit 1.3.0, test-services 1.6.0, UiAutomator 2.4.1; checksums in `verification-metadata.xml`. The plan's Compose UI test was not needed: UiAutomator covers setup and overlays.
 - Cloud sessions have no KVM, so these tests compile locally (`:app:assembleDebugAndroidTest`) but run only in CI.
 - First on-device [read] run, 2026-12-09 on 0.1.637: all pass except the CPU pace (process just restarted; re-run later). Results are in HANDOFF.md.
+- First [screen] run the same day: steps 10 and 11 pass (step 11 is #251's check: Uber → DoorDash runs one deny); a clean re-run of step 14 (Home) also passes.
 - The first CI run failed three tests, fixed in the same PR: UiAutomator's default `UiAutomation` connection suppresses every other Accessibility service, so `TestDevice` sets `FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES` before the first `UiDevice`; proposals are on the Automations tab's "Proposals" sub-tab; `device.info` returns its JSON as `structuredContent` (the first text block is prose), read with `McpClient.callJson`. The debug build's package is `app.pocketpilot.oss.debug`. On the green run the emulator job took about 11 minutes, the tests themselves about 1.5.
 
 ### [#251](https://github.com/ehoeve786/pocketpilot/pull/251) — front app from application windows (`b270355`)

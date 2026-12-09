@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: HANDOFF.md records the first on-device [screen] checks on 0.1.637; the Uber overlay fix (#251) passed on the phone.
 - Docs: HANDOFF.md records the first on-device [read] checks on 0.1.637 and corrects two commands in the list.
 - Docs: HANDOFF.md and AGENTS.md record #252 as merged.
 - Tests: emulator tests in CI for launch and setup, the MCP server, rules (propose, accept, fire) and floating buttons; a list of on-device checks in HANDOFF.md for what an emulator cannot cover.
