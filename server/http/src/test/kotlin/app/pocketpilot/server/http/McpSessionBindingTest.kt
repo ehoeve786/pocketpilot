@@ -246,11 +246,21 @@ class McpSessionBindingTest {
     }
 
     @Test
-    fun `a request marks the server as recently used`() {
-        Thread.sleep(20)
-        val before = server.millisSinceLastRequest()
-        initialize(local)
-        assertTrue(server.millisSinceLastRequest() < before, "was ${server.millisSinceLastRequest()} ms, before $before ms")
+    fun `served requests are counted and the refused get stream is not`() {
+        val before = server.requestCount()
+        val session = initialize(local)
+        val afterInit = server.requestCount()
+        assertTrue(afterInit > before, "initialize counted: $before -> $afterInit")
+
+        val get =
+            HttpRequest
+                .newBuilder(URI.create(url))
+                .header("Authorization", "Bearer $local")
+                .header("Mcp-Session-Id", session)
+                .GET()
+                .build()
+        http.send(get, HttpResponse.BodyHandlers.ofString())
+        assertEquals(afterInit, server.requestCount(), "a refused GET is not work")
     }
 
     @Test

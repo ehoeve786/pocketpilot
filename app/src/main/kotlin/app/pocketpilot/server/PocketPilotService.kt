@@ -26,9 +26,9 @@ import app.pocketpilot.server.http.SpinWatchdog
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -49,9 +49,6 @@ class PocketPilotService : Service() {
     // One at a time, in order, so a Stop's server.stop() always finishes before a later Start's server.start().
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
-    /** Restarts the server's engine if it burns CPU with no client and no automation run (see [SpinWatchdog]). */
-    private var watchdog: Job? = null
-
     /**
      * A link that stays down is read less and less often. When the phone gets a network again it can come up, so the
      * providers read their status at once instead of up to half a minute later.
@@ -67,6 +64,7 @@ class PocketPilotService : Service() {
     override fun onCreate() {
         super.onCreate()
         runCatching { getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkBack) }
+        scope.launch { watchServer() }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -78,8 +76,6 @@ class PocketPilotService : Service() {
     ): Int {
         if (intent?.action == ACTION_STOP) {
             AutoStart.setRunning(this, false)
-            watchdog?.cancel()
-            watchdog = null
             scope.launch {
                 pauseNetworks()
                 server.stop()
@@ -99,7 +95,6 @@ class PocketPilotService : Service() {
             val state = server.serverState.value
             if (state is ServerState.Running) {
                 AutoStart.setRunning(this@PocketPilotService, true)
-                watchServer()
                 tailscale.resume()
                 wireGuard.resume()
                 getSystemService(NotificationManager::class.java)
@@ -120,21 +115,23 @@ class PocketPilotService : Service() {
         super.onDestroy()
     }
 
-    private fun watchServer() {
-        if (watchdog?.isActive == true) return
-        val spin =
+    /**
+     * While the server runs, restarts its engine if the app burns CPU with no client and no automation run (see
+     * [SpinWatchdog]). It runs on [scope], one at a time with Start and Stop, so a restart never overlaps them.
+     */
+    private suspend fun watchServer() {
+        val http = server
+        val running = automations.engine.running
+        http.serverState.collectLatest { state ->
+            if (state !is ServerState.Running) return@collectLatest
             SpinWatchdog(
                 cpuMillis = Process::getElapsedCpuTime,
                 clock = SystemClock::elapsedRealtime,
-                automationRunning = {
-                    automations.engine.running.value
-                        .isNotEmpty()
-                },
-                millisSinceRequest = server::millisSinceLastRequest,
-                // Through the same one-at-a-time scope as Start and Stop, so a restart never overlaps them.
-                restart = { scope.launch { server.restart() } },
-            )
-        watchdog = scope.launch { spin.run() }
+                automationRunning = { running.value.isNotEmpty() },
+                requests = http::requestCount,
+                restart = http::restart,
+            ).run()
+        }
     }
 
     private fun pauseNetworks() {

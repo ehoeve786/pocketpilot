@@ -16,6 +16,7 @@ import io.modelcontextprotocol.kotlin.sdk.server.mcpStreamableHttp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicLong
 
 /** Whether the MCP endpoint is listening. */
 sealed interface ServerState {
@@ -54,13 +55,11 @@ class McpHttpServer(
     private val remoteHosts: () -> Set<String> = { emptySet() },
     /** Which credential opened each MCP session; tests pass their own to look inside. */
     private val bindings: McpSessionBindings = McpSessionBindings(),
-    /** Monotonic milliseconds, for [millisSinceLastRequest]. */
-    private val clock: () -> Long = { System.nanoTime() / NANOS_PER_MILLI },
 ) {
-    @Volatile private var lastRequestAt = clock()
+    private val requests = AtomicLong()
 
-    /** How long ago an authenticated client last sent a request to `/mcp`, or since the server was made. */
-    fun millisSinceLastRequest(): Long = clock() - lastRequestAt
+    /** Authenticated requests served on `/mcp` so far; [SpinWatchdog] compares it between checks. */
+    fun requestCount(): Long = requests.get()
 
     private val state = MutableStateFlow<ServerState>(ServerState.Stopped)
     val serverState: StateFlow<ServerState> = state.asStateFlow()
@@ -103,7 +102,7 @@ class McpHttpServer(
                         sessions = this@McpHttpServer.sessions
                         remoteHosts = this@McpHttpServer.remoteHosts
                         bindings = this@McpHttpServer.bindings
-                        onRequest = { lastRequestAt = clock() }
+                        onRequest = { requests.incrementAndGet() }
                         this.remotePort = chosenRemote
                     }
                     oauth?.let { authorizationServer ->
@@ -174,4 +173,3 @@ class McpHttpServer(
 
 internal const val LOOPBACK = "127.0.0.1"
 internal const val MCP_PATH = "/mcp"
-private const val NANOS_PER_MILLI = 1_000_000L

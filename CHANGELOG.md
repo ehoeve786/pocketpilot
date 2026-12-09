@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The server watchdog checks every 5 minutes instead of every minute, so it adds fewer wakeups, and a client retrying the refused listening connection no longer counts as activity.
 - Docs: HANDOFF.md and AGENTS.md record #243 as merged and installed, with the check still to come.
 - Fix the background battery drain: the MCP server's network loop could spin on every IO thread after an AI app left a listening connection half-closed. The server now refuses that optional listening connection (AI apps keep working over normal requests), and restarts its own engine if the app burns CPU for 10 minutes with no request and no automation running.
 - Docs: the relay works between Claude and Grok on the owner's phone. claude.ai needs a different URL for the relay connector, such as `…/mcp?relay=1`. HANDOFF.md explains how to decode release stacks with the R8 mapping.
