@@ -13,6 +13,8 @@ import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.model.ToolException
 import app.pocketpilot.core.model.ToolResult
 import app.pocketpilot.core.model.ToolSpec
+import app.pocketpilot.core.model.long
+import app.pocketpilot.core.model.string
 import app.pocketpilot.core.orchestrator.ToolHandler
 import kotlinx.serialization.json.JsonObject
 

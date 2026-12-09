@@ -9,17 +9,16 @@ import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.model.ToolException
 import app.pocketpilot.core.model.ToolResult
 import app.pocketpilot.core.model.ToolSpec
+import app.pocketpilot.core.model.long
+import app.pocketpilot.core.model.string
 import app.pocketpilot.core.orchestrator.ToolHandler
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 private fun schema(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
@@ -180,9 +179,5 @@ private fun RelayMessage.toJson(): JsonObject =
         context?.let { put("context", it) }
         put("at", createdAtMillis)
     }
-
-private fun JsonObject.string(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull
-
-private fun JsonObject.long(name: String): Long? = (this[name] as? JsonPrimitive)?.longOrNull
 
 private fun invalid(message: String): Nothing = throw ToolException(ToolErrorCode.INVALID_ARGUMENTS, message)

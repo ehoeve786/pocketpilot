@@ -9,6 +9,8 @@ import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Session
 import app.pocketpilot.core.model.ToolCall
 import app.pocketpilot.core.model.ToolResult
+import app.pocketpilot.core.model.boolean
+import app.pocketpilot.core.model.string
 import app.pocketpilot.core.orchestrator.ToolHandler
 import app.pocketpilot.core.tools.SchemaParts.RETURN_SNAPSHOT
 import kotlinx.coroutines.withTimeoutOrNull

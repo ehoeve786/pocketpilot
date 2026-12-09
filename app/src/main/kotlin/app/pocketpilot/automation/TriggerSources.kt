@@ -86,6 +86,7 @@ class TriggerSources(
     private var mediaWatch: MediaWatch? = null
     private var screenText: Pair<Triple<Set<String>, Set<String>?, Long>, Job>? = null
     private var notifications: Job? = null
+    private var frontApp: Job? = null
 
     /** How often "Text appears on screen" reads the screen while it changes; set from the owner's settings. */
     var screenReadMillis = AutomationSettings.DEFAULT_SCREEN_READ_MILLIS
@@ -140,7 +141,6 @@ class TriggerSources(
             }
         watchNetworks()
         watchHeadsets()
-        jobs += scope.launch { watchFrontApp() }
         jobs +=
             scope.launch {
                 var previous = shizukuState.value
@@ -179,6 +179,13 @@ class TriggerSources(
         watchKeys("volume.button" in types || "media.button" in types)
         watchClicks("screen.click" in types)
         watchAddresses("ip.changed" in types)
+        // Every window change would otherwise be debounced, checked against the keyboard and sent to the engine.
+        if ("app.opened" in types || "app.closed" in types) {
+            if (frontApp == null) frontApp = scope.launch { watchFrontApp() }
+        } else {
+            frontApp?.cancel()
+            frontApp = null
+        }
         // An app's state is judged against the state seen when the rule started, so the first change is not missed.
         params("app.enabled").mapNotNull { it["package"]?.trim()?.takeIf(String::isNotEmpty) }.forEach { pkg ->
             enabledApps.getOrPut(pkg) { appEnabled(pkg) }
@@ -231,6 +238,8 @@ class TriggerSources(
         A11yBridge.setWatchingScreenText(false, screenReadMillis)
         notifications?.cancel()
         notifications = null
+        frontApp?.cancel()
+        frontApp = null
         ListenerNotificationSource.watchedPackages = null
         listOfNotNull(receiver, packageReceiver).forEach { runCatching { context.unregisterReceiver(it) } }
         receiver = null
@@ -920,6 +929,7 @@ class TriggerSources(
      * App opened and closed, from the windows the Accessibility service sees; the keyboard and system UI are not apps.
      * The front app has to hold for [FRONT_SETTLE_MS] first, so a flicker to another window and back, or a rule that
      * reacts to its own change, does not send a close and an open each time.
+     * The app in front when the watch starts counts as opened, so a rule for it still acts after a restart.
      */
     @OptIn(FlowPreview::class)
     private suspend fun watchFrontApp() {

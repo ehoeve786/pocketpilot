@@ -10,6 +10,7 @@ import app.pocketpilot.core.model.ToolAnnotations
 import app.pocketpilot.core.model.ToolCall
 import app.pocketpilot.core.model.ToolResult
 import app.pocketpilot.core.model.ToolSpec
+import app.pocketpilot.core.model.string
 import app.pocketpilot.core.orchestrator.ToolHandler
 import kotlinx.serialization.json.JsonObject
 

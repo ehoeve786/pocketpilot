@@ -7,6 +7,7 @@ import app.pocketpilot.core.model.Session
 import app.pocketpilot.core.model.ToolCall
 import app.pocketpilot.core.model.ToolResult
 import app.pocketpilot.core.model.ToolSpec
+import app.pocketpilot.core.model.string
 import app.pocketpilot.core.orchestrator.ToolHandler
 
 /** `audio.control`: mutes or unmutes the microphone, turns the speakerphone on or off, or raises or lowers the media volume. */

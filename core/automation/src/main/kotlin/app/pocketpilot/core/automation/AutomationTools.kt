@@ -9,6 +9,8 @@ import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.model.ToolException
 import app.pocketpilot.core.model.ToolResult
 import app.pocketpilot.core.model.ToolSpec
+import app.pocketpilot.core.model.int
+import app.pocketpilot.core.model.string
 import app.pocketpilot.core.orchestrator.ToolHandler
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -18,7 +20,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -65,7 +66,7 @@ class AutomationCatalogTool : ToolHandler {
         call: ToolCall,
         session: Session,
     ): ToolResult {
-        val kind = (call.arguments["kind"] as? JsonPrimitive)?.contentOrNull
+        val kind = call.arguments.string("kind")
         val text =
             buildString {
                 if (kind == null || kind == "triggers") {
@@ -194,8 +195,8 @@ class AutomationHistoryTool(
         call: ToolCall,
         session: Session,
     ): ToolResult {
-        val id = (call.arguments["id"] as? JsonPrimitive)?.contentOrNull
-        val limit = (call.arguments["limit"] as? JsonPrimitive)?.intOrNull?.coerceIn(1, MAX_HISTORY_RUNS) ?: DEFAULT_HISTORY_RUNS
+        val id = call.arguments.string("id")
+        val limit = call.arguments.int("limit")?.coerceIn(1, MAX_HISTORY_RUNS) ?: DEFAULT_HISTORY_RUNS
         val runs =
             buildJsonArray {
                 store.data.value.runs
@@ -399,7 +400,7 @@ class AutomationUpdateTool(
 
     /** The whole new rule, so the owner sees its triggers and steps rather than only its name. */
     override suspend fun confirmationDetail(call: ToolCall): String? {
-        val id = (call.arguments["id"] as? JsonPrimitive)?.contentOrNull ?: return null
+        val id = call.arguments.string("id") ?: return null
         val current = store.rule(id) ?: return id
         val changed = runCatching { validRule(JsonObject(call.arguments - "id"), id, "") }.getOrNull() ?: return current.name
         return buildString {
@@ -576,8 +577,7 @@ class AutomationRunTool(
 
     override val timeoutMs: Long = AutomationEngine.MAX_RUN_MS + 10_000
 
-    override suspend fun confirmationDetail(call: ToolCall): String? =
-        (call.arguments["id"] as? JsonPrimitive)?.contentOrNull?.let { id -> store.rule(id)?.name ?: id }
+    override suspend fun confirmationDetail(call: ToolCall): String? = call.arguments.string("id")?.let { id -> store.rule(id)?.name ?: id }
 
     override suspend fun execute(
         call: ToolCall,

@@ -7,15 +7,12 @@ import app.pocketpilot.capability.api.screen.Target
 import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.model.ToolException
 import app.pocketpilot.core.model.ToolResult
+import app.pocketpilot.core.model.int
+import app.pocketpilot.core.model.string
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.longOrNull
 
 /** Compact JSON for snapshots: defaults and nulls are left out. */
 internal val compactJson =
@@ -25,14 +22,6 @@ internal val compactJson =
     }
 
 internal fun schema(json: String): JsonObject = Json.parseToJsonElement(json).jsonObject
-
-internal fun JsonObject.string(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull
-
-internal fun JsonObject.int(name: String): Int? = (this[name] as? JsonPrimitive)?.intOrNull
-
-internal fun JsonObject.long(name: String): Long? = (this[name] as? JsonPrimitive)?.longOrNull
-
-internal fun JsonObject.boolean(name: String): Boolean? = (this[name] as? JsonPrimitive)?.booleanOrNull
 
 internal fun invalid(message: String): Nothing = throw ToolException(ToolErrorCode.INVALID_ARGUMENTS, message)
 
