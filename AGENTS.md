@@ -187,7 +187,7 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
-### Unmerged — flavor machinery removed (branch `claude/remove-flavors`, on top of `claude/simplify-repo-wide`)
+### Unmerged — flavor machinery removed (branch `claude/remove-flavors`, PR [#246](https://github.com/ehoeve786/pocketpilot/pull/246))
 
 The owner asked for the full flavor cleanup, since this is a personal app that only ever ships the OSS build:
 
@@ -196,7 +196,7 @@ The owner asked for the full flavor cleanup, since this is a personal app that o
 - Removed `shellExecAvailable`/`PLAY` checks: the shell card always shows in the Tools tab, and the shell switch alone gates rule shell steps. Settings shows "Version x" instead of "oss build · version x".
 - Tests that only covered the Play profile were dropped; the rest no longer pass a profile.
 
-### Unmerged — repo-wide cleanup (branch `claude/simplify-repo-wide`)
+### [#245](https://github.com/ehoeve786/pocketpilot/pull/245) — repo-wide cleanup (`ddc7be7`)
 
 Small, behaviour-preserving fixes from a repo-wide /simplify review (reuse, simplification, efficiency, altitude):
 
