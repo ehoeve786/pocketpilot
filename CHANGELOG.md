@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: HANDOFF.md records 0.1.632 (#250) as installed and smoke-checked.
 - Docs: HANDOFF.md and AGENTS.md record #250 as merged and the day-long battery check of #243 as passed.
 - Build: Maven Central is read through Google's mirror, so CI no longer fails on Maven Central's rate limit (HTTP 429).
 - Docs: AGENTS.md and HANDOFF.md record #249 as merged and the logback alerts as dismissed.
