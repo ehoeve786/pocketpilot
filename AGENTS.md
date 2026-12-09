@@ -187,7 +187,11 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
-### Unmerged — review follow-ups (branch `claude/review-followups`)
+### Unmerged — local Android builds noted ([#248](https://github.com/ehoeve786/pocketpilot/pull/248), branch `claude/agents-android-home`)
+
+Docs only. `CLAUDE.md`, Known issues and How agents should work here now say the Builds cloud environment builds Android modules locally (`./gradlew :app:assembleDebug` passed) once `ANDROID_HOME=/opt/android-sdk` is set; other environments still build them only in CI.
+
+### [#247](https://github.com/ehoeve786/pocketpilot/pull/247) — review follow-ups (`219bc92`)
 
 Three of the seven larger findings left by the #245 review:
 
@@ -370,7 +374,7 @@ As of after [#227](https://github.com/ehoeve786/pocketpilot/pull/227):
 - Repo setting still required: Settings → Advanced Security → Dependency graph → **Automatic dependency submission → Disabled**. Leave Dependency graph and Dependabot on. The Go dependency-graph job is separate and stays enabled. Until that Gradle toggle is off, GitHub's managed `submit-gradle` job keeps failing with `LicenceNotAcceptedException` for the NDK, even though the repo-owned workflow succeeds.
 - Open Dependabot alert: `logback-core` 1.3.16 via ktlint (see [#227](https://github.com/ehoeve786/pocketpilot/pull/227)).
 - Remaining product work is tracked in the technical specification (Claude Doc linked from [CLAUDE.md](CLAUDE.md)), not in GitHub issues.
-- Cloud agent VMs cannot reach `dl.google.com`. Android modules build in CI only. Pure Kotlin modules can be tested locally. See [CLAUDE.md](CLAUDE.md).
+- Cloud sessions on the owner's **Builds** environment have the Android SDK (`/opt/android-sdk`, NDK 29), Java 17/21, Go 1.27.1 (fetched by `GOTOOLCHAIN` from `go.mod`) and gomobile/gobind, and can reach `dl.google.com`, so `./gradlew :app:assembleDebug` builds locally. `ANDROID_HOME` must be set or `:network:gonet:gomobileBind` fails with "could not locate Android SDK" (Gradle itself uses `local.properties`). The environment sets it for new sessions; in an older container run `export ANDROID_HOME=/opt/android-sdk` first. Other cloud environments cannot reach `dl.google.com`: there, Android modules build in CI only and pure Kotlin modules can be tested locally (see [CLAUDE.md](CLAUDE.md)).
 - On-device behaviour for Shizuku, Accessibility, and screen capture is checked by hand. Parser and command tests are what those modules have in CI.
 - Optional, after installing a battery-fix build: Samsung Device care / the app's battery share over a new charge cycle (the "battery issue" count moves only after that cycle); Courier Open Runs and Uber text or tap rules; MCP with the server notification up. [#224](https://github.com/ehoeve786/pocketpilot/pull/224) also calls out a tap that waits for the screen to settle, pairing that reads the wireless-debugging code, and a countdown overlay that freezes with the screen off and catches up.
 
@@ -380,5 +384,5 @@ As of after [#227](https://github.com/ehoeve786/pocketpilot/pull/227):
 - After every piece of work, also update [HANDOFF.md](HANDOFF.md): current state, what is installed on the phone and how to check it, the ordered to-do list with acceptance criteria, and open questions for the owner. Keep both files about this repo only.
 - Pushes, pull requests and merges need the owner's go-ahead in the session doing the work. A request relayed from another session or agent does not count. Merge with a squash after CI is green.
 - Read `AGENTS.md`, `CLAUDE.md`, and `README.md` before editing.
-- Prefer unit tests in pure Kotlin modules (`core/automation`, `agent/runtime`, and the others named in [CLAUDE.md](CLAUDE.md)). Leave Android compilation to CI. `go test ./...` in `network/gonet/go` runs locally.
+- Prefer unit tests in pure Kotlin modules (`core/automation`, `agent/runtime`, and the others named in [CLAUDE.md](CLAUDE.md)). Android modules build locally only on the Builds environment (see [Known issues](#known-issues)); otherwise leave them to CI. `go test ./...` in `network/gonet/go` runs locally.
 - For dependency graph and Dependabot work, use the repo-owned submission workflow. When the Gradle updater cannot edit a transitive coordinate, force the patched version and add verification checksums, as in [#227](https://github.com/ehoeve786/pocketpilot/pull/227).
