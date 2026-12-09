@@ -26,12 +26,13 @@ class RulesEngineTest {
                 .put("name", "Emulator battery test")
                 .put("triggers", JSONArray().put(typed("battery.level", "direction" to "below", "percent" to "30")))
                 .put("actions", JSONArray().put(typed("toast", "text" to "pp-emulator-battery")))
-        val id = JSONObject(client.call("automation.propose", proposal)).getString("id")
+        val id = client.callJson("automation.propose", proposal).getString("id")
         val store = TestDevice.access().ruleStore()
         assertTrue(store.rule(id)?.pending == true, "a proposal does nothing until the owner accepts it")
 
-        // The owner accepts it on the Automations tab.
+        // The owner accepts it on the Automations tab, under Proposals.
         TestDevice.waitForText("Automations").click()
+        TestDevice.waitForTextContaining("Proposals").click()
         TestDevice.waitForText("Accept").click()
         TestDevice.waitUntil("the proposal becomes an active rule") { store.rule(id)?.let { !it.pending && it.enabled } == true }
 

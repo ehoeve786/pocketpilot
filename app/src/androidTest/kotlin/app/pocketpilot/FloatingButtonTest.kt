@@ -37,7 +37,7 @@ class FloatingButtonTest {
                         ),
                     ),
                 ).put("actions", JSONArray().put(typed("toast", "text" to "pp-emulator-button")))
-        val id = JSONObject(client.call("automation.propose", proposal)).getString("id")
+        val id = client.callJson("automation.propose", proposal).getString("id")
         val store = TestDevice.access().ruleStore()
         store.accept(id)
 

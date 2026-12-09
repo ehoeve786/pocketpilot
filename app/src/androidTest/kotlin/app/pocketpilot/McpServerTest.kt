@@ -2,7 +2,6 @@ package app.pocketpilot
 
 import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.test.assertEquals
@@ -23,10 +22,10 @@ class McpServerTest {
     @Test
     fun readOnlyToolsAnswer() {
         val client = TestDevice.startServer().apply { initialize() }
-        val info = JSONObject(client.call("device.info"))
+        val info = client.callJson("device.info")
         assertEquals(Build.VERSION.SDK_INT, info.getInt("sdkInt"))
         assertTrue(client.call("automation.catalog").contains("battery.level"))
-        assertTrue(JSONObject(client.call("automation.list")).has("automations"))
+        assertTrue(client.callJson("automation.list").has("automations"))
     }
 
     @Test

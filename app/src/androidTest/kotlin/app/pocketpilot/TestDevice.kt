@@ -1,9 +1,11 @@
 package app.pocketpilot
 
+import android.app.UiAutomation
 import android.content.Context
 import android.content.Intent
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -21,6 +23,11 @@ import kotlin.test.fail
 
 /** The emulator, the app under test and its singletons. Orchestrator clears the app's data before each test. */
 object TestDevice {
+    init {
+        // UiAutomator's default connection switches every other Accessibility service off, PocketPilot's included.
+        Configurator.getInstance().uiAutomationFlags = UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES
+    }
+
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     val context: Context get() = instrumentation.targetContext
     val device: UiDevice get() = UiDevice.getInstance(instrumentation)
@@ -47,6 +54,12 @@ object TestDevice {
         text: String,
         timeoutMs: Long = TIMEOUT_MS,
     ): UiObject2 = device.wait(Until.findObject(By.text(text)), timeoutMs) ?: fail("\"$text\" did not appear in ${timeoutMs}ms")
+
+    /** Waits for a label that may carry a count, such as "Proposals (1)". */
+    fun waitForTextContaining(
+        text: String,
+        timeoutMs: Long = TIMEOUT_MS,
+    ): UiObject2 = device.wait(Until.findObject(By.textContains(text)), timeoutMs) ?: fail("No text containing \"$text\" in ${timeoutMs}ms")
 
     fun waitGone(
         text: String,
@@ -123,11 +136,25 @@ class McpClient(
     fun call(
         tool: String,
         arguments: JSONObject = JSONObject(),
-    ): String {
+    ): String = callResult(tool, arguments).getJSONArray("content").getJSONObject(0).getString("text")
+
+    /** Calls [tool] and returns its structured result, or its text read as JSON when it has none. */
+    fun callJson(
+        tool: String,
+        arguments: JSONObject = JSONObject(),
+    ): JSONObject {
+        val result = callResult(tool, arguments)
+        return result.optJSONObject("structuredContent")
+            ?: JSONObject(result.getJSONArray("content").getJSONObject(0).getString("text"))
+    }
+
+    private fun callResult(
+        tool: String,
+        arguments: JSONObject,
+    ): JSONObject {
         val result = request("tools/call", JSONObject().put("name", tool).put("arguments", arguments))
-        val text = result.getJSONArray("content").getJSONObject(0).getString("text")
-        if (result.optBoolean("isError")) fail("$tool failed: $text")
-        return text
+        if (result.optBoolean("isError")) fail("$tool failed: $result")
+        return result
     }
 
     private fun request(
