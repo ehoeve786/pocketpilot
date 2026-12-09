@@ -188,7 +188,7 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
-### Unmerged — front app from application windows (branch `claude/front-app-windows`)
+### [#251](https://github.com/ehoeve786/pocketpilot/pull/251) — front app from application windows (`b270355`)
 
 The "Uber Overlay: allow when open, deny when closed" rule left Uber Driver's bubble allowed over DoorDash (owner's screenshot, 2026-12-09 ≈11:42 local). The `app.opened`/`app.closed` triggers followed `A11yBridge.frontPackage`, which took any other app's window-state event as the front app, while the rule's `app.foreground` check reads the real application window (`frontAppPackage()`). A DoorDash popup over Uber sent "Uber closes" while Uber was still on screen, so the check said Uber was in front and re-allowed the overlay; the real switch to DoorDash then sent nothing. The run history shows "Uber Driver closes … in front: yes" at 11:40:55 and 11:42:09. Floating Buttons had the same mismatch.
 
@@ -217,7 +217,7 @@ Three of the seven larger findings left by the #245 review:
 
 Not done, by choice:
 - One shared screen-on state: `A11yBridge` gets screen on/off from `TriggerSources`' receiver, and `FloatingTexts` registers a receiver only while it waits for the screen. Merging them saves no wakeup.
-- Front app from application windows only: changes what `frontPackage` reports for other apps' dialogs and toasts, and costs a window walk per state event. It needs an on-device check first, like #229. (Done since, on branch `claude/front-app-windows`, after the Uber overlay rule failed on the phone.)
+- Front app from application windows only: changes what `frontPackage` reports for other apps' dialogs and toasts, and costs a window walk per state event. It needs an on-device check first, like #229. (Done since in [#251](https://github.com/ehoeve786/pocketpilot/pull/251), after the Uber overlay rule failed on the phone.)
 - A policy-filtered notification source: each user needs a different view (the tools count what was withheld, `ScreenPrivacy` needs the hidden texts), so one filter would not remove the checks.
 - `RuleStore` load off the main thread: `AutomationRuntime.init()` needs the store on the main thread at start, so loading elsewhere would still block it; doing it properly means making the runtime start asynchronously.
 

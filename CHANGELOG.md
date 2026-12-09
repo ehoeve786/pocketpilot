@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: HANDOFF.md and AGENTS.md record #251 as merged and installed (0.1.635) and the Grok relay connector as removed.
 - Fix "app opened" and "app closed" rules reacting to another app's popup or floating bubble: the front app is now the app window on screen. The Uber overlay rule could leave Uber's bubble allowed over DoorDash.
 - Docs: HANDOFF.md records 0.1.632 (#250) as installed and smoke-checked.
 - Docs: HANDOFF.md and AGENTS.md record #250 as merged and the day-long battery check of #243 as passed.
