@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: HANDOFF.md records the first on-device [read] checks on 0.1.637 and corrects two commands in the list.
 - Docs: HANDOFF.md and AGENTS.md record #252 as merged.
 - Tests: emulator tests in CI for launch and setup, the MCP server, rules (propose, accept, fire) and floating buttons; a list of on-device checks in HANDOFF.md for what an emulator cannot cover.
 - Docs: HANDOFF.md and AGENTS.md record #251 as merged and installed (0.1.635) and the Grok relay connector as removed.

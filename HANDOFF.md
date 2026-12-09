@@ -218,15 +218,15 @@ What the emulator job cannot cover, checked on the owner's phone (SM-S918W, Andr
 **Shizuku and the privileged process**
 
 1. **[read]** `device.info`. Expected: `model` SM-S918W, `sdkInt` 37. Check: the call answers at all (MCP up).
-2. **[read]** `adb.query` `dumpsys package app.pocketpilot.oss` with grep `versionName`. Expected: the build that was installed (for example 0.1.635).
+2. **[read]** `adb.query` `cmd package list packages --show-versioncode app.pocketpilot.oss`. Expected: the build that was installed (versionCode 637 is 0.1.637). `adb.query` refuses `dumpsys package`.
 3. **[read]** `adb.query` `getprop ro.build.version.security_patch`. Expected: a date; any answer proves Shizuku or the privileged process runs commands.
-4. **[read]** `adb.query` `ps -A` with grep `pocketpilot`. Expected: `app.pocketpilot.oss` and `app.pocketpilot.oss:privileged` both listed.
+4. **[read]** `adb.query` `ps -A` (no `-o`; it is refused) with grep `pocketpilot`. Expected: `app.pocketpilot.oss`, `app.pocketpilot.oss:privileged` and `pocketpilot_privileged` listed.
 5. **[read]** `adb.query` `appops get com.ubercab.driver SYSTEM_ALERT_WINDOW`. Expected: `allow` or `deny` with a recent time (the Uber Overlay rule sets it).
 
 **Battery and CPU (Samsung counters)**
 
 6. **[read]** `device.battery_usage`. Expected: an actual-drain line; PocketPilot, if listed, marked "likely overcounted" or below 5% of the drain (#232).
-7. **[read]** `adb.query` `top -b -n 1 -u 10285 -o PID,ETIME,TIME+,NAME` (10285 is PocketPilot's uid). Expected: TIME+ ÷ ETIME under 0.05 for the app process (TODO 11 passed this on #243).
+7. **[read]** `adb.query` `top -b -n 1 -u 10285 -o PID,ETIME,TIME+,NAME` (10285 is PocketPilot's uid). Expected: TIME+ ÷ ETIME under 0.05 for the app process (TODO 11 passed this on #243). Only meaningful an hour or more after the app started; right after an install it is start-up.
 8. **[read]** `debug.threads`. Expected: no `ActorSelectorManager` loop-body frames running; decode with the release mapping whose `pg_map_id` matches.
 9. **[read]** `adb.query` `netstat -tn` with grep `:876`. Expected: no `CLOSE_WAIT` on 8765 or 8766.
 
@@ -251,7 +251,19 @@ What the emulator job cannot cover, checked on the owner's phone (SM-S918W, Andr
 
 **Results**
 
-- (none yet)
+- **2026-12-09 ≈21:05 Z, 0.1.637 (#252), [read] steps, run by Claude through the PocketPilot connector, phone charging at 100%:**
+  - 1 pass: SM-S918W, SDK 37.
+  - 2 pass with a changed command: `adb.query` refuses `dumpsys package` (it needs `shell.exec`); `cmd package list packages --show-versioncode app.pocketpilot.oss` gives versionCode 637. (stderr also says shell cannot access user 11, the Secure Folder; harmless.)
+  - 3 pass: security patch 2026-11-05.
+  - 4 pass with a changed command: `ps -A -o …` is refused; `ps -A` with grep `pocketpilot` lists `app.pocketpilot.oss` (u0_a285), `app.pocketpilot.oss:privileged` and `pocketpilot_privileged` (both shell).
+  - 5 pass: Uber `SYSTEM_ALERT_WINDOW` is `deny`, set about 4 min earlier.
+  - 6 pass: PocketPilot is not in the top 10 (only 32 min on battery since the last full charge, so little to judge).
+  - 7 not judged: the app process had run under a minute (it restarted with the install); 4.8 s CPU in 57 s is start-up. Re-run after an hour.
+  - 8 pass: `debug.threads` shows the selector's blocking `poll` on 4 threads and the tool itself, no selector loop-body frames.
+  - 9 pass: 8766 has 2 ESTABLISHED pairs and one TIME_WAIT, no CLOSE_WAIT.
+  - 15 pass: the Courier rule's last 10 runs all ended OK; the closest two started 10 s apart, none within a second.
+  - 17 skipped: no battery crossing reported.
+  - 19 partly: the phone connector answers. The Relay `agent.read` was not called, because every Claude session shares its read positions and a read here would move the Dispatcher's.
 
 ### Open questions for the owner
 
