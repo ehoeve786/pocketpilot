@@ -9,16 +9,18 @@ class SpinWatchdogTest {
     private var now = 0L
     private var cpu = 0L
     private var running = false
-    private var lastRequestAt = -1_000_000L
+    private var requests = 0L
     private var restarts = 0
 
+    // One-minute checks here so the counts read as minutes; the default checks every five.
     private val watchdog =
         SpinWatchdog(
             cpuMillis = { cpu },
             clock = { now },
             automationRunning = { running },
-            millisSinceRequest = { now - lastRequestAt },
+            requests = { requests },
             restart = { restarts++ },
+            checkEveryMs = 60_000,
         )
 
     /** One minute passes with the app using [cores] of CPU, then the watchdog checks. */
@@ -56,7 +58,7 @@ class SpinWatchdogTest {
     @Test
     fun `an mcp request during the window starts the count again`() {
         repeat(9) { minute(1.5) }
-        lastRequestAt = now + 30_000
+        requests++
         assertFalse(minute(1.5))
         repeat(9) { assertFalse(minute(1.5)) }
         assertTrue(minute(1.5))
@@ -68,5 +70,23 @@ class SpinWatchdogTest {
         minute(0.1)
         repeat(9) { assertFalse(minute(1.5)) }
         assertTrue(minute(1.5))
+    }
+
+    @Test
+    fun `with the default five-minute checks a spin is found after two of them`() {
+        val slow =
+            SpinWatchdog(
+                cpuMillis = { cpu },
+                clock = { now },
+                automationRunning = { false },
+                requests = { 0 },
+                restart = { restarts++ },
+            )
+        now += 300_000
+        cpu += 450_000
+        assertFalse(slow.check())
+        now += 300_000
+        cpu += 450_000
+        assertTrue(slow.check())
     }
 }

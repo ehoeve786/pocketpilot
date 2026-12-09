@@ -193,8 +193,8 @@ The pull requests below are the write-ups; this section is the short form. Dates
 The background CPU drain (about 1.5 cores on `DefaultDispatcher` workers) was Ktor's CIO selector loop spinning in the MCP server: `ActorSelectorManager.select` → `yield()` → re-dispatch on `Dispatchers.IO`, found with `debug.threads` and the R8 mapping, confirmed by restarting only the server (CPU 164% → idle). See HANDOFF.md TODO 11.
 
 - `McpAuth`: an authenticated GET on `/mcp` gets 405 (`Allow: POST, DELETE`). No server-initiated messages are sent, so the optional GET stream only sat open, and a half-closed one kept the selector busy. A GET without a token still gets 401.
-- `McpHttpServer.millisSinceLastRequest()` and `restart()` (same ports).
-- `SpinWatchdog` (`server/http`), started by `PocketPilotService`: restarts the server engine after 10 minutes at 0.5 core or more with no automation run and no MCP request. Runs call tools through the dispatcher, not HTTP, so a restart never touches them, and the watchdog does not count during one.
+- `McpHttpServer.requestCount()` (authenticated requests served; a refused GET is not counted) and `restart()` (same ports).
+- `SpinWatchdog` (`server/http`), run by `PocketPilotService` while `serverState` is Running, checking every 5 minutes: restarts the server engine after 10 minutes at 0.5 core or more with no automation run and no MCP request. Runs call tools through the dispatcher, not HTTP, so a restart never touches them, and the watchdog does not count during one.
 - Tests: `McpSessionBindingTest`, `SpinWatchdogTest`.
 
 Needs an on-device check: AI clients (Claude, the relay, Grok) still connect and call tools; CPU stays low over a day.
