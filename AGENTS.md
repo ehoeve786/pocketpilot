@@ -73,6 +73,7 @@ Module level, plus notable files. Source packages under `src/main/kotlin` are om
 ├── gradlew
 ├── gradlew.bat
 ├── app/                               # :app — activity, Hilt graph, MCP foreground service, automation host
+│   ├── src/androidTest/               # emulator tests (CI job "Emulator tests"); @DeviceOnly marks phone-only ones
 │   ├── build.gradle.kts
 │   ├── src/main/AndroidManifest.xml
 │   └── src/main/kotlin/app/pocketpilot/
@@ -187,6 +188,17 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 ## Recent work
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
+
+### Unmerged — emulator tests in CI (branch `claude/emulator-tests`)
+
+Asked by the owner through the Dispatcher session on 2026-12-09. Plan approved by the owner: API 35, a fifth CI check on every PR, and the on-device list in the same PR.
+
+- `app/src/androidTest`, run with AndroidX Test Orchestrator and `clearPackageData`, so each test starts as a fresh install. `TestDevice` holds the shell (`UiAutomation`, no root), launching, UiAutomator waits and `McpClient` (streamable HTTP to `127.0.0.1:8765` with the local token). The tests reach the app's singletons through `InstrumentationAccess`, a Hilt entry point in `app/src/main/.../di` (local token, `RuleStore`, `OnboardingStore`).
+- Tests: `LaunchAndOnboardingTest` (fresh install shows setup; "Finish later" leads Home; afterwards the app opens on Home), `McpServerTest` (tool list; `device.info`, `automation.catalog`, `automation.list` answer; 401 without the token), `RulesEngineTest` (`automation.propose` → pending → Accept tapped on the Automations tab → `dumpsys battery set level` 50 then 20 fires it → run OK and in `automation.history`), `FloatingButtonTest` (Accessibility on through `settings put secure`, a `floating_button` rule's button shows over the launcher, a tap runs it, turning the rule off hides it).
+- `@DeviceOnly(reason)` marks tests that need the real phone; CI passes `notAnnotation=app.pocketpilot.DeviceOnly`. None exist yet; the phone-only checks are the HANDOFF list "On-device tests (PocketPilot)", run through the PocketPilot connector ([read] any time, [screen] only when the owner is free and never while driving, [owner] by hand).
+- CI job "Emulator tests" in `ci.yml`: KVM on `ubuntu-latest`, `reactivecircus/android-emulator-runner` v2.38.0 (pinned by commit), API 35 `google_apis` x86_64, the AVD and a booted snapshot cached with `actions/cache` (key `avd-35-google_apis-x86_64-v1`; bump the suffix to rebuild it). On failure it uploads the test reports and a logcat.
+- New versions in `libs.versions.toml`: AndroidX Test runner 1.7.0, orchestrator 1.6.1, ext-junit 1.3.0, test-services 1.6.0, UiAutomator 2.4.1; checksums in `verification-metadata.xml`. The plan's Compose UI test was not needed: UiAutomator covers setup and overlays.
+- Cloud sessions have no KVM, so these tests compile locally (`:app:assembleDebugAndroidTest`) but run only in CI.
 
 ### [#251](https://github.com/ehoeve786/pocketpilot/pull/251) — front app from application windows (`b270355`)
 

@@ -12,7 +12,7 @@ concurrency:
 permissions:
   contents: read
 
-# Three jobs run side by side: the checks, the debug APK with lint, and on a pull request the signed release APK,
+# Four jobs run side by side: the checks, the debug APK with lint, the emulator tests, and on a pull request the signed release APK,
 # so a green pull request already carries the APK its squash merge would build. The Go library (gomobile bind)
 # comes from the Gradle build cache that main writes, unless the pull request changed Go code.
 jobs:
@@ -109,6 +109,77 @@ jobs:
         with:
           name: lint-reports
           path: "**/build/reports/"
+
+  # Instrumented tests (app/src/androidTest) on one emulator: launch and setup, the MCP server over HTTP, a proposed
+  # rule accepted and fired, and a floating button. Shizuku, Samsung and real delivery apps are device-only: tests
+  # marked @DeviceOnly are left out, and HANDOFF.md lists the on-device checks.
+  emulator:
+    name: Emulator tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      API_LEVEL: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0 # the app's version is the commit count
+
+      - uses: ./.github/actions/setup-build
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Build the app and its tests
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+
+      # The emulator image and a booted snapshot, so later runs start in about a minute.
+      - name: Cache the emulator
+        id: avd-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-${{ env.API_LEVEL }}-google_apis-x86_64-v1
+
+      - name: Create the emulator snapshot
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ env.API_LEVEL }}
+          target: google_apis
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: echo "Emulator snapshot saved"
+
+      - name: Run the emulator tests
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ env.API_LEVEL }}
+          target: google_apis
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          # The logcat is kept for the reports when a test fails.
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notAnnotation=app.pocketpilot.DeviceOnly || { adb logcat -d > app/build/emulator-logcat.txt; exit 1; }
+
+      - name: Upload emulator test reports
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: emulator-test-reports
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            app/build/emulator-logcat.txt
 
   # The signed release APK of a pull request from this repository, versioned as its merge will be, so it can be
   # installed the moment the pull request merges. Pull requests from forks get no secrets, so they skip it.
