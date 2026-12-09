@@ -189,7 +189,7 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
-### Unmerged — emulator tests in CI (branch `claude/emulator-tests`)
+### [#252](https://github.com/ehoeve786/pocketpilot/pull/252) — emulator tests in CI (`b09bebb`)
 
 Asked by the owner through the Dispatcher session on 2026-12-09. Plan approved by the owner: API 35, a fifth CI check on every PR, and the on-device list in the same PR.
 
@@ -199,6 +199,7 @@ Asked by the owner through the Dispatcher session on 2026-12-09. Plan approved b
 - CI job "Emulator tests" in `ci.yml`: KVM on `ubuntu-latest`, `reactivecircus/android-emulator-runner` v2.38.0 (pinned by commit), API 35 `google_apis` x86_64, the AVD and a booted snapshot cached with `actions/cache` (key `avd-35-google_apis-x86_64-v1`; bump the suffix to rebuild it). On failure it uploads the test reports and a logcat.
 - New versions in `libs.versions.toml`: AndroidX Test runner 1.7.0, orchestrator 1.6.1, ext-junit 1.3.0, test-services 1.6.0, UiAutomator 2.4.1; checksums in `verification-metadata.xml`. The plan's Compose UI test was not needed: UiAutomator covers setup and overlays.
 - Cloud sessions have no KVM, so these tests compile locally (`:app:assembleDebugAndroidTest`) but run only in CI.
+- The first CI run failed three tests, fixed in the same PR: UiAutomator's default `UiAutomation` connection suppresses every other Accessibility service, so `TestDevice` sets `FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES` before the first `UiDevice`; proposals are on the Automations tab's "Proposals" sub-tab; `device.info` returns its JSON as `structuredContent` (the first text block is prose), read with `McpClient.callJson`. The debug build's package is `app.pocketpilot.oss.debug`. On the green run the emulator job took about 11 minutes, the tests themselves about 1.5.
 
 ### [#251](https://github.com/ehoeve786/pocketpilot/pull/251) — front app from application windows (`b270355`)
 

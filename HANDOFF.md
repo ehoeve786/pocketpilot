@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-09 ≈20:50 Z**, this change (emulator tests in CI; on-device test list), written on branch `claude/emulator-tests` from `main` at `b7acb60`.
+**Last updated: 2026-12-09 ≈21:10 Z**, this change (#252 merged: emulator tests in CI, on-device test list), written on `main` at `b09bebb`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -52,6 +52,7 @@ The full write-up of each change is in [AGENTS.md → Recent work](AGENTS.md#rec
 | [#249](https://github.com/ehoeve786/pocketpilot/pull/249) | `d3c5fd3` | 2026-12-09 11:48 Z → 11:59 Z | **Guava pin.** Build classpath Guava forced to 33.7.2-jre (Dependabot #57, high); build-time only. |
 | [#250](https://github.com/ehoeve786/pocketpilot/pull/250) | `540326e` | 2026-12-09 11:55 Z → 12:59 Z | **Kotlin 2.4.21, KSP 2.3.15, AGP 9.5.3** (Dependabot #48, replaces #226), and Maven Central read through Google's mirror after CI hit HTTP 429. Hilt stays 2.59. On the phone as 0.1.632, smoke check passed. |
 | [#251](https://github.com/ehoeve786/pocketpilot/pull/251) | `b270355` | 2026-12-09 18:51 Z → 18:58 Z | **Front app from application windows.** App open/close triggers ignore other apps' popups and bubbles, so the Uber Overlay rule denies Uber's bubble when DoorDash comes to the front. On the phone as 0.1.635; on-device check pending. |
+| [#252](https://github.com/ehoeve786/pocketpilot/pull/252) | `b09bebb` | 2026-12-09 20:38 Z → 21:03 Z | **Emulator tests in CI.** `app/src/androidTest` on an API 35 emulator (launch and setup, MCP server, a rule proposed, accepted and fired, a floating button); fifth CI check "Emulator tests"; the "On-device tests (PocketPilot)" list for the rest. Test-only; nothing to install. |
 
 Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the dependency work, #225 (2026-12-01 02:49 Z → 03:29 Z) and #227 (2026-12-01 03:50 Z → 04:07 Z), are also in AGENTS.md. Pacific times and merge SHAs for PocketPilot Bot are in the work log above. `HANDOFF.md` itself was first pushed to `main` on 2026-12-07 14:48 Z (`0f4b45d`).
 
@@ -73,7 +74,7 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 - **Kotlin 2.4.21 (2026-12-09):** merged in [#250](https://github.com/ehoeve786/pocketpilot/pull/250) (`540326e`) with KSP 2.3.15 and AGP 9.5.3; alert #48 closes when Dependabot rescans `main`. Smoke check passed on 0.1.632.
 - **Dependabot (2026-12-09):** #57 Guava (high) fixed by [#249](https://github.com/ehoeve786/pocketpilot/pull/249) (`d3c5fd3`); #48 Kotlin (medium) fixed by [#250](https://github.com/ehoeve786/pocketpilot/pull/250) (`540326e`); #15, #36, #37 logback via ktlint (low) dismissed by the owner as "vulnerable code not used".
 - **Front-app fix (2026-12-09):** merged in [#251](https://github.com/ehoeve786/pocketpilot/pull/251) (`b270355`) and installed as 0.1.635; the on-device check is listed under On the phone. Cause and change: AGENTS.md Recent work.
-- **Emulator tests (2026-12-09):** branch `claude/emulator-tests` adds `app/src/androidTest` and the "Emulator tests" CI job, and the "On-device tests (PocketPilot)" list below for what the emulator cannot cover.
+- **Emulator tests (2026-12-09):** merged in [#252](https://github.com/ehoeve786/pocketpilot/pull/252) (`b09bebb`); all seven pass on CI's API 35 emulator. The phone-only checks are "On-device tests (PocketPilot)" below; none run yet.
 - Needs checking on device (also in "On-device tests (PocketPilot)"):
   - #232: `device.battery_usage` should mark PocketPilot "likely overcounted".
   - #230: floating buttons step aside for the shade; text rules still fire; open and close rules fire once per visit.
