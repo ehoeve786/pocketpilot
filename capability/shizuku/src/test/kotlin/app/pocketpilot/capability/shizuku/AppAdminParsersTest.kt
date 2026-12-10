@@ -104,4 +104,43 @@ class AppAdminParsersTest {
         assertTrue(trimmed.contains("Package [com.android.settings]"))
         assertEquals("short", AppAdminParsers.trimDump("short", 20_000))
     }
+
+    private fun collected(
+        text: String,
+        max: Int,
+        marker: String? = null,
+    ): String {
+        val collector = AppAdminParsers.Collector(max, marker)
+        text
+            .lineSequence()
+            .toList()
+            .dropLast(1)
+            .forEach(collector::line)
+        return collector.result()
+    }
+
+    @Test
+    fun `the collector keeps what trimDump keeps, without holding the whole dump`() {
+        val resolver = (1..4_000).joinToString("") { "      resolver entry $it\n" }
+        val packages = "Packages:\n  Package [com.android.settings]\n" + (1..3_000).joinToString("") { "    perm.$it: granted=true\n" }
+        val dumps =
+            listOf(
+                "Activity Resolver Table:\n" + resolver + packages,
+                "Activity Resolver Table:\n" + resolver,
+                "short\nPackages:\n  x\n",
+                "Activity Resolver Table:\n  a\n" + packages,
+            )
+        for (dump in dumps) {
+            for (max in listOf(50, 1_000, 20_000, 200_000)) {
+                assertEquals(AppAdminParsers.trimDump(dump, max), collected(dump, max, "Packages:"), "max=$max")
+            }
+        }
+    }
+
+    @Test
+    fun `without a marker the collector keeps the head`() {
+        val text = (1..1_000).joinToString("") { "line $it\n" }
+        assertEquals(text.take(100), collected(text, 100))
+        assertEquals("a\nb\n", collected("a\nb\n", 100))
+    }
 }

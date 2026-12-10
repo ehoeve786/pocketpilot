@@ -153,12 +153,12 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
 
     override fun dumpPackage(packageName: String): String {
         AppAdminArgs.checkPackage(packageName)
-        return AppAdminParsers.trimDump(run("dumpsys", "package", packageName), MAX_DUMP)
+        return run("dumpsys", "package", packageName, max = MAX_DUMP, section = "Packages:")
     }
 
     override fun appOps(packageName: String): String {
         AppAdminArgs.checkPackage(packageName)
-        return run("appops", "get", packageName).take(MAX_DUMP)
+        return run("appops", "get", packageName, max = MAX_DUMP)
     }
 
     override fun setPermission(
@@ -351,11 +351,23 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
         exitProcess(0)
     }
 
-    /** Runs [argv] and returns its output; throws when it fails or outlives [COMMAND_TIMEOUT_S]. */
-    private fun run(vararg argv: String): String {
+    /**
+     * Runs [argv] and returns its output; throws when it fails or outlives [COMMAND_TIMEOUT_S]. At most [max] characters
+     * are kept (with [section], what [AppAdminParsers.trimDump] keeps); the rest is read and dropped.
+     */
+    private fun run(
+        vararg argv: String,
+        max: Int = MAX_OUTPUT,
+        section: String? = null,
+    ): String {
         val process = ProcessBuilder(*argv).redirectErrorStream(true).start()
         var output = ""
-        val reader = thread(name = "pp-output") { output = process.inputStream.bufferedReader().readText() }
+        val reader =
+            thread(name = "pp-output") {
+                val collector = AppAdminParsers.Collector(max, section)
+                process.inputStream.bufferedReader().useLines { lines -> lines.forEach(collector::line) }
+                output = collector.result()
+            }
         if (!process.waitFor(COMMAND_TIMEOUT_S, TimeUnit.SECONDS)) {
             process.destroyForcibly()
             throw IllegalStateException("${argv.first()} timed out")
@@ -406,6 +418,9 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
         private const val MAX_TEXT = 2_000
         private const val MAX_ERROR = 300
         private const val MAX_DUMP = 200_000
+
+        /** Any other command's output; `dumpsys activity activities` can be long, and its resumed activity is near the top. */
+        private const val MAX_OUTPUT = 1_000_000
         private const val MAX_COMMAND = 4_000
         private const val MAX_FILTER = 200
         private const val MAX_SHELL_MS = 120_000L
