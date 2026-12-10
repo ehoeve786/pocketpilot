@@ -40,7 +40,10 @@ class AppAdminAndShellToolsTest {
             }
 
             override suspend fun permissions(packageName: String) =
-                AppPermissions(mapOf("android.permission.CAMERA" to false), mapOf("RUN_IN_BACKGROUND" to "ignore"))
+                AppPermissions(
+                    mapOf("android.permission.CAMERA" to false, "android.permission.BLUETOOTH_SCAN" to true),
+                    mapOf("RUN_IN_BACKGROUND" to "ignore"),
+                )
 
             override suspend fun setPermission(
                 packageName: String,
@@ -189,6 +192,28 @@ class AppAdminAndShellToolsTest {
             listOf(secure, notRequested, overlay).forEach { assertEquals(ToolErrorCode.INVALID_ARGUMENTS, it.errorCode) }
             assertFalse(restrict.isError)
             assertEquals(listOf("op com.example.app SYSTEM_ALERT_WINDOW ignore"), log)
+        }
+
+    @Test
+    fun `restricting an op behind a runtime permission points to revoking the permission`() =
+        runTest {
+            val d = dispatcher(AppSetAppOpTool(admin))
+
+            suspend fun set(
+                op: String,
+                mode: String,
+            ) = d.dispatch(session, "app.set_appop", args("package" to "com.example.app", "op" to op, "mode" to mode)).content.toString()
+
+            assertTrue(set("android:bluetooth_scan", "ignore").contains("android.permission.BLUETOOTH_SCAN is granted: revoke it"))
+            assertTrue(set("CAMERA", "allow").contains("android.permission.CAMERA is denied: grant it"))
+            // Already denied, reset, not requested by the app, or not backed by a permission: no hint.
+            listOf(
+                set("CAMERA", "ignore"),
+                set("BLUETOOTH_SCAN", "default"),
+                set("FINE_LOCATION", "deny"),
+                set("RUN_IN_BACKGROUND", "ignore"),
+            ).forEach { assertFalse(it.contains("app.set_permission")) }
+            assertEquals(6, log.size)
         }
 
     @Test

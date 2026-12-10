@@ -168,12 +168,46 @@ object AppAdminArgs {
     ) {
         checkOp(op)
         checkMode(mode)
-        require(mode !in OPENING_MODES || op.removePrefix("android:").uppercase() in GRANTABLE_OPS) {
+        require(!opensUp(mode) || normalizeOp(op) in GRANTABLE_OPS) {
             "$op can only be restricted (ignore, deny or default), not set to $mode"
         }
     }
 
     private val OPENING_MODES = setOf("allow", "foreground")
+
+    /**
+     * The runtime permission whose grant Android syncs [op] from, if any: `appops set` on such an op can
+     * report success and then revert, while granting or revoking the permission sticks.
+     */
+    fun permissionBehind(op: String): String? {
+        val name = normalizeOp(op)
+        return "android.permission.${OP_PERMISSION_NAMES[name] ?: name}".takeIf { it in OP_BACKED_PERMISSIONS }
+    }
+
+    /** Whether [mode] opens an op up (allow, foreground) rather than restricting or resetting it. */
+    fun opensUp(mode: String) = mode in OPENING_MODES
+
+    private val OP_PERMISSION_NAMES =
+        mapOf(
+            "COARSE_LOCATION" to "ACCESS_COARSE_LOCATION",
+            "FINE_LOCATION" to "ACCESS_FINE_LOCATION",
+            "POST_NOTIFICATION" to "POST_NOTIFICATIONS",
+        )
+
+    // Left out: permissions without an op of their own, storage (no longer runtime-granted on API 33+)
+    // and ADD_VOICEMAIL, whose real name is not under android.permission.
+    private val OP_BACKED_PERMISSIONS =
+        RUNTIME_PERMISSIONS -
+            listOf(
+                "ACCESS_BACKGROUND_LOCATION",
+                "ADD_VOICEMAIL",
+                "BODY_SENSORS_BACKGROUND",
+                "GET_ACCOUNTS",
+                "READ_EXTERNAL_STORAGE",
+                "WRITE_EXTERNAL_STORAGE",
+            ).map { "android.permission.$it" }.toSet()
+
+    private fun normalizeOp(op: String) = op.removePrefix("android:").uppercase()
 
     /** Apps nothing may stop or change: PocketPilot itself and Shizuku, which it runs on. */
     fun checkNotProtected(name: String) =

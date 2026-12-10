@@ -140,7 +140,9 @@ class AppSetAppOpTool(
             "app.set_appop",
             "Set app op",
             "Sets an app op (appops set), for example RUN_IN_BACKGROUND to ignore to stop background running, " +
-                "or CAMERA to allow. Ops such as SYSTEM_ALERT_WINDOW or PROJECT_MEDIA can only be restricted. Modes: ${AppAdminArgs.MODES.joinToString()}.",
+                "or CAMERA to allow. Ops such as SYSTEM_ALERT_WINDOW or PROJECT_MEDIA can only be restricted. " +
+                "Ops backed by a runtime permission (CAMERA, BLUETOOTH_SCAN, FINE_LOCATION…) follow its grant: " +
+                "to change one for good, grant or revoke the permission with app.set_permission. Modes: ${AppAdminArgs.MODES.joinToString()}.",
             """$PACKAGE_PROP,"op":{"type":"string"},"mode":{"type":"string","enum":[${AppAdminArgs.MODES.joinToString(
                 ",",
             ) { "\"$it\"" }}]}""",
@@ -162,7 +164,24 @@ class AppSetAppOpTool(
         val mode = call.arguments.string("mode") ?: invalid("Give mode")
         runCatching { AppAdminArgs.checkOpChange(op, mode) }.onFailure { invalid(it.message ?: "Not allowed: $op $mode") }
         admin.setAppOp(pkg, op, mode)
-        return ToolResult.success("Set $op to $mode for $pkg.")
+        return ToolResult.success("Set $op to $mode for $pkg.${permissionHint(pkg, op, mode)}")
+    }
+
+    /** Points to the permission when Android will sync [op] back from its grant; empty otherwise. */
+    private suspend fun permissionHint(
+        pkg: String,
+        op: String,
+        mode: String,
+    ): String {
+        if (mode == "default") return ""
+        val permission = AppAdminArgs.permissionBehind(op) ?: return ""
+        val granted = runCatching { admin.permissions(pkg).runtime[permission] }.getOrNull() ?: return ""
+        val opens = AppAdminArgs.opensUp(mode)
+        return when {
+            opens && !granted -> " Android may put it back while $permission is denied: grant it with app.set_permission."
+            !opens && granted -> " Android may put it back while $permission is granted: revoke it with app.set_permission."
+            else -> ""
+        }
     }
 }
 
