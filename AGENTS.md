@@ -189,7 +189,7 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
-### Unmerged — rule shell steps save stdout apart (branch `claude/shell-into-stdout`)
+### [#255](https://github.com/ehoeve786/pocketpilot/pull/255) — rule shell steps save stdout apart (`9b714a4`)
 
 The owner's rule "Restrict battery-draining apps in background" (`01M8FHYR4ERG7Q8FAKXQ2BZKG8`) failed on 2026-12-10 03:37 Z although all 5 apps were restricted: its "Run a shell command" step saved `{restrictedAppCount}` = "Exit code 0\nstdout:\n5", and its check `is not "5"` held. Reported by the Dispatcher as a #253 regression; it is not one. The engine's `shell.exec` step has saved the tool's whole reply text since #206 (2026-11-18), the rule dates from 2026-11-27, and that run is the only one recorded, so it most likely never passed. #253/#254 touched only `PrivilegedService.run()`, which rule shell steps do not use.
 

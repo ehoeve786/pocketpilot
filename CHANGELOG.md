@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: HANDOFF.md and AGENTS.md record #255 as merged.
 - Rules: "Run a shell command" saves only what the command printed in its variable, with the exit code and errors in {name.exit} and {name.stderr}, as the Termux and SSH steps do. A rule that looked for "Exit code" in the variable should use {name.exit}. This fixes "Restrict battery-draining apps in background" reporting a failure when all apps were restricted.
 - Docs: AGENTS.md adds the owner's rule to simplify and review a diff before every code push.
 - Docs: HANDOFF.md records 0.1.646 on the phone, with Settings' runtime permissions read.
