@@ -28,5 +28,4 @@
     <string name="feature_clients_scope_task">run tasks</string>
     <string name="feature_clients_scope_termux">Termux commands</string>
     <string name="feature_clients_scope_ui">tap and type</string>
-    <string name="feature_clients_scope_relay">agent relay</string>
 </resources>

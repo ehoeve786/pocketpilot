@@ -124,7 +124,6 @@ dependencies {
     implementation(projects.server.http)
     implementation(projects.server.mcp)
     implementation(projects.server.oauth)
-    implementation(projects.server.relay)
 
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)

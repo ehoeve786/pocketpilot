@@ -6,8 +6,12 @@ import app.pocketpilot.capability.shizuku.PrivilegedStarter
 import app.pocketpilot.capability.shizuku.ShizukuConnection
 import app.pocketpilot.core.automation.RuleStore
 import app.pocketpilot.diagnostics.CrashReports
+import app.pocketpilot.network.api.SecretStore
+import app.pocketpilot.server.RemovedRelayData
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -23,6 +27,8 @@ class PocketPilotApplication : Application() {
 
     @Inject lateinit var ruleStore: dagger.Lazy<RuleStore>
 
+    @Inject lateinit var secrets: dagger.Lazy<SecretStore>
+
     val crashReports by lazy { CrashReports(this) }
 
     override fun onCreate() {
@@ -31,6 +37,8 @@ class PocketPilotApplication : Application() {
         // Shizuku hands over its binder only to a listener registered in this process, and the
         // privileged process created from this app must not start it again.
         if (!isPrivilegedProcess()) {
+            // The agent relay was removed: delete what it left on disk, off the main thread.
+            appScope.launch(Dispatchers.IO) { RemovedRelayData.clear(secrets.get(), noBackupFilesDir) }
             shizuku.start()
             privileged.init()
             // Rules that are on start listening again whenever the process starts: after a reboot,

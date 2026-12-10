@@ -34,8 +34,6 @@ data class ConsentRequest(
     val createdAtMillis: Long,
     val pairingCode: String = "",
     val paired: Boolean = false,
-    /** The app its callback proves it is, such as Claude or Grok; null for an unverified client. */
-    val verifiedApp: String? = null,
 )
 
 /** Where a browser waiting on `/authorize` stands. */
@@ -95,6 +93,32 @@ class AuthorizationServer(
 
     private val mutableClients = MutableStateFlow(summaries())
     val clients: StateFlow<List<ClientSummary>> = mutableClients.asStateFlow()
+
+    init {
+        dropRemovedRelayGrants()
+    }
+
+    /**
+     * The agent relay was removed (2026-12-10). Grants made for it go with their tokens; a client left with no
+     * grant goes too, while a client that also holds a phone grant keeps it. A failed save keeps the old state.
+     */
+    private fun dropRemovedRelayGrants() {
+        val relay = state.grants.filter { REMOVED_RELAY_SCOPE in it.scopes }
+        if (relay.isEmpty()) return
+        val grantIds = relay.map(Grant::id).toSet()
+        val clientIds = relay.map(Grant::clientId).toSet()
+        runCatching {
+            update { s ->
+                val grants = s.grants.filterNot { it.id in grantIds }
+                val emptied = clientIds - grants.map(Grant::clientId).toSet()
+                s.copy(
+                    clients = s.clients.filterNot { it.id in emptied },
+                    grants = grants,
+                    tokens = s.tokens.filterNot { it.grantId in grantIds },
+                )
+            }
+        }
+    }
 
     private class AuthorizationCode(
         val clientId: String,
@@ -200,7 +224,6 @@ class AuthorizationServer(
                 clientId = client.id,
                 clientName = shownName(client),
                 redirectHost = hostOf(redirectUri),
-                verifiedApp = client.verifiedApp ?: verifiedApp(client.redirectUris),
                 requestedScopes = requested,
                 createdAtMillis = clock.nowMillis(),
                 pairingCode = pairingCode(),
@@ -265,13 +288,7 @@ class AuthorizationServer(
             Grant(
                 id = "ppg_" + randomToken(REQUEST_ID_BYTES),
                 clientId = pendingAuth.request.clientId,
-                // agent:relay is exclusive: the grant can post and read, and cannot also control the phone.
-                scopes =
-                    if (Scope.AGENT_RELAY in scopes) {
-                        setOf(Scope.AGENT_RELAY.value)
-                    } else {
-                        scopes.filter { it in GRANTABLE }.map(Scope::value).toSet()
-                    },
+                scopes = scopes.filter { it in GRANTABLE }.map(Scope::value).toSet(),
                 createdAtMillis = now,
                 resource = pendingAuth.resource,
             )
@@ -465,27 +482,18 @@ class AuthorizationServer(
      * the same connection: the same self-chosen name and redirect URIs, signed in for the same MCP address (or one
      * that is not known). It runs only on the owner's approval, so registering a look-alike cannot remove anything,
      * and a second connector that signs in to a different address (Funnel and tailnet, say) keeps its own.
-     * A relay-only grant and a phone grant are different connections, even for the same app and address: approving
-     * one never removes the other.
      */
     private fun replaceOlderConnections(grant: Grant) {
         val client = state.clients.firstOrNull { it.id == grant.clientId } ?: return
-        val relayOnly = grant.isRelayOnly()
         val older =
             state.clients
                 .filter { it.id != client.id && it.name == client.name && it.redirectUris.toSet() == client.redirectUris.toSet() }
                 .filter { other ->
                     val grants = state.grants.filter { it.clientId == other.id }
-                    grants.isEmpty() ||
-                        grants.any {
-                            it.isRelayOnly() == relayOnly &&
-                                (it.resource == null || grant.resource == null || it.resource == grant.resource)
-                        }
+                    grants.isEmpty() || grants.any { it.resource == null || grant.resource == null || it.resource == grant.resource }
                 }
         older.forEach { revokeClient(it.id) }
     }
-
-    private fun Grant.isRelayOnly(): Boolean = scopes == setOf(Scope.AGENT_RELAY.value)
 
     /** Registrations the owner never approved within a day were abandoned sign-ins; they go. */
     private fun dropAbandonedClients() {
@@ -528,6 +536,8 @@ class AuthorizationServer(
     companion object {
         /** Scopes a remote client can be granted; shell and Termux stay behind their own toggles. */
         val GRANTABLE: Set<Scope> = Scope.KNOWN - setOf(Scope.SHELL_EXEC, Scope.TERMUX_RUN)
+
+        private const val REMOVED_RELAY_SCOPE = "agent:relay"
 
         const val ACCESS_LIFETIME_MS = 60 * 60 * 1000L
         const val REFRESH_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000L
