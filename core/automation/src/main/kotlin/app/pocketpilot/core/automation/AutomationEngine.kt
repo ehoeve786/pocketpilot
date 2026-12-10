@@ -531,23 +531,17 @@ class AutomationEngine(
             }
 
             ActionKind.Native -> {
-                fun saveAll(dictionary: Map<String, String>) {
-                    if (into.isEmpty()) return
-                    dictionary.forEach { (key, value) -> if (key.isNotEmpty()) context.vars["$into.$key"] = value }
-                    // Without an entry of its own, {into} is all the entries as one text, such as the whole screen.
-                    context.vars[into] = dictionary[""] ?: dictionary.values.joinToString("\n")
-                }
                 try {
                     val dictionary = host.nativeDictionary(step.type, params)
                     if (dictionary != null) {
-                        saveAll(dictionary)
+                        saveAll(context, into, dictionary)
                     } else {
                         val value = host.native(step.type, params)
                         if (into.isNotEmpty() && value != null) context.vars[into] = value
                     }
                 } catch (e: AutomationFailure) {
                     // A failed command still leaves what it printed and its exit code for the steps after it.
-                    if (e.saved.isNotEmpty()) saveAll(e.saved)
+                    if (e.saved.isNotEmpty()) saveAll(context, into, e.saved)
                     throw e
                 }
                 null
@@ -1023,35 +1017,56 @@ class AutomationEngine(
     }
 
     /**
+     * Saves [dictionary] under [into]: each named entry as {into.key}, and {into} as the "" entry or, without one, all
+     * entries as one text (such as the whole screen).
+     */
+    private fun saveAll(
+        context: RunContext,
+        into: String,
+        dictionary: Map<String, String>,
+    ) {
+        if (into.isEmpty()) return
+        dictionary.forEach { (key, value) -> if (key.isNotEmpty()) context.vars["$into.$key"] = value }
+        context.vars[into] = dictionary[""] ?: dictionary.values.joinToString("\n")
+    }
+
+    /**
      * Runs a shell command and saves its output as {into}, the exit code as {into.exit} and the errors as {into.stderr},
-     * also when it fails, as "Run a Termux command" and "Run an SSH command" do. Saving the tool's whole reply
-     * ("Exit code 0\nstdout:\n5") made a check such as {count} is "5" fail although the command printed 5.
+     * also when it fails, as "Run a Termux command" and "Run an SSH command" do.
      */
     private suspend fun shellExec(
         context: RunContext,
         command: String,
         into: String,
     ) {
-        val session = context.session ?: throw AutomationFailure("No session")
-        val result = host.callTool(session, "shell.exec", args("command" to command))
+        val result = rawCall(context, "shell.exec", args("command" to command))
         // Without a structured result (the tool refused, for example) there is no output to save.
-        val out = result.structured
-        if (out != null && into.isNotEmpty()) {
-            context.vars[into] = out.string("stdout").orEmpty().trimEnd()
-            context.vars["$into.exit"] = out.int("exitCode")?.toString().orEmpty()
-            context.vars["$into.stderr"] = out.string("stderr").orEmpty().trimEnd()
+        result.structured?.let { out ->
+            val saved =
+                mapOf(
+                    "" to out.string("stdout").orEmpty().trimEnd(),
+                    "exit" to out.int("exitCode")?.toString().orEmpty(),
+                    "stderr" to out.string("stderr").orEmpty().trimEnd(),
+                )
+            saveAll(context, into, saved)
         }
         checked(result)
+    }
+
+    private suspend fun rawCall(
+        context: RunContext,
+        tool: String,
+        arguments: JsonObject,
+    ): ToolResult {
+        val session = context.session ?: throw AutomationFailure("No session")
+        return host.callTool(session, tool, arguments)
     }
 
     private suspend fun callTool(
         context: RunContext,
         tool: String,
         arguments: JsonObject,
-    ): String {
-        val session = context.session ?: throw AutomationFailure("No session")
-        return checked(host.callTool(session, tool, arguments))
-    }
+    ): String = checked(rawCall(context, tool, arguments))
 
     /** The result's text, or an [AutomationFailure] when the tool reported an error. */
     private fun checked(result: ToolResult): String {

@@ -94,20 +94,17 @@ class AutomationEngineTest {
                     ToolResult.error(ToolErrorCode.DENIED_BY_POLICY, "Not allowed")
                 }
 
-                // As ShellExecTool answers: the text a client reads, and the exit code and output as structured content.
+                // As ShellExecTool answers: exit code and output as structured content; the command "false" fails.
                 "shell.exec" -> {
                     val failed = (arguments["command"] as JsonPrimitive).content == "false"
-                    val stdout = if (failed) "" else "5\n"
-                    val stderr = if (failed) "nope\n" else ""
                     val exit = if (failed) 1 else 0
                     ToolResult(
-                        content = listOf(ContentPart.Text("Exit code $exit" + (if (failed) "\nstderr:\nnope" else "\nstdout:\n5"))),
+                        content = listOf(ContentPart.Text("Exit code $exit")),
                         structured =
                             buildJsonObject {
                                 put("exitCode", exit)
-                                put("stdout", stdout)
-                                put("stderr", stderr)
-                                put("timedOut", false)
+                                put("stdout", if (failed) "" else "5\n")
+                                put("stderr", if (failed) "nope\n" else "")
                             },
                         isError = failed,
                     )
@@ -1971,7 +1968,6 @@ class AutomationEngineTest {
             engine(this, host).run(rule(steps), "Test")
 
             val titles = host.calls.filter { it.first == "notify.post" }.map { (it.second["title"] as JsonPrimitive).content }
-            // {count} is the printed 5, not the reply text "Exit code 0\nstdout:\n5", so {count} is "5" holds.
             assertEquals(listOf("[5] (0) []", "[] (1) [nope]"), titles)
         }
 }
