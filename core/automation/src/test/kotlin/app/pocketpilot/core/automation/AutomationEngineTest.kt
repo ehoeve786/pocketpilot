@@ -94,6 +94,25 @@ class AutomationEngineTest {
                     ToolResult.error(ToolErrorCode.DENIED_BY_POLICY, "Not allowed")
                 }
 
+                // As ShellExecTool answers: the text a client reads, and the exit code and output as structured content.
+                "shell.exec" -> {
+                    val failed = (arguments["command"] as JsonPrimitive).content == "false"
+                    val stdout = if (failed) "" else "5\n"
+                    val stderr = if (failed) "nope\n" else ""
+                    val exit = if (failed) 1 else 0
+                    ToolResult(
+                        content = listOf(ContentPart.Text("Exit code $exit" + (if (failed) "\nstderr:\nnope" else "\nstdout:\n5"))),
+                        structured =
+                            buildJsonObject {
+                                put("exitCode", exit)
+                                put("stdout", stdout)
+                                put("stderr", stderr)
+                                put("timedOut", false)
+                            },
+                        isError = failed,
+                    )
+                }
+
                 else -> {
                     ToolResult.success("done")
                 }
@@ -1936,4 +1955,23 @@ class AutomationEngineTest {
     private data class HistoryReply(
         val runs: List<RunRecord>,
     )
+
+    @Test
+    fun `a shell command saves only what it printed, with its exit code and errors apart`() =
+        runTest {
+            val host = FakeHost()
+            val steps =
+                listOf(
+                    ActionStep("shell.exec", mapOf("command" to "grep -c ignore", "into" to "count")),
+                    ActionStep("notify.post", mapOf("title" to "[{count}] ({count.exit}) [{count.stderr}]")),
+                    ActionStep("shell.exec", mapOf("command" to "false", "into" to "bad"), onError = OnError.CONTINUE),
+                    ActionStep("notify.post", mapOf("title" to "[{bad}] ({bad.exit}) [{bad.stderr}]")),
+                )
+
+            engine(this, host).run(rule(steps), "Test")
+
+            val titles = host.calls.filter { it.first == "notify.post" }.map { (it.second["title"] as JsonPrimitive).content }
+            // {count} is the printed 5, not the reply text "Exit code 0\nstdout:\n5", so {count} is "5" holds.
+            assertEquals(listOf("[5] (0) []", "[] (1) [nope]"), titles)
+        }
 }

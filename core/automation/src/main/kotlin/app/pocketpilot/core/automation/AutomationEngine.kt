@@ -4,6 +4,8 @@ import app.pocketpilot.core.common.Clock
 import app.pocketpilot.core.model.ContentPart
 import app.pocketpilot.core.model.Session
 import app.pocketpilot.core.model.ToolResult
+import app.pocketpilot.core.model.int
+import app.pocketpilot.core.model.string
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -706,7 +708,7 @@ class AutomationEngine(
             }
 
             "shell.exec" -> {
-                save(callTool(context, "shell.exec", args("command" to params.p("command"))))
+                shellExec(context, params.p("command"), into)
             }
 
             "tool.call" -> {
@@ -1020,13 +1022,39 @@ class AutomationEngine(
         }
     }
 
+    /**
+     * Runs a shell command and saves its output as {into}, the exit code as {into.exit} and the errors as {into.stderr},
+     * also when it fails, as "Run a Termux command" and "Run an SSH command" do. Saving the tool's whole reply
+     * ("Exit code 0\nstdout:\n5") made a check such as {count} is "5" fail although the command printed 5.
+     */
+    private suspend fun shellExec(
+        context: RunContext,
+        command: String,
+        into: String,
+    ) {
+        val session = context.session ?: throw AutomationFailure("No session")
+        val result = host.callTool(session, "shell.exec", args("command" to command))
+        // Without a structured result (the tool refused, for example) there is no output to save.
+        val out = result.structured
+        if (out != null && into.isNotEmpty()) {
+            context.vars[into] = out.string("stdout").orEmpty().trimEnd()
+            context.vars["$into.exit"] = out.int("exitCode")?.toString().orEmpty()
+            context.vars["$into.stderr"] = out.string("stderr").orEmpty().trimEnd()
+        }
+        checked(result)
+    }
+
     private suspend fun callTool(
         context: RunContext,
         tool: String,
         arguments: JsonObject,
     ): String {
         val session = context.session ?: throw AutomationFailure("No session")
-        val result = host.callTool(session, tool, arguments)
+        return checked(host.callTool(session, tool, arguments))
+    }
+
+    /** The result's text, or an [AutomationFailure] when the tool reported an error. */
+    private fun checked(result: ToolResult): String {
         val text = result.content.filterIsInstance<ContentPart.Text>().joinToString("\n") { it.text }
         if (result.isError) {
             val hint = result.recoveryHint?.let { " ($it)" }.orEmpty()
