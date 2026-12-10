@@ -189,7 +189,7 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
-### Unmerged — battery_usage stats age, capped privileged output, Kotlin plugin pin (branch `claude/batteryusage-and-fixes`)
+### [#253](https://github.com/ehoeve786/pocketpilot/pull/253) — battery_usage stats age, capped privileged output, Kotlin plugin pin (`9951fa5`)
 
 Owner's picks from the 2026-12-09 docs audit (HANDOFF TODOs 7, 8, 12):
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: HANDOFF.md and AGENTS.md record #253 as merged.
 - `device.battery_usage` says when the stats are under an hour old, so per-app figures are not trusted too soon.
 - The privileged process caps a command's output while reading it, so a huge dump no longer sits in memory whole; app permissions still read the "Packages" section.
 - Build: Gradle's own Kotlin plugin request is moved to the project's Kotlin version, clearing Dependabot alert #48.
