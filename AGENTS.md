@@ -214,6 +214,19 @@ Owner's picks from the 2026-12-09 docs audit (HANDOFF TODOs 7, 8, 12):
 - **Privileged output (TODO 7).** `PrivilegedService.run()` read a command's whole output with `readText()`. It now feeds lines to `AppAdminParsers.Collector`, which keeps at most `max` characters (1,000,000 by default; 200,000 for `dumpsys package` and `appops get`) and drains the rest; for `dumpsys package` it keeps the "Packages:" section exactly as `trimDump` would. Tests in `AppAdminParsersTest` compare the collector with `trimDump` on large and small dumps. On device: `app.permissions` and `app.activities` for Settings and one ordinary app should still work.
 - TODO 6 (screen-off drain) could not be measured: the phone was charging with no screen-off time on battery.
 
+### Screen-off drain analysis (2026-12-10, read-only, on 0.1.650)
+
+Relayed by the Dispatcher at 10:48 Z. 730 mAh over 7 h 43 m screen off (≈94.6 mAh/h, baseline 65). `device.battery_usage` estimates are ≈3.9× the real drain, so use them only to rank.
+
+- **Alignment:** the per-uid "(on battery, screen off/doze)" lines in `dumpsys batterystats --charged` follow the order of the "UID" headers; checked on the first nine (1000, 0, claude, canlens, GMS, Uber, systemui/AOD, DoorDash, Courier). `cpu=1133` bg with 5 m 20 s wakelock is **UID 1000 (Android system)**.
+- **Awake time:** uptime 3 h 06 m of 7 h 43 m screen off (40%). Kernel wakelocks since charge: `PowerManagerService.WakeLocks` 2 h 12 m, `qup_uart` 1 h 17 m, `hal_bluetooth_lock` 1 h 15 m (3005 times). Bluetooth controller: scan 8 h 53 m, Rx 50 m, Tx 59 m.
+- **Bluetooth scans** (`--checkin` grep `,blem,`): Life360 (10356) 8 h 53 m continuous, 51 starts, 195 results; GMS (10272) 2 h 04 m, 11978 results; uid 5025 1 h 11 m; 10130 21 m; 10500 30 m. Life360 is in standby bucket 5 (exempt) with `BLUETOOTH_SCAN: allow`. `ble_scan_always_enabled` is 0.
+- **Partial wakelocks:** `com.nll.cb` PeriodicPurchaseRefreshWorker 11 m 38 s (6), Life360 SigCollector 8 m (234) + Location_MovementStrategy 1 m, Courier HeadlessJsTaskService 5 m, Samsung apps PollJobService 3 m 27 s, Thunderbird IMAP push 2 m 44 s.
+- **Cached CPU screen off:** DoorDash 146, Claude 122, Courier 106, CANLens 44 (+ wifi 16, gnss 1 m 38 s).
+- **Proposed fixes (not applied):** Life360 `BLUETOOTH_SCAN` app op to ignore, or drop its battery exemption; restrict DoorDash, Courier, Claude and `com.nll.cb` in background off shift; then re-measure one night.
+- **Owner decisions (relayed 11:14 Z):** Life360 Bluetooth scanning off; no off-shift rule for now; no re-measure requested. Done by revoking runtime `BLUETOOTH_SCAN` ("Nearby devices"); `appops get` shows uid mode `BLUETOOTH_SCAN: ignore` (checked ≈11:18 Z). Revert by granting the permission again.
+- **Lesson, `app.set_appop`:** for an op backed by a runtime permission (`BLUETOOTH_SCAN`, `CAMERA`, location, …) the package mode is re-synced from the grant, so `appops set <pkg> OP ignore` reports success and reverts to `allow`. Revoke the permission (`app.set_permission`) or set the uid mode instead. Proposed, not done: have `app.set_appop` warn on, or set the uid mode for, such ops.
+
 ### [#252](https://github.com/ehoeve786/pocketpilot/pull/252) — emulator tests in CI (`b09bebb`)
 
 Asked by the owner through the Dispatcher session on 2026-12-09. Plan approved by the owner: API 35, a fifth CI check on every PR, and the on-device list in the same PR.
