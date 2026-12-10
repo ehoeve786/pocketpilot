@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: HANDOFF.md and AGENTS.md record #254 as merged.
 - App permissions for very large system apps such as Settings list their runtime permissions again; they sat past the part of the dump that was kept.
 - Docs: HANDOFF.md and AGENTS.md record #253 as merged.
 - `device.battery_usage` says when the stats are under an hour old, so per-app figures are not trusted too soon.

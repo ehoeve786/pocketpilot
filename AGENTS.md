@@ -189,7 +189,7 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
-### Unmerged — Settings' runtime permissions (branch `claude/settings-runtime-perms`)
+### [#254](https://github.com/ehoeve786/pocketpilot/pull/254) — Settings' runtime permissions (`de1f743`)
 
 On 0.1.644 `app.permissions` for Settings returned no runtime permissions (Uber's were fine). `dumpsys package com.android.settings` on the owner's phone is 727,488 characters, and its first "runtime permissions:" block starts 362,258 characters into the "Packages:" section, while `trimDump` and #253's `Collector` keep only the first 100,000 of that section. So this predates #253. `AppAdminParsers.Collector` now takes `keepBlock`: every block under a line reading exactly "runtime permissions:" is kept whole (within a quarter of the budget) when the section is cut, and a block the cut would split is moved after the cut instead. `PrivilegedService.dumpPackage` passes it. Tests: the Settings-like dump (CAMERA and READ_CONTACTS for User 0 survive a 400,000-character section) and a block straddling the cut.
 
