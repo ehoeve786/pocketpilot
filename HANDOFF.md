@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-10 ≈00:50 Z**, this change (#254 merged), written on `main` at `de1f743`.
+**Last updated: 2026-12-10 ≈00:55 Z**, this change (0.1.646 installed; Settings' runtime permissions read on the phone), written on `main` at `f123c68`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -54,7 +54,7 @@ The full write-up of each change is in [AGENTS.md → Recent work](AGENTS.md#rec
 | [#251](https://github.com/ehoeve786/pocketpilot/pull/251) | `b270355` | 2026-12-09 18:51 Z → 18:58 Z | **Front app from application windows.** App open/close triggers ignore other apps' popups and bubbles, so the Uber Overlay rule denies Uber's bubble when DoorDash comes to the front. On the phone as 0.1.635; on-device check pending. |
 | [#252](https://github.com/ehoeve786/pocketpilot/pull/252) | `b09bebb` | 2026-12-09 20:38 Z → 21:03 Z | **Emulator tests in CI.** `app/src/androidTest` on an API 35 emulator (launch and setup, MCP server, a rule proposed, accepted and fired, a floating button); fifth CI check "Emulator tests"; the "On-device tests (PocketPilot)" list for the rest. Test-only; nothing to install. |
 | [#253](https://github.com/ehoeve786/pocketpilot/pull/253) | `9951fa5` | 2026-12-10 00:07 Z → 00:18 Z | **Audit picks.** `device.battery_usage` notes stats under an hour old; the privileged process caps command output while reading it; the Kotlin Gradle plugin follows the catalog everywhere (alert #48). Installed 2026-12-10 ≈00:30 Z: battery note, Uber permissions and activities, Settings activities pass; Settings runtime permissions came back empty (an older limit, fixed in #254). |
-| [#254](https://github.com/ehoeve786/pocketpilot/pull/254) | `de1f743` | 2026-12-10 00:33 Z → 00:43 Z | **Settings' runtime permissions.** The capped `dumpsys package` read keeps "runtime permissions:" blocks whole even 360,000 characters into the Packages section. APK 0.1.646 sent; check `app.permissions` for Settings after install. |
+| [#254](https://github.com/ehoeve786/pocketpilot/pull/254) | `de1f743` | 2026-12-10 00:33 Z → 00:43 Z | **Settings' runtime permissions.** The capped `dumpsys package` read keeps "runtime permissions:" blocks whole even 360,000 characters into the Packages section. Installed 2026-12-10 ≈00:55 Z as 0.1.646: `app.permissions` for Settings lists 33 runtime permissions (was none); Uber's still read fully. |
 
 Closed TODOs: **TODO 1** (Kotlin bump, done in #250 2026-12-09 12:59 Z; Hilt stayed 2.59) and **TODO 10** (agent relay, #238/#240/#241, live since 2026-12-08 21:05 Z; details under Current state and in AGENTS.md).
 
@@ -62,7 +62,7 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 
 ### Current state
 
-- `main` is green in CI. **On the phone: 0.1.637** (release APK of #252, `main` at `b09bebb`), checked 2026-12-09 ≈21:05–21:10 Z with the [read] and some [screen] steps of "On-device tests (PocketPilot)" (see Results there).
+- `main` is green in CI. **On the phone: 0.1.646** (release APK of #254, `main` at `de1f743`), installed 2026-12-10 ≈00:55 Z; `app.permissions` for Settings checked. The [read] and some [screen] steps of "On-device tests (PocketPilot)" were run on 0.1.637 (#252) on 2026-12-09 ≈21:05–21:10 Z (see Results there).
 - **Install history:** 0.1.605 (#233, confirmed 2026-12-07) → #237 build ≈2026-12-08 16:15 Z → #240 ≈20:42 Z → #243 (`f171119`) ≈23:12 Z → 0.1.632 (#250) ≈2026-12-09 13:50 Z, smoke check passed → 0.1.635 (#251) ≈19:05 Z → 0.1.637 (#252). SHA-256s and pids for each are in AGENTS.md Recent work and the git history of this file.
 - No open PRs. Dependabot's [#226](https://github.com/ehoeve786/pocketpilot/pull/226) was closed 2026-12-09, replaced by [#250](https://github.com/ehoeve786/pocketpilot/pull/250) (TODO 1).
 - **Relay live (2026-12-08 ≈21:05 Z):** claude.ai connector "Relay" at `https://pocketpilot-sm-s918w-1.tail5a9fb.ts.net/mcp?relay=1` and a Grok connector, both approved with **Allow relay only**. A message from each side on `bridge` was read by the other (seq 1–3, thread `relay-test`). The original Claude phone connector kept working. **Update 2026-12-09 ≈19:05 Z:** the owner removed the Grok relay connector (its relay-only grant showed as a second "Grok" chip on Home next to Grok's phone connector). Only the claude.ai Relay connector is left; nothing reads `grok-entry`'s mailbox now.
