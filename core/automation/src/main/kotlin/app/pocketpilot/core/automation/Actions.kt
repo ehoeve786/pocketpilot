@@ -1017,7 +1017,10 @@ internal object Actions {
                     type = "shell.exec",
                     category = Category.FILES,
                     title = "Run a shell command",
-                    description = "Runs an adb shell command through Shizuku. Needs the Shell switch; asks once per exact command.",
+                    description =
+                        "Runs an adb shell command through Shizuku. Needs the Shell switch; asks once per exact command. Saves " +
+                            "what it printed in {into}, its exit code in {into.exit} and its errors in {into.stderr}, also when " +
+                            "it fails.",
                     fields = listOf(textField("command", "Command"), INTO),
                     tier = RiskTier.SENSITIVE,
                     kind = ActionKind.Engine,

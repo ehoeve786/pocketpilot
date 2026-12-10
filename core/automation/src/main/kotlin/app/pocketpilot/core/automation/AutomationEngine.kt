@@ -4,6 +4,7 @@ import app.pocketpilot.core.common.Clock
 import app.pocketpilot.core.model.ContentPart
 import app.pocketpilot.core.model.Session
 import app.pocketpilot.core.model.ToolResult
+import app.pocketpilot.core.model.boolean
 import app.pocketpilot.core.model.int
 import app.pocketpilot.core.model.string
 import kotlinx.coroutines.CancellationException
@@ -1040,16 +1041,32 @@ class AutomationEngine(
         into: String,
     ) {
         val result = rawCall(context, "shell.exec", args("command" to command))
-        // Without a structured result (the tool refused, for example) there is no output to save.
-        result.structured?.let { out ->
-            val saved =
+        val out = result.structured
+        val saved =
+            if (out == null) {
+                // No output (the switch is off, the call was refused or timed out): clear what an earlier pass saved.
+                mapOf(
+                    "" to "",
+                    "exit" to "",
+                    "stderr" to result.content.filterIsInstance<ContentPart.Text>().joinToString("\n") { it.text },
+                )
+            } else {
+                val stderr = out.string("stderr").orEmpty().trimEnd()
                 mapOf(
                     "" to out.string("stdout").orEmpty().trimEnd(),
                     "exit" to out.int("exitCode")?.toString().orEmpty(),
-                    "stderr" to out.string("stderr").orEmpty().trimEnd(),
+                    // A killed command reports exit code -1; say why, and that the output may be cut short.
+                    "stderr" to
+                        if (out.boolean("timedOut") ==
+                            true
+                        ) {
+                            listOf(stderr, "Timed out").filter(String::isNotEmpty).joinToString("\n")
+                        } else {
+                            stderr
+                        },
                 )
-            saveAll(context, into, saved)
-        }
+            }
+        saveAll(context, into, saved)
         checked(result)
     }
 

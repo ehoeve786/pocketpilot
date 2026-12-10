@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-10 ≈00:55 Z**, this change (0.1.646 installed; Settings' runtime permissions read on the phone), written on `main` at `f123c68`.
+**Last updated: 2026-12-10 ≈04:20 Z**, this change (rule shell steps save stdout apart, on `claude/shell-into-stdout`), written on that branch from `main` at `3190bfc`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -62,6 +62,7 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 
 ### Current state
 
+- **Battery rule false failure (2026-12-10):** "Restrict battery-draining apps in background" notified "Battery rule failed" with 5/5 apps restricted, because a shell step saved "Exit code 0\nstdout:\n5". Fixed on `claude/shell-into-stdout` (not a #253 regression; see AGENTS.md). After install, check its next run ends without the notification.
 - `main` is green in CI. **On the phone: 0.1.646** (release APK of #254, `main` at `de1f743`), installed 2026-12-10 ≈00:55 Z; `app.permissions` for Settings checked. The [read] and some [screen] steps of "On-device tests (PocketPilot)" were run on 0.1.637 (#252) on 2026-12-09 ≈21:05–21:10 Z (see Results there).
 - **Install history:** 0.1.605 (#233, confirmed 2026-12-07) → #237 build ≈2026-12-08 16:15 Z → #240 ≈20:42 Z → #243 (`f171119`) ≈23:12 Z → 0.1.632 (#250) ≈2026-12-09 13:50 Z, smoke check passed → 0.1.635 (#251) ≈19:05 Z → 0.1.637 (#252). SHA-256s and pids for each are in AGENTS.md Recent work and the git history of this file.
 - No open PRs. Dependabot's [#226](https://github.com/ehoeve786/pocketpilot/pull/226) was closed 2026-12-09, replaced by [#250](https://github.com/ehoeve786/pocketpilot/pull/250) (TODO 1).

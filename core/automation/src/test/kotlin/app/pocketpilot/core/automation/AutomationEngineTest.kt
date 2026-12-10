@@ -94,8 +94,12 @@ class AutomationEngineTest {
                     ToolResult.error(ToolErrorCode.DENIED_BY_POLICY, "Not allowed")
                 }
 
-                // As ShellExecTool answers: exit code and output as structured content; the command "false" fails.
+                // As ShellExecTool answers: exit code and output as structured content; the command "false" fails,
+                // and "off" is refused with no output, as with the Shell switch off.
                 "shell.exec" -> {
+                    if ((arguments["command"] as JsonPrimitive).content == "off") {
+                        return ToolResult.error(ToolErrorCode.CAPABILITY_UNAVAILABLE, "Shell commands are off")
+                    }
                     val failed = (arguments["command"] as JsonPrimitive).content == "false"
                     val exit = if (failed) 1 else 0
                     ToolResult(
@@ -1963,11 +1967,14 @@ class AutomationEngineTest {
                     ActionStep("notify.post", mapOf("title" to "[{count}] ({count.exit}) [{count.stderr}]")),
                     ActionStep("shell.exec", mapOf("command" to "false", "into" to "bad"), onError = OnError.CONTINUE),
                     ActionStep("notify.post", mapOf("title" to "[{bad}] ({bad.exit}) [{bad.stderr}]")),
+                    // Refused with no output: what {count} held from before is cleared, and the reason is in stderr.
+                    ActionStep("shell.exec", mapOf("command" to "off", "into" to "count"), onError = OnError.CONTINUE),
+                    ActionStep("notify.post", mapOf("title" to "[{count}] ({count.exit}) [{count.stderr}]")),
                 )
 
             engine(this, host).run(rule(steps), "Test")
 
             val titles = host.calls.filter { it.first == "notify.post" }.map { (it.second["title"] as JsonPrimitive).content }
-            assertEquals(listOf("[5] (0) []", "[] (1) [nope]"), titles)
+            assertEquals(listOf("[5] (0) []", "[] (1) [nope]", "[] () [Shell commands are off]"), titles)
         }
 }
