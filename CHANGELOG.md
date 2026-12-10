@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `device.battery_usage` says when the stats are under an hour old, so per-app figures are not trusted too soon.
+- The privileged process caps a command's output while reading it, so a huge dump no longer sits in memory whole; app permissions still read the "Packages" section.
+- Build: Gradle's own Kotlin plugin request is moved to the project's Kotlin version, clearing Dependabot alert #48.
 - Docs: audit of open items; finished history removed from HANDOFF.md Current state, TODO 11 closed, the relay choices spelled out, a TODO for the still-open Dependabot alert #48.
 - Docs: HANDOFF.md records the first on-device [screen] checks on 0.1.637; the Uber overlay fix (#251) passed on the phone.
 - Docs: HANDOFF.md records the first on-device [read] checks on 0.1.637 and corrects two commands in the list.

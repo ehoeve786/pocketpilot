@@ -20,6 +20,42 @@ internal object AppAdminParsers {
         return dump.take(minOf(packages, max - tail.length - 1)) + "\n" + tail
     }
 
+    /**
+     * Collects command output line by line, keeping what [trimDump] would keep from the whole text, so a large dump
+     * never sits in memory whole. Without a [marker] it keeps the first [max] characters. Lines past the caps are
+     * read and dropped, which the caller must keep doing so the process never blocks on a full pipe.
+     */
+    class Collector(
+        private val max: Int,
+        private val marker: String? = null,
+    ) {
+        private val head = StringBuilder()
+        private var tail: StringBuilder? = null
+        private var length = 0L
+        private var headCut = false
+
+        fun line(text: String) {
+            length += text.length + 1
+            val section = tail
+            when {
+                section != null -> if (section.length <= max) section.append(text).append('\n')
+                marker != null && text == marker && length > text.length + 1 -> tail = StringBuilder(text).append('\n')
+                head.length <= max -> head.append(text).append('\n')
+                else -> headCut = true
+            }
+        }
+
+        /** The kept text: all of it when it fits in [max], else the head and, with a marker, its section. */
+        fun result(): String {
+            val section = tail
+            if (length <= max) return head.toString() + (section ?: "")
+            if (section == null) return head.take(max).toString()
+            val kept = section.take(max / 2).toString()
+            val before = if (headCut || head.length > max) head.toString() else head.toString().removeSuffix("\n")
+            return before.take(minOf(before.length, max - kept.length - 1)) + "\n" + kept
+        }
+    }
+
     private val GRANT = Regex("^\\s+([A-Za-z0-9_.]+): granted=(true|false)")
     private val OP = Regex("^\\s*(?:Uid mode: )?([A-Z][A-Z0-9_]+): ([a-z]+)")
 

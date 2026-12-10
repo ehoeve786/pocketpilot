@@ -363,11 +363,12 @@ class AppAdminAndShellToolsTest {
             assertTrue(asked.isEmpty())
         }
 
-    /** A phone with 8 cores, 20 minutes on battery. */
+    /** A phone with 8 cores, 20 minutes on battery unless [onBatteryMs] says otherwise. */
     private fun batteryReader(
         drainLine: String,
         cpuLines: String = "",
         top: String = "",
+        onBatteryMs: Long = 1_200_000,
     ): SystemReader =
         object : SystemReader {
             override val backendId = "fake"
@@ -382,7 +383,7 @@ class AppAdminAndShellToolsTest {
                     argv[0] == "nproc" -> ShellResult(0, "8\n", "")
                     argv[0] == "top" -> ShellResult(0, if (argv.contains("10234")) top else "", "")
                     filter == ",l,cpu," -> ShellResult(0, cpuLines, "")
-                    filter == ",l,bt," -> ShellResult(0, "9,0,l,bt,0,1200000,1000000,1200000,1000000,1796508296840,789832\n", "")
+                    filter == ",l,bt," -> ShellResult(0, "9,0,l,bt,0,$onBatteryMs,1000000,$onBatteryMs,1000000,1796508296840,789832\n", "")
                     argv[0] != "dumpsys" -> ShellResult(0, "package:com.example.game uid:10234\npackage:android uid:1000\n", "")
                     filter == "drain" -> ShellResult(0, "     WiFi Battery drain: 4.76mAh\n$drainLine\n", "")
                     else -> ShellResult(0, "    UID u0a234: 600.0 fg: 50.0\n    UID 1000: 300.0\n    UID u0a5: 100.0\n", "")
@@ -392,7 +393,11 @@ class AppAdminAndShellToolsTest {
     @Test
     fun `battery usage gives the real drain and stays quiet when the estimates fit it`() =
         runTest {
-            val reader = batteryReader("    Capacity: 5000, Rated: 4855, Typical: 5000, Computed drain: 1000, actual drain: 950")
+            val reader =
+                batteryReader(
+                    "    Capacity: 5000, Rated: 4855, Typical: 5000, Computed drain: 1000, actual drain: 950",
+                    onBatteryMs = 2 * 60 * 60 * 1000L,
+                )
             val result = dispatcher(BatteryUsageTool(reader)).dispatch(session, "device.battery_usage", args("top" to 2))
             assertEquals(
                 "Battery use since the last full charge: the battery drained about 950 mAh, " +
@@ -450,6 +455,24 @@ class AppAdminAndShellToolsTest {
                 ),
                 text,
             )
+        }
+
+    @Test
+    fun `battery usage says when the stats are too new to trust`() =
+        runTest {
+            val drain = "    Capacity: 5000, Computed drain: 1000, actual drain: 950"
+            val fresh = dispatcher(BatteryUsageTool(batteryReader(drain))).dispatch(session, "device.battery_usage", args("top" to 1))
+            assertTrue(
+                fresh.text().endsWith(
+                    "\nNote: the stats were reset 20 min ago, at the last full charge, so the per-app figures are unreliable " +
+                        "this soon. Read them again after an hour or more on battery.",
+                ),
+                fresh.text(),
+            )
+            // An hour exactly is enough: no note.
+            val settled = batteryReader(drain, onBatteryMs = BatteryUsage.FRESH_STATS_MS)
+            val text = dispatcher(BatteryUsageTool(settled)).dispatch(session, "device.battery_usage", args("top" to 1)).text()
+            assertFalse(text.contains("the stats were reset"), text)
         }
 
     @Test

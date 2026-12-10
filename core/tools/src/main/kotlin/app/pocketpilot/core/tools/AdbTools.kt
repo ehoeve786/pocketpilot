@@ -300,6 +300,7 @@ class BatteryUsageTool(
                 reader.read(listOf("cmd", "package", "list", "packages", "-U"), "", LIST_TIMEOUT_MS).stdout,
             )
         // The checks run side by side and each one may fail: without them the list is still shown.
+        var onBatteryMs: Long? = null
         val (drained, cpu) =
             coroutineScope {
                 // What the battery really lost, to check the per-app estimates against.
@@ -307,20 +308,25 @@ class BatteryUsageTool(
                     async {
                         optional { BatteryUsage.actualDrain(read(listOf("dumpsys", "batterystats", "--charged"), "drain")) }
                     }
+                // How long the stats cover: right after a full charge they are minutes old.
+                val realtime = async { optional { BatteryUsage.batteryRealtimeMs(read(CHECKIN, ",l,bt,")) } }
                 // Some builds overcount an app's CPU time, which then dominates its mAh.
-                val counters = async { optional { cpuCheck(usage.take(top).map { it.first }.toSet(), packages) } }
+                val counters =
+                    async {
+                        optional { realtime.await()?.let { cpuCheck(usage.take(top).map { u -> u.first }.toSet(), packages, it) } }
+                    }
+                onBatteryMs = realtime.await()
                 drain.await() to counters.await().orEmpty()
             }
-        return ToolResult.success(BatteryUsage.format(usage, packages, top, drained, cpu))
+        return ToolResult.success(BatteryUsage.format(usage, packages, top, drained, cpu, onBatteryMs))
     }
 
     private suspend fun cpuCheck(
         uids: Set<Int>,
         packages: Map<Int, List<String>>,
+        realtime: Long,
     ): Map<Int, BatteryUsage.CpuVerdict> {
-        val checkin = listOf("dumpsys", "batterystats", "--charged", "--checkin")
-        val counted = BatteryUsage.cpuByUid(read(checkin, ",l,cpu,"))
-        val realtime = BatteryUsage.batteryRealtimeMs(read(checkin, ",l,bt,")) ?: return emptyMap()
+        val counted = BatteryUsage.cpuByUid(read(CHECKIN, ",l,cpu,"))
         val cores = read(listOf("nproc"), "").trim().toIntOrNull()?.takeIf { it > 0 } ?: return emptyMap()
         // Only the listed apps' processes, which keeps the output small.
         val apps = BatteryUsage.appUids(uids, packages)
@@ -355,6 +361,7 @@ class BatteryUsageTool(
         const val LIST_TIMEOUT_MS = 15_000L
         const val CHECK_TIMEOUT_MS = 10_000L
         const val CHECK_BUDGET_MS = 18_000L
+        val CHECKIN = listOf("dumpsys", "batterystats", "--charged", "--checkin")
     }
 }
 
@@ -371,6 +378,9 @@ internal object BatteryUsage {
 
     /** Estimates this far above the real drain mean the phone's accounting is off, not that apps used that much. */
     private const val IMPLAUSIBLE_RATIO = 1.5
+
+    /** Under an hour on battery, the per-app figures cover too little use to act on. */
+    const val FRESH_STATS_MS = 60 * 60 * 1000L
     private val SYSTEM_NAMES =
         mapOf(
             0 to "Kernel and root processes",
@@ -535,6 +545,7 @@ internal object BatteryUsage {
         top: Int,
         drained: Double? = null,
         cpu: Map<Int, CpuVerdict> = emptyMap(),
+        onBatteryMs: Long? = null,
     ): String {
         val total = usage.sumOf { it.second }
         return buildString {
@@ -574,6 +585,10 @@ internal object BatteryUsage {
             if (cpu.isNotEmpty()) {
                 append("\nNote: some phones overcount an app's CPU time, which then makes up most of its mAh. ")
                 append("Check a flagged app with top before acting on it.")
+            }
+            if (onBatteryMs != null && onBatteryMs < FRESH_STATS_MS) {
+                append("\nNote: the stats were reset ${minutes(onBatteryMs / 1000)} ago, at the last full charge, so the per-app ")
+                append("figures are unreliable this soon. Read them again after an hour or more on battery.")
             }
         }
     }

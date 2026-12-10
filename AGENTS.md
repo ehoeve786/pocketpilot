@@ -189,6 +189,15 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
+### Unmerged — battery_usage stats age, capped privileged output, Kotlin plugin pin (branch `claude/batteryusage-and-fixes`)
+
+Owner's picks from the 2026-12-09 docs audit (HANDOFF TODOs 7, 8, 12):
+
+- **Alert #48 (TODO 12).** GitHub's dependency graph still listed `kotlin-gradle-plugin` 2.4.0 after #250: Gradle 9.7.1's bundled `kotlin-dsl` plugin 6.7.3 (build-logic) asks for the Kotlin it embeds. `gradle/force-patched-versions.settings.gradle.kts` now moves every `org.jetbrains.kotlin:kotlin-gradle-plugin*` request to `kotlin` from `libs.versions.toml`, read from the file so the version stays in one place (the script is applied from the root and from build-logic). AGP 9.5.3's 2.2.10 request was already resolved to 2.4.21. Checksums added. Checked: build-logic tests, full build, unit tests, lint, ktlint.
+- **`device.battery_usage` (TODO 8).** Under an hour on battery since the last full charge (`BatteryUsage.FRESH_STATS_MS`), the result ends with "Note: the stats were reset N min ago, at the last full charge, so the per-app figures are unreliable this soon…". The time-on-battery read (`,l,bt,`) now runs once and feeds both the note and the CPU check. Test: "battery usage says when the stats are too new to trust" (20 min gets the note, 60 min does not).
+- **Privileged output (TODO 7).** `PrivilegedService.run()` read a command's whole output with `readText()`. It now feeds lines to `AppAdminParsers.Collector`, which keeps at most `max` characters (1,000,000 by default; 200,000 for `dumpsys package` and `appops get`) and drains the rest; for `dumpsys package` it keeps the "Packages:" section exactly as `trimDump` would. Tests in `AppAdminParsersTest` compare the collector with `trimDump` on large and small dumps. On device: `app.permissions` and `app.activities` for Settings and one ordinary app should still work.
+- TODO 6 (screen-off drain) could not be measured: the phone was charging with no screen-off time on battery.
+
 ### [#252](https://github.com/ehoeve786/pocketpilot/pull/252) — emulator tests in CI (`b09bebb`)
 
 Asked by the owner through the Dispatcher session on 2026-12-09. Plan approved by the owner: API 35, a fifth CI check on every PR, and the on-device list in the same PR.
