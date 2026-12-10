@@ -24,33 +24,98 @@ internal object AppAdminParsers {
      * Collects command output line by line, keeping what [trimDump] would keep from the whole text, so a large dump
      * never sits in memory whole. Without a [marker] it keeps the first [max] characters. Lines past the caps are
      * read and dropped, which the caller must keep doing so the process never blocks on a full pipe.
+     *
+     * With [keepBlock], each block under a line reading exactly that (such as "runtime permissions:") is also kept
+     * whole when the marker's section is cut, within a quarter of [max]: Settings' runtime permissions start about
+     * 360,000 characters into its "Packages:" section, far past the half that [trimDump] keeps.
      */
     class Collector(
         private val max: Int,
         private val marker: String? = null,
+        private val keepBlock: String? = null,
     ) {
+        private class Block(
+            val start: Long,
+            val end: Long,
+            val text: String,
+        )
+
         private val head = StringBuilder()
         private var tail: StringBuilder? = null
         private var length = 0L
         private var headCut = false
+        private var sectionLength = 0L
+        private val blocks = mutableListOf<Block>()
+        private var blockChars = 0
+        private var open: StringBuilder? = null
+        private var openIndent = 0
+        private var openStart = 0L
 
         fun line(text: String) {
             length += text.length + 1
             val section = tail
             when {
-                section != null -> if (section.length <= max) section.append(text).append('\n')
-                marker != null && text == marker && length > text.length + 1 -> tail = StringBuilder(text).append('\n')
-                head.length <= max -> head.append(text).append('\n')
-                else -> headCut = true
+                section != null -> {
+                    val offset = sectionLength
+                    sectionLength += text.length + 1
+                    if (section.length <= max) section.append(text).append('\n')
+                    if (keepBlock != null) track(text, offset)
+                }
+
+                marker != null && text == marker && length > text.length + 1 -> {
+                    tail = StringBuilder(text).append('\n')
+                    sectionLength = text.length + 1L
+                }
+
+                head.length <= max -> {
+                    head.append(text).append('\n')
+                }
+
+                else -> {
+                    headCut = true
+                }
             }
+        }
+
+        private fun track(
+            text: String,
+            offset: Long,
+        ) {
+            val indent = text.indexOfFirst { !it.isWhitespace() }
+            open?.let { block ->
+                if (text.isNotBlank() && indent > openIndent) {
+                    if (blockChars + block.length < max / 4) block.append(text).append('\n')
+                    return
+                }
+                close(offset)
+            }
+            if (text.trim() == keepBlock && blockChars < max / 4) {
+                open = StringBuilder(text).append('\n')
+                openIndent = indent
+                openStart = offset
+            }
+        }
+
+        private fun close(end: Long) {
+            val block = open ?: return
+            blocks += Block(openStart, end, block.toString())
+            blockChars += block.length
+            open = null
         }
 
         /** The kept text: all of it when it fits in [max], else the head and, with a marker, its section. */
         fun result(): String {
+            close(sectionLength)
             val section = tail
             if (length <= max) return head.toString() + (section ?: "")
             if (section == null) return head.take(max).toString()
-            val kept = section.take(max / 2).toString()
+            // A kept block that the cut would split starts the dropped part instead, so it is never half there.
+            var cut = (max / 2).toLong()
+            blocks.filter { it.start < cut && it.end > cut }.minOfOrNull { it.start }?.let { cut = it }
+            val extra = blocks.filter { it.end > cut }.joinToString("") { it.text }
+            val cutSection = section.take(cut.toInt()).toString()
+            // The cut can fall mid-line; the kept blocks start on a line of their own so their headers still read.
+            val kept = if (extra.isEmpty() || cutSection.endsWith('\n')) cutSection + extra else cutSection + "\n" + extra
             val before = if (headCut || head.length > max) head.toString() else head.toString().removeSuffix("\n")
             return before.take(minOf(before.length, max - kept.length - 1)) + "\n" + kept
         }
