@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-10 ≈00:20 Z**, this change (#253 merged), written on `main` at `9951fa5`.
+**Last updated: 2026-12-10 ≈00:45 Z**, this change (0.1.644 checked; Settings' runtime permissions fix on `claude/settings-runtime-perms`), written on that branch from `main` at `1463128`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -53,7 +53,7 @@ The full write-up of each change is in [AGENTS.md → Recent work](AGENTS.md#rec
 | [#250](https://github.com/ehoeve786/pocketpilot/pull/250) | `540326e` | 2026-12-09 11:55 Z → 12:59 Z | **Kotlin 2.4.21, KSP 2.3.15, AGP 9.5.3** (Dependabot #48, replaces #226), and Maven Central read through Google's mirror after CI hit HTTP 429. Hilt stays 2.59. On the phone as 0.1.632, smoke check passed. |
 | [#251](https://github.com/ehoeve786/pocketpilot/pull/251) | `b270355` | 2026-12-09 18:51 Z → 18:58 Z | **Front app from application windows.** App open/close triggers ignore other apps' popups and bubbles, so the Uber Overlay rule denies Uber's bubble when DoorDash comes to the front. On the phone as 0.1.635; on-device check pending. |
 | [#252](https://github.com/ehoeve786/pocketpilot/pull/252) | `b09bebb` | 2026-12-09 20:38 Z → 21:03 Z | **Emulator tests in CI.** `app/src/androidTest` on an API 35 emulator (launch and setup, MCP server, a rule proposed, accepted and fired, a floating button); fifth CI check "Emulator tests"; the "On-device tests (PocketPilot)" list for the rest. Test-only; nothing to install. |
-| [#253](https://github.com/ehoeve786/pocketpilot/pull/253) | `9951fa5` | 2026-12-10 00:07 Z → 00:18 Z | **Audit picks.** `device.battery_usage` notes stats under an hour old; the privileged process caps command output while reading it; the Kotlin Gradle plugin follows the catalog everywhere (alert #48). APK 0.1.644 sent to the owner, not installed yet. |
+| [#253](https://github.com/ehoeve786/pocketpilot/pull/253) | `9951fa5` | 2026-12-10 00:07 Z → 00:18 Z | **Audit picks.** `device.battery_usage` notes stats under an hour old; the privileged process caps command output while reading it; the Kotlin Gradle plugin follows the catalog everywhere (alert #48). Installed 2026-12-10 ≈00:30 Z: battery note, Uber permissions and activities, Settings activities pass; Settings runtime permissions came back empty (an older limit, fixed on `claude/settings-runtime-perms`). |
 
 Closed TODOs: **TODO 1** (Kotlin bump, done in #250 2026-12-09 12:59 Z; Hilt stayed 2.59) and **TODO 10** (agent relay, #238/#240/#241, live since 2026-12-08 21:05 Z; details under Current state and in AGENTS.md).
 

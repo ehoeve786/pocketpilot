@@ -109,8 +109,9 @@ class AppAdminParsersTest {
         text: String,
         max: Int,
         marker: String? = null,
+        keepBlock: String? = null,
     ): String {
-        val collector = AppAdminParsers.Collector(max, marker)
+        val collector = AppAdminParsers.Collector(max, marker, keepBlock)
         text
             .lineSequence()
             .toList()
@@ -142,5 +143,44 @@ class AppAdminParsersTest {
         val text = (1..1_000).joinToString("") { "line $it\n" }
         assertEquals(text.take(100), collected(text, 100))
         assertEquals("a\nb\n", collected("a\nb\n", 100))
+    }
+
+    /** Like Settings on the owner's phone: the runtime permissions come far into a long Packages section. */
+    private fun settingsLikeDump(padding: Int): String {
+        val head = "Activity Resolver Table:\n" + (1..2_000).joinToString("") { "      resolver entry $it\n" }
+        val filler = (1..padding).joinToString("") { "      enabledComponents entry $it\n" }
+        return head +
+            "Packages:\n  Package [com.android.settings]\n    install permissions:\n" + filler +
+            "    User 0: installed=true\n      runtime permissions:\n" +
+            "        android.permission.CAMERA: granted=true\n        android.permission.READ_CONTACTS: granted=false\n" +
+            "    User 11: installed=true\n      runtime permissions:\n        android.permission.CAMERA: granted=false\n"
+    }
+
+    @Test
+    fun `runtime permissions far into a long Packages section are still kept`() {
+        val dump = settingsLikeDump(padding = 12_000)
+        assertTrue(dump.length > 400_000)
+        assertEquals(emptyMap(), AppAdminParsers.runtimePermissions(AppAdminParsers.trimDump(dump, 200_000)))
+        val kept = collected(dump, 200_000, "Packages:", "runtime permissions:")
+        assertTrue(kept.length <= 200_000, "${kept.length}")
+        assertEquals(
+            mapOf("android.permission.CAMERA" to true, "android.permission.READ_CONTACTS" to false),
+            AppAdminParsers.runtimePermissions(kept),
+        )
+    }
+
+    @Test
+    fun `a runtime block the cut would split is kept whole`() {
+        // Paddings around 290 put User 0's block across the halfway cut of a 20,000-character budget.
+        val max = 20_000
+        for (padding in 280..300) {
+            val text = settingsLikeDump(padding)
+            val kept = collected(text, max, "Packages:", "runtime permissions:")
+            assertEquals(
+                mapOf("android.permission.CAMERA" to true, "android.permission.READ_CONTACTS" to false),
+                AppAdminParsers.runtimePermissions(kept),
+                "padding=$padding",
+            )
+        }
     }
 }

@@ -153,7 +153,7 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
 
     override fun dumpPackage(packageName: String): String {
         AppAdminArgs.checkPackage(packageName)
-        return run("dumpsys", "package", packageName, max = MAX_DUMP, section = "Packages:")
+        return run("dumpsys", "package", packageName, max = MAX_DUMP, section = "Packages:", keepBlock = "runtime permissions:")
     }
 
     override fun appOps(packageName: String): String {
@@ -353,18 +353,20 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
 
     /**
      * Runs [argv] and returns its output; throws when it fails or outlives [COMMAND_TIMEOUT_S]. At most [max] characters
-     * are kept (with [section], what [AppAdminParsers.trimDump] keeps); the rest is read and dropped.
+     * are kept (with [section], what [AppAdminParsers.trimDump] keeps, plus any [keepBlock] blocks); the rest is read
+     * and dropped.
      */
     private fun run(
         vararg argv: String,
         max: Int = MAX_OUTPUT,
         section: String? = null,
+        keepBlock: String? = null,
     ): String {
         val process = ProcessBuilder(*argv).redirectErrorStream(true).start()
         var output = ""
         val reader =
             thread(name = "pp-output") {
-                val collector = AppAdminParsers.Collector(max, section)
+                val collector = AppAdminParsers.Collector(max, section, keepBlock)
                 process.inputStream.bufferedReader().useLines { lines -> lines.forEach(collector::line) }
                 output = collector.result()
             }
