@@ -68,7 +68,7 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 - `main` is green in CI. **On the phone: 0.1.646** (release APK of #254, `main` at `de1f743`), installed 2026-12-10 ≈00:55 Z; `app.permissions` for Settings checked. The [read] and some [screen] steps of "On-device tests (PocketPilot)" were run on 0.1.637 (#252) on 2026-12-09 ≈21:05–21:10 Z (see Results there).
 - **Install history:** 0.1.605 (#233, confirmed 2026-12-07) → #237 build ≈2026-12-08 16:15 Z → #240 ≈20:42 Z → #243 (`f171119`) ≈23:12 Z → 0.1.632 (#250) ≈2026-12-09 13:50 Z, smoke check passed → 0.1.635 (#251) ≈19:05 Z → 0.1.637 (#252). SHA-256s and pids for each are in AGENTS.md Recent work and the git history of this file.
 - No open PRs. Dependabot's [#226](https://github.com/ehoeve786/pocketpilot/pull/226) was closed 2026-12-09, replaced by [#250](https://github.com/ehoeve786/pocketpilot/pull/250) (TODO 1).
-- **Relay live (2026-12-08 ≈21:05 Z):** claude.ai connector "Relay" at `https://pocketpilot-sm-s918w-1.tail5a9fb.ts.net/mcp?relay=1` and a Grok connector, both approved with **Allow relay only**. A message from each side on `bridge` was read by the other (seq 1–3, thread `relay-test`). The original Claude phone connector kept working. **Update 2026-12-09 ≈19:05 Z:** the owner removed the Grok relay connector (its relay-only grant showed as a second "Grok" chip on Home next to Grok's phone connector). Only the claude.ai Relay connector is left; nothing reads `grok-entry`'s mailbox now.
+- **Agent relay removed (2026-12-10)** on branch `remove-agent-relay`, at the owner's request; remove the claude.ai "Relay" connector. Earlier: **Relay live (2026-12-08 ≈21:05 Z):** claude.ai connector "Relay" at `https://pocketpilot-sm-s918w-1.tail5a9fb.ts.net/mcp?relay=1` and a Grok connector, both approved with **Allow relay only**. A message from each side on `bridge` was read by the other (seq 1–3, thread `relay-test`). The original Claude phone connector kept working. **Update 2026-12-09 ≈19:05 Z:** the owner removed the Grok relay connector (its relay-only grant showed as a second "Grok" chip on Home next to Grok's phone connector). Only the claude.ai Relay connector is left; nothing reads `grok-entry`'s mailbox now.
 - The agent relay (TODO 10) is merged in [#238](https://github.com/ehoeve786/pocketpilot/pull/238) (`9144cf4`, 2026-12-08 20:19 Z). The review findings are fixed in [#241](https://github.com/ehoeve786/pocketpilot/pull/241) (`885d220`, merged 2026-12-08 20:51 Z); the two choices it left for the owner are under Open questions. The queue file `relay-queue.json` is created in the app's private storage when a message is posted.
 - The review follow-ups are merged in [#247](https://github.com/ehoeve786/pocketpilot/pull/247) (`219bc92`); the four findings left by choice are listed with reasons in AGENTS.md.
 - **Local Android builds (2026-12-09):** this session's Builds environment builds `:app:assembleDebug` locally once `ANDROID_HOME=/opt/android-sdk` is set; see [AGENTS.md → Known issues](AGENTS.md#known-issues).
@@ -236,7 +236,7 @@ What the emulator job cannot cover, checked on the owner's phone (SM-S918W, Andr
 
 **Connectors**
 
-19. **[read]** From claude.ai, the phone connector answers `device.info`, and the Relay connector's `agent.read` answers (claude-dispatcher). The Grok relay connector was removed on 2026-12-09; skip its side.
+19. **[read]** From claude.ai, the phone connector answers `device.info`. The agent relay was removed on 2026-12-10; the owner removes the claude.ai "Relay" connector.
 
 **Pending checks from earlier PRs** (from TODO 4 and TODO 10; mark them in Results when run)
 
@@ -244,7 +244,7 @@ What the emulator job cannot cover, checked on the owner's phone (SM-S918W, Andr
 - #232 **[read]**: `device.battery_usage` marks PocketPilot "likely overcounted" while the Samsung counters are inflated (see the finding above). A normal app such as DoorDash should not be flagged.
 - #233 **[read]/[screen]**: the checks at the end of its AGENTS.md section (Tailscale reconnect after airplane mode, text rule after leaving an app and coming back, battery level rule on its next crossing, privileged process exits after an update, countdown restarts with its stopwatch, app open/close rules).
 - #237 **[screen]**: a stopwatch floating text still starts, pauses and resets; an SSH rule with Live output stopped mid-command leaves no redraw running.
-- Relay (#238) **[owner]**: revoking a relay token (Settings → Token and security) makes its next call fail; with no client polling, the app gains no new repeating wakeups.
+- *(dropped 2026-12-10: relay removed)* Relay (#238) **[owner]**: revoking a relay token (Settings → Token and security) makes its next call fail; with no client polling, the app gains no new repeating wakeups.
 
 **Results**
 
@@ -274,12 +274,12 @@ What the emulator job cannot cover, checked on the owner's phone (SM-S918W, Andr
 ### Open questions for the owner
 
 - Which of the optional TODOs (2, 3, 5) are worth doing?
-- Two agent-relay choices left by the #241 review (AGENTS.md, #241 section): OAuth still drops a requested `agent:relay` scope (the phone's **Allow relay only** button is the only way to grant it), and both relay tokens are minted on first start even if no relay is used. Keep both, or change either?
+- *(closed 2026-12-10: the owner removed the agent relay, see AGENTS.md "Agent relay removed")* Two agent-relay choices from the #241 review.
 - Stale branch `ccr-577f8b98-wy3xi6` (AGENTS.md Known issues): its work is on `main`; delete it?
 
 ### Agent relay (reference)
 
-Set-up and behaviour of the relay from TODO 10 (closed), kept for agents that use it:
+**Removed 2026-12-10 at the owner's request** (AGENTS.md "Agent relay removed"); the notes below are history only. **Owner:** remove the claude.ai "Relay" connector.
 
 `agent.post` and `agent.read` are on the MCP server. The queue is `relay-queue.json` in app-private storage (the same kind of file as the OAuth store; the app still has no database). Two credentials, `claude-dispatcher` and `grok-entry`, can only post and read. The sender is the credential, not the message body. Each reads its own mailbox plus named channels (`bridge` by default). A cursor is stored so a poll does not repeat messages. `wait_ms` waits only while that request is open (at most 20 s). No timer runs when nobody is polling. A webhook out is not built.
 - Settings → Token and security shows both tokens. Revoke stops the old token at once. New token issues another.

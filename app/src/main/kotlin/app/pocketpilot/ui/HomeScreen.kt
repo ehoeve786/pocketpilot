@@ -176,8 +176,6 @@ fun HomeScreen(
     providers: List<HomeProvider> = emptyList(),
     /** Battery and network for Home's telemetry tile. */
     telemetry: HomeTelemetry? = null,
-    /** The agent relay credentials, on the token page in Settings. */
-    relayCard: @Composable () -> Unit = {},
 ) {
     SecureWindow(secretsLocked)
     var destination by rememberSaveable { mutableStateOf(Destination.HOME) }
@@ -235,7 +233,6 @@ fun HomeScreen(
             agentModelsCard = agentModelsCard,
             automationSettingsCard = automationSettingsCard,
             builtInAccessCard = builtInAccessCard,
-            relayCard = relayCard,
             remoteAccessRequest = remoteAccessRequest,
             onRemoteAccessShown = onRemoteAccessShown,
         )

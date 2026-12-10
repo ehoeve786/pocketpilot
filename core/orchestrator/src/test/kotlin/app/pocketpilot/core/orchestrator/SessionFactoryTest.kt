@@ -45,11 +45,4 @@ class SessionFactoryTest {
         assertFalse(Scope.SHELL_EXEC in sessions.clientSession("Claude", granted).grantedScopes)
         assertNotEquals(SessionFactory.LOCAL_PRINCIPAL, sessions.clientSession(SessionFactory.LOCAL_PRINCIPAL, granted).principal)
     }
-
-    @Test
-    fun relaySessionHasOnlyTheRelayScope() {
-        val session = SessionFactory(remoteExtraScopes = { setOf(Scope.SHELL_EXEC) }).relaySession("grok-entry")
-        assertEquals(setOf(Scope.AGENT_RELAY), session.grantedScopes)
-        assertEquals("grok-entry", session.principal)
-    }
 }

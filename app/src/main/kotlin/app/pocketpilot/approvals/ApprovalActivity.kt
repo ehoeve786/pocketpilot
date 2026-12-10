@@ -12,7 +12,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pocketpilot.R
 import app.pocketpilot.core.model.RiskTier
-import app.pocketpilot.core.model.Scope
 import app.pocketpilot.designsystem.PocketPilotTheme
 import app.pocketpilot.feature.approvals.ConfirmScreen
 import app.pocketpilot.feature.approvals.ConfirmUi
@@ -58,17 +57,6 @@ class ApprovalActivity : ComponentActivity() {
                                     center.answerConsent(first.id, scopes)
                                 }
                             },
-                            // Only an app its callback proves is Claude or Grok can be a relay credential, whatever it calls itself.
-                            onAllowRelay =
-                                if (first.request.verifiedApp == "Claude" || first.request.verifiedApp == "Grok") {
-                                    {
-                                        confirmIdentity(getString(R.string.approvals_consent_text, first.request.clientName)) {
-                                            center.answerConsent(first.id, setOf(Scope.AGENT_RELAY.value))
-                                        }
-                                    }
-                                } else {
-                                    null
-                                },
                             onDeny = { center.answerConsent(first.id, null) },
                         )
                     }

@@ -44,7 +44,7 @@ Gradle paths mirror folders (`core/policy` is `:core:policy`). The table is the 
 | `app/` | Android app shell, DI, automation host |
 | `core/` | Domain and engine: `model`, `common` (pure Kotlin), `orchestrator`, `capabilities`, `policy`, `tools`, `automation`, `audit`, `imaging`, `designsystem` |
 | `capability/` | Phone access: `shizuku`, `accessibility`, `screencapture`, `files`, `notifications`, `apps`, `device`, `api` |
-| `server/` | MCP over HTTP (`mcp`, `http`), OAuth (`oauth`), and the agent relay (`relay`) |
+| `server/` | MCP over HTTP (`mcp`, `http`) and OAuth (`oauth`) |
 | `network/` | Tailscale, WireGuard, public access, certificates, and `api`. Also `ssh` and `gonet` (see [CLAUDE.md](CLAUDE.md)) |
 | `agent/` | Agent mode: `providers-api`, adapters under `providers/` (`anthropic`, `gemini`, `openai`, `openai-compatible`), `runtime`, `model-registry` |
 | `feature/` | UI screens: `agent`, `automations`, `approvals`, `clients`, `network`, `onboarding` |
@@ -111,10 +111,7 @@ Module level, plus notable files. Source packages under `src/main/kotlin` are om
 │   ├── mcp/                           # MCP SDK mapping of tool calls
 │   ├── http/                          # Streamable HTTP server, bearer auth, session binding
 │   │   └── src/main/kotlin/app/pocketpilot/server/http/McpSessionBindings.kt
-│   ├── oauth/                         # OAuth 2.1 server for remote clients (PKCE, refresh, lockout)
-│   └── relay/                         # agent.post / agent.read queue for claude-dispatcher and grok-entry
-│       ├── src/main/kotlin/app/pocketpilot/server/relay/RelayQueue.kt
-│       └── src/main/kotlin/app/pocketpilot/server/relay/RelayTools.kt
+│   └── oauth/                         # OAuth 2.1 server for remote clients (PKCE, refresh, lockout)
 ├── network/
 │   ├── api/                           # provider interface, secret store, healthy-link poll interval
 │   ├── tailscale/                     # embedded Tailscale (tsnet via gonet)
@@ -186,6 +183,12 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 | Dec 7, 2026, ~10:30 AM PT (≈2026-12-07T18:30:00Z) | Read-only review | Reviewed `HANDOFF.md` and open pull requests. The only open PR is [#226](https://github.com/ehoeve786/pocketpilot/pull/226) (Dependabot, Kotlin 2.3.0 to 2.4.21). CI is red: `gradle/verification-metadata.xml` has no Kotlin Compose plugin 2.4.21 entries, and the signed-release job reports `RELEASE_KEYSTORE_BASE64` is not set, so Dependabot runs cannot read the release keystore secret. The branch is behind `main` (its base is still `6de465b`). Keep on HOLD. `main` at `077741c` had lint, the debug APK, and dependency submission succeeding; the signed release job was skipped on the push. GitHub-managed Automatic Dependency Submission is still enabled; its latest runs failed (newest 2026-12-01T03:29:35Z). No code changed. | — |
 
 ## Recent work
+
+### Agent relay removed (branch `remove-agent-relay`, 2026-12-10)
+
+The owner asked to remove the AI agent relay completely ("I won't use it anymore"). Removed: the `server/relay` module (`agent.post`, `agent.read`, `RelayQueue`), `RelayTokenStore` and the Settings relay card, the `agent:relay` scope, relay bearers and relay-only OAuth grants in `McpAuth`, the relay MCP instructions, `SessionFactory.relaySession`, the **Allow relay only** consent button and `ConsentRequest.verifiedApp`. Kept: the audit redactor's `context` key (added for relay posts, harmless to keep), MCP session binding (`McpSessionBindings`, now tested with the local token against an OAuth token) and the tool list filtered by the session's scopes.
+
+Cleanup on start: `RemovedRelayData` deletes the Keystore secrets `relay_claude_dispatcher` / `relay_grok_entry` and `relay-queue.json` (on `appScope`, IO); `AuthorizationServer` drops grants holding `agent:relay` with their tokens, and a client left with no grant (a client that also holds a phone grant keeps it; a failed save keeps the old state). Tests: `RemovedRelayDataTest`, "connections approved for the removed agent relay are dropped on start". The #241 relay questions and the relay-token-revoke on-device check are closed. The owner should remove the claude.ai "Relay" connector; it gets 401 now. The network "relay" (WireGuard, public-access setups) is unrelated and unchanged.
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 

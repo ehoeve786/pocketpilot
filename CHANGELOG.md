@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The agent relay (`agent.post` / `agent.read`, the two relay tokens in Settings and the **Allow relay only** consent button) is removed at the owner's request. On start the app deletes the relay tokens and message queue, and drops connections approved for the relay alone. MCP sessions stay bound to the credential that opened them.
 - Docs: HANDOFF.md and AGENTS.md record #255 as merged.
 - Rules: "Run a shell command" saves only what the command printed in its variable, with the exit code and errors in {name.exit} and {name.stderr}, as the Termux and SSH steps do. A rule that looked for "Exit code" in the variable should use {name.exit}. This fixes "Restrict battery-draining apps in background" reporting a failure when all apps were restricted.
 - Docs: AGENTS.md adds the owner's rule to simplify and review a diff before every code push.

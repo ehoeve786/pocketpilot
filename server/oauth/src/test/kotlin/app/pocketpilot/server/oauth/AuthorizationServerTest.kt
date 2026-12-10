@@ -317,6 +317,41 @@ class AuthorizationServerTest {
     }
 
     @Test
+    fun `connections approved for the removed agent relay are dropped on start`() {
+        val relay = OAuthClient("ppc_relay", "Unverified: Claude", listOf(redirect), now)
+        val phone = OAuthClient("ppc_phone", "Unverified: Claude", listOf(redirect), now)
+        // A client that also holds a phone grant keeps it.
+        val both = OAuthClient("ppc_both", "Unverified: Grok", listOf(redirect), now)
+        val saved =
+            OAuthState(
+                clients = listOf(relay, phone, both),
+                grants =
+                    listOf(
+                        Grant("g_relay", relay.id, setOf("agent:relay"), now),
+                        Grant("g_phone", phone.id, setOf("screen:read"), now),
+                        Grant("g_both_relay", both.id, setOf("agent:relay"), now),
+                        Grant("g_both_phone", both.id, setOf("screen:read"), now),
+                    ),
+                tokens =
+                    listOf(
+                        TokenRecord("h_relay", "g_relay", TokenKind.ACCESS, now + 1000),
+                        TokenRecord("h_both_relay", "g_both_relay", TokenKind.ACCESS, now + 1000),
+                        TokenRecord("h_both_phone", "g_both_phone", TokenKind.ACCESS, now + 1000),
+                    ),
+            )
+        val store = InMemoryOAuthStore(saved)
+        val started = AuthorizationServer(store, Clock { now })
+        assertEquals(
+            setOf(phone.id, both.id),
+            started.clients.value
+                .map(ClientSummary::id)
+                .toSet(),
+        )
+        assertEquals(listOf("g_phone", "g_both_phone"), store.load().grants.map(Grant::id))
+        assertEquals(listOf("h_both_phone"), store.load().tokens.map(TokenRecord::hash))
+    }
+
+    @Test
     fun `only Claude's callback or loopback redirects can register`() {
         assertFailsWith<OAuthException> { server.register("x", listOf("http://example.com/cb")) }
         assertFailsWith<OAuthException> { server.register("x", listOf("myapp://cb")) }
@@ -435,29 +470,6 @@ class AuthorizationServerTest {
     }
 
     @Test
-    fun `a relay-only connection and a phone connection to the same address keep each other`() {
-        val phone = server.register("Claude", listOf(redirect))
-        authorize(phone.id, resource = "https://phone.example.ts.net/mcp")
-        val relay = server.register("Claude", listOf(redirect))
-        authorize(relay.id, setOf(Scope.AGENT_RELAY), resource = "https://phone.example.ts.net/mcp")
-        assertEquals(
-            setOf(phone.id, relay.id),
-            server.clients.value
-                .map(ClientSummary::id)
-                .toSet(),
-        )
-
-        val reconnected = server.register("Claude", listOf(redirect))
-        authorize(reconnected.id, resource = "https://phone.example.ts.net/mcp")
-        assertEquals(
-            setOf(relay.id, reconnected.id),
-            server.clients.value
-                .map(ClientSummary::id)
-                .toSet(),
-        )
-    }
-
-    @Test
     fun `only the owner's approval removes anything`() {
         val approved = server.register("Claude", listOf(redirect))
         authorize(approved.id)
@@ -472,72 +484,5 @@ class AuthorizationServerTest {
         val fresh = server.register("Claude", listOf(redirect))
         assertEquals(listOf(fresh.id), server.clients.value.map(ClientSummary::id))
         assertFalse(abandoned.id in server.clients.value.map(ClientSummary::id))
-    }
-
-    @Test
-    fun `a consent prompt names the app only when its callback proves it`() {
-        fun prompt(
-            clientId: String,
-            redirectUri: String,
-        ) = server.beginAuthorization(
-            mapOf(
-                "response_type" to "code",
-                "client_id" to clientId,
-                "redirect_uri" to redirectUri,
-                "code_challenge" to challenge(),
-                "code_challenge_method" to "S256",
-            ),
-        )
-
-        val grokCallback = "https://grok.com/connectors-oauth-exchange-code"
-        val grok = server.register("Grok", listOf(grokCallback))
-        val lookalike = server.register("Grok", listOf("http://127.0.0.1:3000/cb"))
-        val real = prompt(grok.id, grokCallback)
-        val fake = prompt(lookalike.id, "http://127.0.0.1:3000/cb")
-        assertEquals(
-            "Grok",
-            server.pending.value
-                .first { it.id == real }
-                .verifiedApp,
-        )
-        assertNull(
-            server.pending.value
-                .first { it.id == fake }
-                .verifiedApp,
-        )
-    }
-
-    @Test
-    fun `approving the relay scope drops every phone scope`() {
-        val grok = server.register("Grok", listOf("https://grok.com/connectors-oauth-exchange-code"))
-        val params =
-            mapOf(
-                "response_type" to "code",
-                "client_id" to grok.id,
-                "redirect_uri" to "https://grok.com/connectors-oauth-exchange-code",
-                "code_challenge" to challenge(),
-                "code_challenge_method" to "S256",
-            )
-        val id = server.beginAuthorization(params)
-        pairWithPhoneCode(id)
-        server.approve(id, setOf(Scope.AGENT_RELAY, Scope.SCREEN_READ, Scope.SHELL_EXEC))
-        val code =
-            assertIs<AuthorizationStatus.Redirect>(server.authorizationStatus(id))
-                .url
-                .substringAfter("code=")
-                .substringBefore("&")
-        val tokens =
-            server.token(
-                mapOf(
-                    "grant_type" to "authorization_code",
-                    "code" to code,
-                    "redirect_uri" to "https://grok.com/connectors-oauth-exchange-code",
-                    "code_verifier" to verifier,
-                    "client_id" to grok.id,
-                ),
-            )
-        val grant = assertNotNull(server.authenticate(tokens.accessToken))
-        assertEquals(setOf(Scope.AGENT_RELAY), grant.scopes)
-        assertEquals("Grok", grant.clientName)
     }
 }

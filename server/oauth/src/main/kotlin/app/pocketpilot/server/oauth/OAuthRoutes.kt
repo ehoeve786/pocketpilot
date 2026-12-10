@@ -224,7 +224,7 @@ fun protectedResourceMetadata(issuer: String): JsonObject =
 
 private fun scopesJson() =
     JsonArray(
-        (AuthorizationServer.GRANTABLE + Scope.AGENT_RELAY)
+        AuthorizationServer.GRANTABLE
             .map(Scope::value)
             .sorted()
             .map(::JsonPrimitive),

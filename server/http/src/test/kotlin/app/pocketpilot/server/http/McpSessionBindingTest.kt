@@ -2,24 +2,21 @@ package app.pocketpilot.server.http
 
 import app.pocketpilot.capability.api.DeviceInfo
 import app.pocketpilot.core.audit.InMemoryAuditSink
+import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.orchestrator.CallDispatcher
 import app.pocketpilot.core.orchestrator.SessionFactory
 import app.pocketpilot.core.orchestrator.ToolRegistry
 import app.pocketpilot.core.tools.DeviceInfoTool
 import app.pocketpilot.server.mcp.McpServerFactory
-import app.pocketpilot.server.relay.AgentPostTool
-import app.pocketpilot.server.relay.AgentReadTool
-import app.pocketpilot.server.relay.InMemoryRelayStore
-import app.pocketpilot.server.relay.RelayPrincipals
-import app.pocketpilot.server.relay.RelayQueue
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import app.pocketpilot.server.oauth.AuthorizationServer
+import app.pocketpilot.server.oauth.AuthorizationStatus
+import app.pocketpilot.server.oauth.InMemoryOAuthStore
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.security.MessageDigest
+import java.util.Base64
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -37,15 +34,8 @@ import kotlin.test.assertTrue
  */
 class McpSessionBindingTest {
     private val local = "local-token-value"
-    private val claudeToken = "claude-relay-token"
-    private val grokToken = "grok-relay-token"
-    private val relay =
-        mapOf(
-            claudeToken to RelayPrincipals.CLAUDE,
-            grokToken to RelayPrincipals.GROK,
-        )
+    private val oauth = AuthorizationServer(InMemoryOAuthStore())
     private val audit = InMemoryAuditSink()
-    private val queue = RelayQueue(InMemoryRelayStore())
     private val bindings = McpSessionBindings()
     private lateinit var server: McpHttpServer
     private lateinit var url: String
@@ -65,7 +55,7 @@ class McpSessionBindingTest {
             )
         val registry =
             ToolRegistry(
-                setOf(DeviceInfoTool { device }, AgentPostTool(queue), AgentReadTool(queue)),
+                setOf(DeviceInfoTool { device }),
             )
         val factory = McpServerFactory(registry, CallDispatcher(registry, audit, allowingPolicy()), appVersion = "0.1.0-test")
         server =
@@ -73,7 +63,7 @@ class McpSessionBindingTest {
                 factory,
                 SessionFactory(),
                 localToken = { local },
-                relayToken = { presented -> relay[presented] },
+                oauth = oauth,
                 bindings = bindings,
             )
         server.start(port = 0)
@@ -83,14 +73,58 @@ class McpSessionBindingTest {
     @AfterTest
     fun stop() = server.stop()
 
+    /** An OAuth access token for a client the owner approved, the second valid credential. */
+    private fun oauthToken(): String {
+        val redirect = "http://127.0.0.1:3000/cb"
+        val verifier = "a-code-verifier-that-is-long-enough-for-pkce-0123456789"
+        val challenge =
+            Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
+        val client = oauth.register("Test client", listOf(redirect))
+        val id =
+            oauth.beginAuthorization(
+                mapOf(
+                    "response_type" to "code",
+                    "client_id" to client.id,
+                    "redirect_uri" to redirect,
+                    "code_challenge" to challenge,
+                    "code_challenge_method" to "S256",
+                ),
+            )
+        assertTrue(
+            oauth.pair(
+                id,
+                oauth.pending.value
+                    .first { it.id == id }
+                    .pairingCode,
+            ),
+        )
+        oauth.approve(id, setOf(Scope.SCREEN_READ))
+        val code =
+            assertIs<AuthorizationStatus.Redirect>(oauth.authorizationStatus(id))
+                .url
+                .substringAfter("code=")
+                .substringBefore('&')
+        return oauth
+            .token(
+                mapOf(
+                    "grant_type" to "authorization_code",
+                    "code" to code,
+                    "redirect_uri" to redirect,
+                    "code_verifier" to verifier,
+                    "client_id" to client.id,
+                ),
+            ).accessToken
+    }
+
     @Test
     fun `a different valid token cannot use a session another credential opened`() {
+        val other = oauthToken()
         val openedByLocal = initialize(local)
         val mismatch =
             post(
                 """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"device.info","arguments":{}}}""",
                 sessionId = openedByLocal,
-                bearer = claudeToken,
+                bearer = other,
             )
         assertEquals(404, mismatch.statusCode(), mismatch.body())
         assertFalse(mismatch.body().contains("Pixel 9"))
@@ -107,100 +141,17 @@ class McpSessionBindingTest {
     }
 
     @Test
-    fun `relay tokens see only the relay and cannot call a phone tool`() {
-        val session = initialize(claudeToken)
-        val tools = result(post("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""", session, claudeToken))
-        val names =
-            tools.getValue("tools").jsonArray.map {
-                it.jsonObject
-                    .getValue("name")
-                    .jsonPrimitive.content
-            }
-        assertEquals(listOf("agent.post", "agent.read"), names.sorted())
-
-        val phone =
-            post(
-                """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"device.info","arguments":{}}}""",
-                session,
-                claudeToken,
-            )
-        assertFalse(phone.body().contains("Pixel 9"), phone.body())
-
-        val otherCredential = initialize(grokToken)
-        val crossed =
-            post(
-                """{"jsonrpc":"2.0","id":4,"method":"tools/list"}""",
-                sessionId = session,
-                bearer = grokToken,
-            )
-        assertEquals(404, crossed.statusCode(), crossed.body())
-        assertEquals(200, post("""{"jsonrpc":"2.0","id":5,"method":"tools/list"}""", otherCredential, grokToken).statusCode())
-    }
-
-    @Test
-    fun `a relay post is delivered only to the other credential`() {
-        val claude = initialize(claudeToken)
-        val grok = initialize(grokToken)
-        val posted =
-            result(
-                post(
-                    """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"agent.post","arguments":{"text":"from claude","thread":"task-9"}}}""",
-                    claude,
-                    claudeToken,
-                ),
-            )
-        assertFalse(posted["isError"]?.jsonPrimitive?.content == "true")
-
-        val own =
-            result(
-                post(
-                    """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"agent.read","arguments":{"channels":[]}}}""",
-                    claude,
-                    claudeToken,
-                ),
-            )
-        assertEquals(
-            0,
-            own
-                .getValue("structuredContent")
-                .jsonObject
-                .getValue("messages")
-                .jsonArray.size,
-        )
-
-        val theirs =
-            result(
-                post(
-                    """{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"agent.read","arguments":{"channels":[]}}}""",
-                    grok,
-                    grokToken,
-                ),
-            )
-        val message =
-            theirs
-                .getValue("structuredContent")
-                .jsonObject
-                .getValue("messages")
-                .jsonArray
-                .single()
-                .jsonObject
-        assertEquals("from claude", message.getValue("text").jsonPrimitive.content)
-        assertEquals(RelayPrincipals.CLAUDE, message.getValue("from").jsonPrimitive.content)
-        assertNull(message["sender"])
-    }
-
-    @Test
     fun `bindings reject a mismatched identity and ignore an unknown id`() {
         val bindings = McpSessionBindings()
-        bindings.bind("s1", "relay:claude-dispatcher")
-        assertEquals(true, bindings.allows("s1", "relay:claude-dispatcher"))
-        assertEquals(false, bindings.allows("s1", "relay:grok-entry"))
+        bindings.bind("s1", "oauth:a")
+        assertEquals(true, bindings.allows("s1", "oauth:a"))
+        assertEquals(false, bindings.allows("s1", "oauth:b"))
         assertEquals(false, bindings.allows("s1", "local"))
         assertNull(bindings.allows("missing", "local"))
         bindings.bind("s1", "local")
-        assertEquals(true, bindings.allows("s1", "relay:claude-dispatcher"))
+        assertEquals(true, bindings.allows("s1", "oauth:a"))
         bindings.unbind("s1")
-        assertNull(bindings.allows("s1", "relay:claude-dispatcher"))
+        assertNull(bindings.allows("s1", "oauth:a"))
     }
 
     @Test
@@ -301,14 +252,5 @@ class McpSessionBindingTest {
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build()
         return http.send(request, HttpResponse.BodyHandlers.ofString())
-    }
-
-    private fun result(response: HttpResponse<String>): kotlinx.serialization.json.JsonObject {
-        assertEquals(200, response.statusCode(), response.body())
-        return Json
-            .parseToJsonElement(response.body())
-            .jsonObject
-            .getValue("result")
-            .jsonObject
     }
 }
