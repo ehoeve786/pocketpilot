@@ -184,13 +184,17 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 ## Recent work
 
+The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
+
+### CI: no signed APK on Dependabot PRs (2026-12-11)
+
+Dependabot runs get no repository secrets, so "Signed release APK" always failed on its PRs (#258: `RELEASE_KEYSTORE_BASE64 is not set`). The `release` job now also requires `github.actor != 'dependabot[bot]'` and is skipped there (a skipped check counts as passing). A Dependabot bump gets no `pr-N` APK; the next PR's APK includes it. A run started by the owner (a pushed fix) still signs. Owner chose this over merging red or giving Dependabot the signing secrets.
+
 ### [#257](https://github.com/ehoeve786/pocketpilot/pull/257) — agent relay removed (`78d6a39`)
 
 The owner asked to remove the AI agent relay completely ("I won't use it anymore"). Removed: the `server/relay` module (`agent.post`, `agent.read`, `RelayQueue`), `RelayTokenStore` and the Settings relay card, the `agent:relay` scope, relay bearers and relay-only OAuth grants in `McpAuth`, the relay MCP instructions, `SessionFactory.relaySession`, the **Allow relay only** consent button and `ConsentRequest.verifiedApp`. Kept: the audit redactor's `context` key (added for relay posts, harmless to keep), MCP session binding (`McpSessionBindings`, now tested with the local token against an OAuth token) and the tool list filtered by the session's scopes.
 
 Cleanup on start: `RemovedRelayData` deletes the Keystore secrets `relay_claude_dispatcher` / `relay_grok_entry` and `relay-queue.json` (on `appScope`, IO); `AuthorizationServer` drops grants holding `agent:relay` with their tokens, and a client left with no grant (a client that also holds a phone grant keeps it; a failed save keeps the old state). Tests: `RemovedRelayDataTest`, "connections approved for the removed agent relay are dropped on start". The #241 relay questions and the relay-token-revoke on-device check are closed. The owner should remove the claude.ai "Relay" connector; it gets 401 now. The network "relay" (WireGuard, public-access setups) is unrelated and unchanged.
-
-The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
 ### [#256](https://github.com/ehoeve786/pocketpilot/pull/256) — `app.set_appop` hint for permission-backed ops (`6a8ee7f`)
 

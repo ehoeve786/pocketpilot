@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-11 ≈04:05 Z**, this change (docs review after #253–#257: #257 row, closed TODOs, relay removal, branches deleted on GitHub), written on `main` at `5ff1614`.
+**Last updated: 2026-12-11 ≈16:00 Z**, this change (CI: the signed release APK job skips Dependabot PRs, see AGENTS.md; unblocks Dependabot #258), on top of `main` at `67c27e4`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
