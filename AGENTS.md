@@ -186,6 +186,10 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
+### TODO 2: isolated uids in `device.battery_usage` (closed 2026-12-11, no code change)
+
+Checked read-only on the phone (Android 17, stats since the 2026-12-11 charge). `ps -A` showed 8 isolated WebView renderers (`u0_i9001`…`u0_i9045`, uids 99001–99045). `dumpsys batterystats --charged` had no `UID u0i…` line, and `--checkin` `,l,pwi,uid,` had no uid in 99000–99999. Batterystats already charges isolated processes to their host app (the owner mapping ActivityManager registers), so the host's line includes them. Folding the leftover `u0iN` lines would double count. `BatteryUsage.uid()` still drops any that appear. Its comment ("the dump does not say which app each belongs to") is accurate for such a leftover line, which has no owner mapping.
+
 ### TODO 9: memory spike (closed 2026-12-11, no code change)
 
 Read-only check on 0.1.655 (pid 3288). Baseline `dumpsys meminfo`: TOTAL RSS 230 MB, PSS 131 MB, Java heap 18 MB allocated, Code RSS 114 MB. After two rounds of the largest calls (`adb.logs` 2000 lines over 24 h at level V, `dumpsys batterystats --charged` and `--checkin`, each about 60,000 characters), `top` showed RES 176 MB and SHR 98 MB, and meminfo showed RSS 195 MB. Nothing grew.

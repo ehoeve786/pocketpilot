@@ -170,7 +170,7 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
 
 1. *(closed)* Kotlin bump: done in #250, see Done.
 
-2. *(raised ≈2026-12-05 20:00 Z)* **Optional: fold isolated uids into `device.battery_usage`.** `BatteryUsage.uid()` drops "u0iNN" lines (isolated processes such as WebView renderers and app zygotes) because the dump doesn't say which app owns them. To fold them in:
+2. *(closed 2026-12-11 ≈18:30 Z: not needed, batterystats already counts isolated processes under the host app, so folding would double count; see AGENTS.md "TODO 2")* *(raised ≈2026-12-05 20:00 Z)* **Optional: fold isolated uids into `device.battery_usage`.** `BatteryUsage.uid()` drops "u0iNN" lines (isolated processes such as WebView renderers and app zygotes) because the dump doesn't say which app owns them. To fold them in:
    - Map isolated uid → host uid from a source the allowlist accepts, such as `dumpsys activity processes` (isolated entries name their host package), or the `pr` process names in the checkin output.
    - Add the mAh to the host app and mention it, e.g. "incl. 3.2 mAh in isolated processes".
    - First check whether batterystats on Android 17 already attributes isolated CPU to the host. If it does, folding would double count.
