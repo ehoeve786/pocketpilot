@@ -244,7 +244,7 @@ What the emulator job cannot cover, checked on the owner's phone (SM-S918W, Andr
 **Rules that need the real phone**
 
 15. **[read]** `automation.history` for "Courier: refresh and accept on Open Runs (any phone)". Expected: recent runs end OK, no repeated runs within a second of each other.
-16. **[owner]** A stopwatch floating text (Uber: floating timer) starts, pauses and resets from its buttons (#237).
+16. **[owner]** A stopwatch floating text (Uber: floating timer) still starts and resets (#237). It has no buttons: the "Matched to trip" and auto-accept rules restart stopwatch `uber_order`, and "Uber: reset order timer" resets it (online/offline text or its Run button). No rule pauses it. **Result 2026-12-11 (0.1.655): pass, reported by the owner.**
 17. **[read]** After a battery level crossing the owner reports, `automation.history` shows the battery rule ran once for it (#233).
 18. **[owner]** Turn airplane mode on and off. Expected: Tailscale reconnects; the phone connector answers `device.info` within a minute (#233).
 
