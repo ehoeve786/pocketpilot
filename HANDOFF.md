@@ -229,7 +229,7 @@ What the emulator job cannot cover, checked on the owner's phone (SM-S918W, Andr
 **Battery and CPU (Samsung counters)**
 
 6. **[read]** `device.battery_usage`. Expected: an actual-drain line; PocketPilot, if listed, marked "likely overcounted" or below 5% of the drain (#232).
-7. **[read]** `adb.query` `top -b -n 1 -u 10285 -o PID,ETIME,TIME+,NAME` (10285 is PocketPilot's uid). Expected: TIME+ ÷ ETIME under 0.05 for the app process (TODO 11 passed this on #243). Only meaningful an hour or more after the app started; right after an install it is start-up.
+7. **[read]** `adb.query` `top -b -n 1 -u 10285 -o PID,ETIME,TIME+,NAME` (10285 is PocketPilot's uid). Expected: TIME+ ÷ ETIME under 0.05 for the app process (TODO 11 passed this on #243). Only meaningful an hour or more after the app started; right after an install it is start-up. **Re-check 2026-12-11 ≈18:12 Z (0.1.655): pass**, 860 s CPU over 7 h 55 m = 0.030.
 8. **[read]** `debug.threads`. Expected: no `ActorSelectorManager` loop-body frames running; decode with the release mapping whose `pg_map_id` matches.
 9. **[read]** `adb.query` `netstat -tn` with grep `:876`. Expected: no `CLOSE_WAIT` on 8765 or 8766.
 
@@ -237,8 +237,8 @@ What the emulator job cannot cover, checked on the owner's phone (SM-S918W, Andr
 
 10. **[screen]** `app.launch` `com.doordash.driverapp`, wait 3 s, then `automation.history` for "Floating Buttons: on when delivery apps in front, off otherwise". Expected: one "Dasher opens" run with "in front: yes"; the floating buttons show (`screen.snapshot` lists them).
 11. **[screen]** `app.launch` `com.ubercab.driver`, wait 3 s, then `app.launch` `com.doordash.driverapp`. Then `automation.history` for "Uber Overlay: allow when open, deny when closed". Expected: "Uber Driver opens … allow", then exactly one "Uber Driver closes … in front: no … deny"; no "closes … in front: yes". Then step 5 reads `deny`.
-12. **[owner]** With Uber's bubble showing over DoorDash (Uber online in the background), the owner works in DoorDash for a minute. Expected: `automation.history` shows no "Uber Driver opens" while DoorDash stayed in front (#251).
-13. **[owner]** Pull down the notification shade over a delivery app. Expected: the floating buttons step aside and come back when the shade closes (#230).
+12. **[owner]** Uber online, then switch to DoorDash and work there. Expected: `automation.history` shows no "Uber Driver opens" while DoorDash stayed in front (#251). Note: the owner's "Uber Overlay: allow when open, deny when closed" rule denies `SYSTEM_ALERT_WINDOW` when Uber leaves the front, so Uber's bubble never shows over DoorDash; the original "bubble over DoorDash" setup cannot happen while that rule is on. **Result 2026-12-11 12:36 MST (0.1.655): pass.** Uber closed at 12:36:59 (overlay denied), no "Uber Driver opens" afterwards.
+13. **[owner]** Pull down the notification shade over a delivery app. Expected: the floating buttons step aside and come back when the shade closes (#230). **Result 2026-12-11 12:39 MST (0.1.655): pass.** The owner saw the buttons hide with the shade down and come back with it up; the Floating Buttons rule ran only "Dasher opens" (12:38:58) and "Dasher closes" (12:39:15, leaving DoorDash), none for the shade.
 14. **[screen]** `ui.global_action` home. Expected: Floating Buttons runs "… closes" once and the buttons go.
 
 **Rules that need the real phone**
