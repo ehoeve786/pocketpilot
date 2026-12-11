@@ -27,7 +27,7 @@ The app has no product flavors. It is the open-source distribution, `app.pocketp
 | `core/` | Domain and engine: `model` and `common` (pure Kotlin), `orchestrator` (routes MCP calls), `capabilities`, `policy`, `tools`, `automation` (rules engine), `audit`, `imaging`, `designsystem` |
 | `capability/` | Phone access: `shizuku`, `accessibility`, `screencapture`, `files`, `notifications`, `apps`, `device`, `api` |
 | `server/` | MCP over HTTP (`mcp`, `http`) and OAuth for remote clients (`oauth`) |
-| `network/` | Remote access: `tailscale` (embedded, via `go/`), `wireguard`, `public-access`, `certificates`, `api` |
+| `network/` | Remote access: `tailscale` (embedded), `wireguard`, `public-access`, `certificates`, `api`; `ssh` for the SSH rule action; `gonet`, the Go bindings they share |
 | `agent/` | Agent mode: model `providers-api`, provider adapters (`anthropic`, `gemini`, `openai`, `openai-compatible`), `runtime`, `model-registry` |
 | `feature/` | Screens: `agent`, `automations`, `approvals`, `clients`, `network`, `onboarding` |
 | `build-logic/` | Gradle convention plugins and the module graph guard (`checkModuleGraph`) |

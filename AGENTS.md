@@ -3,7 +3,7 @@
 Read this file, then [CLAUDE.md](CLAUDE.md) and [README.md](README.md), before editing.
 
 - [README.md](README.md) is the public product and build overview. Do not treat this file as a second copy of it.
-- [HANDOFF.md](HANDOFF.md) is the current state, what is on the owner's phone, the ordered to-do list with acceptance criteria, and open questions for the owner. Any agent (Claude, Codex, Grok or another) should be able to pick up a to-do from it cold. TODO 10, the inter-agent relay (`agent.post`, `agent.read`), is implemented on this branch and not merged. Its [PocketPilot Bot work log](HANDOFF.md#pocketpilot-bot-work-log) is the dated record of that assistant's changes; the same table is [below](#pocketpilot-bot-work-log).
+- [HANDOFF.md](HANDOFF.md) is the current state, what is on the owner's phone, the ordered to-do list with acceptance criteria, and open questions for the owner. Any agent (Claude, Codex, Grok or another) should be able to pick up a to-do from it cold. Its [PocketPilot Bot work log](HANDOFF.md#pocketpilot-bot-work-log) is the dated record of that assistant's changes; the same table is [below](#pocketpilot-bot-work-log).
 - [CLAUDE.md](CLAUDE.md) holds the repository notes: module rules, build limits, resource prefixes, the privileged process, and where tests live. Follow it; do not rewrite it from here.
 - Product and technical detail lives in the Claude Doc linked from [CLAUDE.md](CLAUDE.md) ("PocketPilot: Repository and Technical Specification"), not in this repo.
 - Older product history is in [CHANGELOG.md](CHANGELOG.md).
@@ -136,7 +136,7 @@ Module level, plus notable files. Source packages under `src/main/kotlin` are om
 │       ├── openai/
 │       └── openai-compatible/         # DeepSeek, Qwen, OpenRouter, Groq, Mistral, Ollama, LM Studio, llama.cpp
 ├── feature/                           # Compose screens; feature modules do not depend on each other
-│   ├── agent/                         # Agent mode card and chat
+│   ├── agent/                         # Agent mode card (the Chat tab was removed)
 │   ├── automations/                   # rule list, builder, share, SSH settings
 │   ├── approvals/                     # confirmation prompts
 │   ├── clients/                       # connected apps and the kill switch
@@ -198,9 +198,9 @@ Read-only check on 0.1.655 (pid 3288). Baseline `dumpsys meminfo`: TOTAL RSS 230
 - **Likely cause:** the spike came from pid 30881, the process found a day later with about 17 Default/IO threads spinning on the Ktor CIO selector (TODO 11, fixed in #243). Busy threads running broad code paths fault in shared code pages, and the kernel reclaims them under memory pressure (the phone runs with about 100 MB free and 5.7 GB in swap), which fits RES dropping back within minutes. Confidence: medium. `adb.query` cannot read `/proc/<pid>/smaps`, so the per-mapping split was not checked.
 - **If it comes back:** at the spike, read `dumpsys meminfo app.pocketpilot.oss` (its per-mapping rows: `.so`/`.jar`/`.oat`/`.apk mmap` against Dalvik/Native heap) and `debug.threads`. With the owner's approval, `shell.exec` `cat /proc/<pid>/smaps_rollup` gives RssFile, RssShmem and RssAnon.
 
-### CI: no signed APK on Dependabot PRs (2026-12-11)
+### [#259](https://github.com/ehoeve786/pocketpilot/pull/259) — CI: no signed APK on Dependabot PRs (`82b6cce`)
 
-Dependabot runs get no repository secrets, so "Signed release APK" always failed on its PRs (#258: `RELEASE_KEYSTORE_BASE64 is not set`). The `release` job now also requires `github.actor != 'dependabot[bot]'` and is skipped there (a skipped check counts as passing). A Dependabot bump gets no `pr-N` APK; the next PR's APK includes it. A run started by the owner (a pushed fix) still signs. Owner chose this over merging red or giving Dependabot the signing secrets.
+Merged 2026-12-11. Dependabot runs get no repository secrets, so "Signed release APK" always failed on its PRs (#258: `RELEASE_KEYSTORE_BASE64 is not set`). #258 (`klauspost/compress` in `network/gonet/go`) was merged after it as `9b26363`. The `release` job now also requires `github.actor != 'dependabot[bot]'` and is skipped there (a skipped check counts as passing). A Dependabot bump gets no `pr-N` APK; the next PR's APK includes it. A run started by the owner (a pushed fix) still signs. Owner chose this over merging red or giving Dependabot the signing secrets.
 
 ### [#257](https://github.com/ehoeve786/pocketpilot/pull/257) — agent relay removed (`78d6a39`)
 
@@ -459,9 +459,21 @@ A read-only MCP tool to find what keeps the coroutine pool busy (HANDOFF.md TODO
 
 Needs an on-device check: `debug.threads` answers within about 5 s with the defaults, and names stacks while the load is high.
 
+### Earlier reviews (2026-11, #143–#146, #170, #190, #192, #194)
+
+Older than this log; what changed is in [CHANGELOG.md](CHANGELOG.md). Rules and decisions from them that still hold:
+
+- **Auth on the routed path.** `McpAuth` must check the path routing resolves, not the raw one: `//mcp`, `/%6Dcp` and dot segments all reach `/mcp` (#143, with a test).
+- **Redact before scaling.** Accessibility screenshots stay full resolution until redaction, or the black-out boxes miss (#143 reverted `14e2b2f`; about 18 MB per capture while processed).
+- **`adb.query` refuses options where a service name goes** (`dumpsys --skip`, `--proto`), and `pm dump` (#143, #145).
+- **Exported trigger receivers.** The Bluetooth, NFC and SMS trigger receivers must stay exported: those protected broadcasts come from system apps, which a not-exported receiver never hears (#144).
+- **`automation.update` review.** A change that adds a way to run another rule (`flow.run_rule`, `flow.set_rule`, a floating text's `tap_rule`/`long_rule`), moves a sensitive step out of its If, or changes an agent rule's task or variables waits for the owner (#143, #144, #190). A run pre-approves only rules it names outright, that are on and accepted (#146).
+- **Session confirmations** are dropped when an MCP session closes or after 12 hours without a call (#145, #146).
+- **Decided, do not re-raise:** rules started by phone events run as the owner's own rules (#183, #184; finding 1 of the #190 review).
+
 ## Known issues
 
-As of after [#227](https://github.com/ehoeve786/pocketpilot/pull/227):
+As of 2026-12-11:
 
 - Repo setting still required: Settings → Advanced Security → Dependency graph → **Automatic dependency submission → Disabled**. Leave Dependency graph and Dependabot on. The Go dependency-graph job is separate and stays enabled. Until that Gradle toggle is off, GitHub's managed `submit-gradle` job keeps failing with `LicenceNotAcceptedException` for the NDK, even though the repo-owned workflow succeeds.
 - Dependabot alerts: #57 Guava is fixed by the 33.7.2-jre pin (#249) and #48 `kotlin-gradle-plugin` by the Kotlin 2.4.21 bump (#250). #15, #36, #37 (`logback-core` 1.3.16, only on ktlint-cli's classpath; see [#227](https://github.com/ehoeve786/pocketpilot/pull/227)) were dismissed by the owner on 2026-12-09 as "vulnerable code not used".
