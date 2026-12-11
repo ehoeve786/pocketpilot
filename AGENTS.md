@@ -184,13 +184,17 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 ## Recent work
 
-### Agent relay removed (branch `remove-agent-relay`, 2026-12-10)
+### [#257](https://github.com/ehoeve786/pocketpilot/pull/257) — agent relay removed (`78d6a39`)
 
 The owner asked to remove the AI agent relay completely ("I won't use it anymore"). Removed: the `server/relay` module (`agent.post`, `agent.read`, `RelayQueue`), `RelayTokenStore` and the Settings relay card, the `agent:relay` scope, relay bearers and relay-only OAuth grants in `McpAuth`, the relay MCP instructions, `SessionFactory.relaySession`, the **Allow relay only** consent button and `ConsentRequest.verifiedApp`. Kept: the audit redactor's `context` key (added for relay posts, harmless to keep), MCP session binding (`McpSessionBindings`, now tested with the local token against an OAuth token) and the tool list filtered by the session's scopes.
 
 Cleanup on start: `RemovedRelayData` deletes the Keystore secrets `relay_claude_dispatcher` / `relay_grok_entry` and `relay-queue.json` (on `appScope`, IO); `AuthorizationServer` drops grants holding `agent:relay` with their tokens, and a client left with no grant (a client that also holds a phone grant keeps it; a failed save keeps the old state). Tests: `RemovedRelayDataTest`, "connections approved for the removed agent relay are dropped on start". The #241 relay questions and the relay-token-revoke on-device check are closed. The owner should remove the claude.ai "Relay" connector; it gets 401 now. The network "relay" (WireGuard, public-access setups) is unrelated and unchanged.
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
+
+### [#256](https://github.com/ehoeve786/pocketpilot/pull/256) — `app.set_appop` hint for permission-backed ops (`6a8ee7f`)
+
+For an op backed by a runtime permission (`BLUETOOTH_SCAN`, `CAMERA`, location, …) Android re-syncs the package mode from the grant, so `appops set <pkg> OP ignore` reports success and then reverts. Behaviour is unchanged; `app.set_appop` now adds a hint to revoke or grant the permission instead (`app.set_permission`), after reading the app's grant. `AppAdminArgs.permissionBehind(op)` maps an op to its permission (storage, `ADD_VOICEMAIL` and op-less permissions left out); no hint for `default` or unrequested permissions. Found during the screen-off drain analysis below (Life360 `BLUETOOTH_SCAN`). Tests in `AppAdminAndShellToolsTest`.
 
 ### [#255](https://github.com/ehoeve786/pocketpilot/pull/255) — rule shell steps save stdout apart (`9b714a4`)
 
@@ -309,7 +313,7 @@ The background CPU drain (about 1.5 cores on `DefaultDispatcher` workers) was Kt
 
 [#244](https://github.com/ehoeve786/pocketpilot/pull/244) (`a945311`) simplified it: the watchdog checks every 5 minutes, counts served requests (`requestCount()`) instead of keeping a timestamp, ignores refused GETs, and follows `serverState`.
 
-Needs an on-device check: AI clients (Claude, the relay, Grok) still connect and call tools; CPU stays low over a day.
+Needs an on-device check: AI clients (Claude, Grok) still connect and call tools; CPU stays low over a day. The CPU check passed 2026-12-09 (HANDOFF.md TODO 11); the relay was later removed in #257.
 
 ### [#242](https://github.com/ehoeve786/pocketpilot/pull/242) — R8 mapping artifact (`60d424c`)
 
@@ -447,8 +451,8 @@ As of after [#227](https://github.com/ehoeve786/pocketpilot/pull/227):
 - Dependabot alerts: #57 Guava is fixed by the 33.7.2-jre pin (#249) and #48 `kotlin-gradle-plugin` by the Kotlin 2.4.21 bump (#250). #15, #36, #37 (`logback-core` 1.3.16, only on ktlint-cli's classpath; see [#227](https://github.com/ehoeve786/pocketpilot/pull/227)) were dismissed by the owner on 2026-12-09 as "vulnerable code not used".
 - Remaining product work is tracked in the technical specification (Claude Doc linked from [CLAUDE.md](CLAUDE.md)), not in GitHub issues.
 - Cloud sessions on the owner's **Builds** environment have the Android SDK (`/opt/android-sdk`, NDK 29), Java 17/21, Go 1.27.1 (fetched by `GOTOOLCHAIN` from `go.mod`) and gomobile/gobind, and can reach `dl.google.com`, so `./gradlew :app:assembleDebug` builds locally. `ANDROID_HOME` must be set or `:network:gonet:gomobileBind` fails with "could not locate Android SDK" (Gradle itself uses `local.properties`). The environment sets it for new sessions; in an older container run `export ANDROID_HOME=/opt/android-sdk` first. Other cloud environments cannot reach `dl.google.com`: there, Android modules build in CI only and pure Kotlin modules can be tested locally (see [CLAUDE.md](CLAUDE.md)).
-- The CI job is still named "Lint, tests, module graph, all flavors" although the flavors were removed in [#246](https://github.com/ehoeve786/pocketpilot/pull/246). The name stays so check history and links keep matching; it only runs ktlint, unit tests and the module graph. No branch protection or ruleset requires it by name, so a rename would be safe if wanted.
-- Stale branch `ccr-577f8b98-wy3xi6` (last commit 2026-11-27) is not merged by name, but its work (Samsung routine action, PR APKs as plain `.apk` pre-releases, the glass approval pop-up, `READ_ROUTINE_INFO`) reached `main` through the [#220](https://github.com/ehoeve786/pocketpilot/pull/220) squash (`ffdd056`). Do not revive or merge it; the owner may delete it.
+- The CI job is still named "Lint, tests, module graph, all flavors" although the flavors were removed in [#246](https://github.com/ehoeve786/pocketpilot/pull/246). The name stays so check history and links keep matching; it only runs ktlint, unit tests and the module graph. No branch protection or ruleset requires it by name, so a rename would be safe if wanted. When "Emulator tests" becomes a required check (owner decision, see HANDOFF.md Current state), note it here; that does not affect this job's name.
+- Branches: `origin` has only `main`. The stale `ccr-577f8b98-wy3xi6` (its work reached `main` through [#220](https://github.com/ehoeve786/pocketpilot/pull/220)) and `ccr-5abe285a-ejuv0w` were deleted on GitHub 2026-12-11 with the owner's approval. Some cloud sessions cannot delete branches through their git proxy; see HANDOFF.md gotchas.
 - Shizuku, Samsung behaviour and real delivery apps are checked on the phone through PocketPilot with HANDOFF.md "On-device tests (PocketPilot)"; launch, the MCP server, rules and floating buttons also run on CI's emulator (#252).
 - Optional, after installing a battery-fix build: Samsung Device care / the app's battery share over a new charge cycle (the "battery issue" count moves only after that cycle); Courier Open Runs and Uber text or tap rules; MCP with the server notification up. [#224](https://github.com/ehoeve786/pocketpilot/pull/224) also calls out a tap that waits for the screen to settle, pairing that reads the wireless-debugging code, and a countdown overlay that freezes with the screen off and catches up.
 
