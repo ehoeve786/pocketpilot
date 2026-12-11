@@ -186,6 +186,14 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
+### TODO 9: memory spike (closed 2026-12-11, no code change)
+
+Read-only check on 0.1.655 (pid 3288). Baseline `dumpsys meminfo`: TOTAL RSS 230 MB, PSS 131 MB, Java heap 18 MB allocated, Code RSS 114 MB. After two rounds of the largest calls (`adb.logs` 2000 lines over 24 h at level V, `dumpsys batterystats --charged` and `--checkin`, each about 60,000 characters), `top` showed RES 176 MB and SHR 98 MB, and meminfo showed RSS 195 MB. Nothing grew.
+
+- **Most of the 2026-12-07 spike was shared memory:** SHR rose 345 MB of RES's 379 MB, while the Java heap stayed at 41 MB. That is mostly file-backed pages (framework `.jar`/`.oat`/`.art`, `.so` and the APK) paged in. It is not app allocation. Command output can't explain it either: the privileged process caps it (`MAX_SHELL_OUTPUT` 60,000; `run()` collector 1,000,000, #253), and the tool cuts it to `maxChars` ≤ 60,000.
+- **Likely cause:** the spike came from pid 30881, the process found a day later with about 17 Default/IO threads spinning on the Ktor CIO selector (TODO 11, fixed in #243). Busy threads running broad code paths fault in shared code pages, and the kernel reclaims them under memory pressure (the phone runs with about 100 MB free and 5.7 GB in swap), which fits RES dropping back within minutes. Confidence: medium. `adb.query` cannot read `/proc/<pid>/smaps`, so the per-mapping split was not checked.
+- **If it comes back:** at the spike, read `dumpsys meminfo app.pocketpilot.oss` (its per-mapping rows: `.so`/`.jar`/`.oat`/`.apk mmap` against Dalvik/Native heap) and `debug.threads`. With the owner's approval, `shell.exec` `cat /proc/<pid>/smaps_rollup` gives RssFile, RssShmem and RssAnon.
+
 ### CI: no signed APK on Dependabot PRs (2026-12-11)
 
 Dependabot runs get no repository secrets, so "Signed release APK" always failed on its PRs (#258: `RELEASE_KEYSTORE_BASE64 is not set`). The `release` job now also requires `github.actor != 'dependabot[bot]'` and is skipped there (a skipped check counts as passing). A Dependabot bump gets no `pr-N` APK; the next PR's APK includes it. A run started by the owner (a pushed fix) still signs. Owner chose this over merging red or giving Dependabot the signing secrets.
