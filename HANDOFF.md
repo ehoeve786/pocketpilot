@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-11 ≈22:45 Z**, docs review (stale state, #258/#259, the November review PRs from an archived session), on top of `main` at `e57815e`.
+**Last updated: 2026-12-17 ≈04:50 Z**, this change (Claude Code subagents and test-after-edit hook), on top of `main` at `89a39fc`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -327,6 +327,7 @@ These phone settings were changed during the battery work, through PocketPilot o
 - **Local (other cloud environments, no Google Maven):**
   - Pure Kotlin modules only: `./gradlew :core:automation:test :agent:runtime:test :core:tools:test`. This works only if Gradle can resolve its plugins, which often fails in cloud sessions.
   - `go test ./...` in `network/gonet/go` always works.
+- **After each edit (Claude Code):** the project hook `.claude/hooks/test-after-edit.sh` runs the edited module's unit tests where an Android SDK is present, and `go test` for Go edits; see AGENTS.md "How agents should work here" for it and the `explorer`, `fixer` and `checker` subagents.
 - **Formatting:** `./gradlew ktlintFormat`, then `./gradlew ktlintCheck`.
 - **Module rules:** `./gradlew checkModuleGraph`, which enforces spec section 2. Update `ModuleGraphRules` and its test when adding a rule.
 - **CI** (GitHub Actions, on each PR) has 5 checks:

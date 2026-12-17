@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Claude Code setup for contributors: `explorer`, `fixer` and `checker` subagents in `.claude/agents/`, and a hook that runs the edited module's unit tests (or `go test`) after each edit.
 - Docs: CHANGELOG.md gains the November review and UI PRs it had missed (#143–#146, #170, #190, #194); HANDOFF.md and AGENTS.md record #258 and #259, the on-device steps passed on 0.1.655, and the gotchas and decisions from those reviews.
 - Build: `github.com/klauspost/compress` bumped in `network/gonet/go` (Dependabot #258).
 - CI: the signed release APK job skips Dependabot PRs, which get no repository secrets (#259).
