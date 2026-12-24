@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Binder
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
@@ -19,6 +20,7 @@ import java.io.IOException
 import java.lang.reflect.Field
 import java.nio.file.Files
 import java.util.Collections
+import java.util.TimeZone
 import java.util.UUID
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
@@ -382,72 +384,174 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
         synchronized(followLock) { follow?.takeIf { it.first == id }?.second?.destroy() }
     }
 
-    /** True while a [restoreAccessibility] runs, so a second call does not start another. */
-    private val restoring = AtomicBoolean(false)
+    /** A restore asked for while another ran, run by that run's thread before it ends. */
+    private data class PendingRestore(
+        val component: String,
+        val userId: Int,
+        val ownerRequested: Boolean,
+        val stopEvidenceMs: Long,
+    )
 
-    override fun restoreAccessibility(component: String) {
+    private val restoreLock = Any()
+
+    /** True while a [restoreAccessibility] runs, so a second call does not start another. Guarded by [restoreLock]. */
+    private var restoring = false
+
+    /** The request to run after the current one; guarded by [restoreLock]. */
+    private var pendingRestore: PendingRestore? = null
+
+    /** Automatic reorders per window, for the life of this process, which outlives the app's restarts. */
+    private val autoReorders = RestoreRateLimit(MAX_AUTO_RESTORES, AUTO_RESTORE_WINDOW_MS, SystemClock::elapsedRealtime)
+
+    /** The evidence that produced an automatic add, per user ([AddEvidence]). */
+    private val addEvidence = AddEvidence()
+
+    /** The user, exact setting and evidence of an automatic run that found a definite "not the system". */
+    private data class LeftOffKey(
+        val userId: Int,
+        val setting: String,
+        val stopEvidenceMs: Long,
+    )
+
+    /**
+     * The run that last found a definite "not the system" (a readable last history line written by someone other than
+     * `android`, [AccessibilityList.Restore.Why.definite]): an automatic run with the same user, the same setting string
+     * and the same `stopEvidenceMs` leaves it off without reading `dumpsys settings`; new evidence reads the history
+     * again. Cleared whenever a run reads a different setting for that user. Only the one running restore thread
+     * touches it.
+     */
+    @Volatile
+    private var leftOff: LeftOffKey? = null
+
+    override fun restoreAccessibility(
+        component: String,
+        ownerRequested: Boolean,
+        stopEvidenceMs: Long,
+    ) {
         val pkg = component.substringBefore('/')
         // Only PocketPilot's own service; a oneway call cannot report an error, so a bad one is logged and dropped.
         if (!PACKAGE.matches(pkg) || component != AccessibilityList.componentOf(pkg)) {
             Log.w(A11Y_TAG, "restoreAccessibility: not PocketPilot's service: ${component.take(MAX_ERROR)}")
             return
         }
-        restoreAccessibilityFor(component, userOf(Binder.getCallingUid()))
+        restoreAccessibilityFor(component, userOf(Binder.getCallingUid()), ownerRequested, stopEvidenceMs)
     }
 
     /**
      * The restore behind [restoreAccessibility], for [component] of [userId], callable in-process: PrivilegedMain runs
-     * it itself after each delivery of its binder to the app, with no binder hop. Returns at once: true when it started
-     * a run, false when one is already running (that run covers this call). One run at a time on a `pp-a11y-restore`
-     * thread, each run writing at most [MAX_A11Y_WRITES] times. The caller checks [component] is PocketPilot's own
-     * service.
+     * it itself about 4 s after each delivery of its binder to the app, with no binder hop and no evidence
+     * ([stopEvidenceMs] 0), so that run can only reorder a listed service. Returns at once: true when it started a run.
+     * One run at a time on a `pp-a11y-restore` thread, each run writing at most [MAX_A11Y_WRITES] times. A call while
+     * a run is going returns false: an owner request, or an automatic one with evidence, is kept (an owner request is
+     * never replaced by an automatic one) and the running thread runs it before it ends; an automatic call without
+     * evidence is dropped (the running run covers it). The caller checks [component] is PocketPilot's own service.
+     *
+     * [ownerRequested]: true only for the owner's "Turn on Accessibility" button, which always adds the service when
+     * the setting does not list it and is not rate-limited. Automatic runs (false) add it only on matching evidence
+     * ([AccessibilityList.planNotListed], once per [stopEvidenceMs]: [AddEvidence]) and reorder at most
+     * [MAX_AUTO_RESTORES] times per [AUTO_RESTORE_WINDOW_MS] ([RestoreRateLimit]).
      */
     fun restoreAccessibilityFor(
         component: String,
         userId: Int,
+        ownerRequested: Boolean,
+        stopEvidenceMs: Long,
     ): Boolean {
-        if (!restoring.compareAndSet(false, true)) {
-            Log.i(A11Y_TAG, "Restore already running")
-            return false
-        }
-        Log.i(A11Y_TAG, "Restoring Accessibility for user $userId")
-        thread(name = "pp-a11y-restore") {
-            try {
-                var writes = 0
-                while (a11yRestoreStep(component, userId, writes) is AccessibilityList.Restore.Write && writes < MAX_A11Y_WRITES) {
-                    writes++
-                    Thread.sleep(A11Y_RECHECK_MS)
+        val request = PendingRestore(component, userId, ownerRequested, stopEvidenceMs)
+        synchronized(restoreLock) {
+            if (restoring) {
+                val pending = pendingRestore
+                when {
+                    ownerRequested || (stopEvidenceMs > 0 && pending?.ownerRequested != true) -> {
+                        pendingRestore = request
+                        Log.i(A11Y_TAG, "Restore already running; runs this call after it (owner requested: $ownerRequested)")
+                    }
+
+                    else -> {
+                        Log.i(A11Y_TAG, "Restore already running; dropped this automatic call (it covers it)")
+                    }
                 }
-            } catch (e: Exception) {
-                // An uncaught exception would end this process.
-                Log.w(A11Y_TAG, "restoreAccessibility failed", e)
+                return false
+            }
+            restoring = true
+        }
+        thread(name = "pp-a11y-restore") {
+            var next: PendingRestore? = request
+            try {
+                while (next != null) {
+                    runRestore(next)
+                    next =
+                        synchronized(restoreLock) {
+                            pendingRestore.also {
+                                pendingRestore = null
+                                if (it == null) restoring = false
+                            }
+                        }
+                }
             } finally {
-                restoring.set(false)
+                // Only reached with restoring still set when an Error escaped runRestore.
+                synchronized(restoreLock) {
+                    if (next != null) {
+                        pendingRestore = null
+                        restoring = false
+                    }
+                }
             }
         }
         return true
     }
 
+    /** One run: steps until nothing was written or [MAX_A11Y_WRITES] is reached, rechecking [A11Y_RECHECK_MS] after a write. */
+    private fun runRestore(request: PendingRestore) {
+        Log.i(
+            A11Y_TAG,
+            "Restoring Accessibility for user ${request.userId} (owner requested: ${request.ownerRequested}, " +
+                "stop evidence: ${request.stopEvidenceMs})",
+        )
+        try {
+            var writes = 0
+            while (true) {
+                val plan = a11yRestoreStep(request, writes)
+                val wrote = plan is AccessibilityList.Restore.Write || plan is AccessibilityList.Restore.Add
+                if (!wrote || writes >= MAX_A11Y_WRITES) break
+                writes++
+                Thread.sleep(A11Y_RECHECK_MS)
+            }
+        } catch (e: Exception) {
+            // An uncaught exception would end this process.
+            Log.w(A11Y_TAG, "restoreAccessibility failed", e)
+        }
+    }
+
     /**
-     * One check-and-write for [component] of [userId]: reads the setting and stops when it does not list the service;
-     * otherwise reads the manager's enabled set, then the setting again, and when the manager lacks the service, writes
-     * the setting with the service moved right after reading it, so the write carries the current list. Returns the
-     * plan; a [AccessibilityList.Restore.Write] it returns was written, unless [writes] reached [MAX_A11Y_WRITES].
+     * One check-and-write for the [request]'s service. Reads the setting. When it does not list the service, only the
+     * first step ([writes] 0) may add it ([restoreNotListed]); later steps stop. When it is listed, it reads the
+     * manager's enabled set, then the setting again, and when the manager lacks the service, writes the setting with
+     * the service moved right after reading it, so the write carries the current list. An automatic run's first step
+     * takes a rate-limit token only then, right before that write ([AccessibilityList.Restore.RateLimited] when none is
+     * left); the checks before it cost none. Returns the plan; a [AccessibilityList.Restore.Write] or
+     * [AccessibilityList.Restore.Add] it returns was written, unless [writes] reached [MAX_A11Y_WRITES].
      */
     private fun a11yRestoreStep(
-        component: String,
-        userId: Int,
+        request: PendingRestore,
         writes: Int,
     ): AccessibilityList.Restore {
-        if (!AccessibilityList.contains(readA11ySetting(userId), component)) {
-            Log.i(A11Y_TAG, "Not listed in the setting; nothing to do")
-            return AccessibilityList.Restore.NotListed
+        val component = request.component
+        val userId = request.userId
+        val current = readA11ySetting(userId)
+        leftOff?.let { if (it.userId != userId || it.setting != current) leftOff = null }
+        if (!AccessibilityList.contains(current, component)) {
+            if (writes > 0) {
+                Log.i(A11Y_TAG, "Not listed in the setting after $writes writes; nothing more to do")
+                return AccessibilityList.Restore.NotListed
+            }
+            return restoreNotListed(current, request)
         }
         val enabled = AccessibilityList.enabledInManager(run("dumpsys", "accessibility", max = MAX_DUMP), userId)
         val plan = AccessibilityList.plan(readA11ySetting(userId), enabled, component)
         when (plan) {
             AccessibilityList.Restore.NotListed -> {
-                Log.i(A11Y_TAG, "Not listed in the setting; nothing to do")
+                Log.i(A11Y_TAG, "No longer listed in the setting; nothing to do")
             }
 
             AccessibilityList.Restore.NoManagerEntry -> {
@@ -462,22 +566,132 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
                 }
             }
 
+            AccessibilityList.Restore.RateLimited -> {
+                Unit
+            }
+
             is AccessibilityList.Restore.Write -> {
                 if (writes >= MAX_A11Y_WRITES) {
                     Log.w(A11Y_TAG, "Still missing from the manager after $writes writes; giving up")
+                } else if (writes == 0 && !request.ownerRequested && !autoReorders.take()) {
+                    Log.w(A11Y_TAG, "Listed; automatic reorder skipped: $MAX_AUTO_RESTORES in the last $AUTO_RESTORE_WINDOW_MS ms")
+                    return AccessibilityList.Restore.RateLimited
                 } else {
                     Log.i(
                         A11Y_TAG,
                         "Listed in the setting but not enabled in the manager; reordering (write ${writes + 1} of $MAX_A11Y_WRITES)",
                     )
-                    run("settings", "--user", "$userId", "put", "secure", A11Y_KEY, plan.list)
+                    run("settings", "--user", "$userId", "put", "secure", AccessibilityList.KEY, plan.list)
                 }
             }
         }
         return plan
     }
 
-    private fun readA11ySetting(userId: Int): String = run("settings", "--user", "$userId", "get", "secure", A11Y_KEY).trim()
+    /**
+     * The first step when [current], the setting of the [request]'s user, does not list its service. An owner request
+     * adds it. An automatic one leaves it off without reading `dumpsys settings` when it has no evidence, when its
+     * evidence already produced an add ([addEvidence]), or when [leftOff] holds the same user, setting and evidence;
+     * else it reads the last history line of the setting for this user and adds only when
+     * [AccessibilityList.planNotListed] allows it, else logs why and, only for a definite "not the system", remembers
+     * them in [leftOff].
+     *
+     * Before adding it reads the setting again and builds the written list from that value: when it now lists the
+     * service it stops; when it changed since the decision it decides again once from the new value. Adding writes the
+     * setting with the service put first and sets accessibility_enabled to 1; an automatic add records its evidence
+     * only after both writes succeeded, so a failed write leaves the evidence free for the next run.
+     */
+    private fun restoreNotListed(
+        current: String,
+        request: PendingRestore,
+    ): AccessibilityList.Restore.NotListedPlan {
+        val userId = request.userId
+        var decidedOn = current
+        repeat(2) { attempt ->
+            val plan = decideNotListed(decidedOn, request)
+            if (plan !is AccessibilityList.Restore.Add) {
+                logLeftOff(plan)
+                return plan
+            }
+            val fresh = readA11ySetting(userId)
+            if (AccessibilityList.contains(fresh, request.component)) {
+                return AccessibilityList.Restore
+                    .LeftOff(AccessibilityList.Restore.Why.NOW_LISTED)
+                    .also(::logLeftOff)
+            }
+            if (fresh == decidedOn) {
+                val list = AccessibilityList.added(fresh, request.component)
+                leftOff = null
+                val why = if (request.ownerRequested) "the owner asked" else "the system removed it on a force-stop or update"
+                Log.i(A11Y_TAG, "Not listed; $why, so adding it")
+                run("settings", "--user", "$userId", "put", "secure", AccessibilityList.KEY, list)
+                run("settings", "--user", "$userId", "put", "secure", "accessibility_enabled", "1")
+                if (!request.ownerRequested) addEvidence.record(userId, request.stopEvidenceMs)
+                return AccessibilityList.Restore.Add(list)
+            }
+            Log.i(A11Y_TAG, "The setting changed while deciding (attempt ${attempt + 1}); deciding again from the new value")
+            decidedOn = fresh
+        }
+        return AccessibilityList.Restore
+            .LeftOff(AccessibilityList.Restore.Why.CHANGED)
+            .also(::logLeftOff)
+    }
+
+    /** The decision for [setting] not listing the [request]'s service; see [restoreNotListed]. */
+    private fun decideNotListed(
+        setting: String,
+        request: PendingRestore,
+    ): AccessibilityList.Restore.NotListedPlan {
+        val userId = request.userId
+        val evidence = request.stopEvidenceMs
+        if (!request.ownerRequested) {
+            val early =
+                when {
+                    evidence <= 0 -> AccessibilityList.Restore.Why.NO_EVIDENCE
+                    addEvidence.used(userId, evidence) -> AccessibilityList.Restore.Why.EVIDENCE_USED
+                    leftOff == LeftOffKey(userId, setting, evidence) -> AccessibilityList.Restore.Why.NOT_SYSTEM
+                    else -> null
+                }
+            if (early != null) return AccessibilityList.Restore.LeftOff(early)
+        }
+        val last = if (request.ownerRequested) null else lastA11yChange(userId)
+        val plan =
+            AccessibilityList.planNotListed(setting, request.component, request.ownerRequested, last, evidence, currentZone())
+        if (plan is AccessibilityList.Restore.LeftOff) {
+            if (plan.why.definite) leftOff = LeftOffKey(userId, setting, evidence)
+            Log.i(A11Y_TAG, "Last history line: time ${last?.time}, writer ${last?.writer}, old value ${last?.oldValue}")
+        }
+        return plan
+    }
+
+    /**
+     * The device's time zone now, for the history's local times. This process lives long and the JVM caches the default
+     * zone on first read, so a zone change (travel, daylight rules) would be missed: clearing it makes [TimeZone.getDefault]
+     * read the system's current zone again.
+     */
+    private fun currentZone(): TimeZone {
+        TimeZone.setDefault(null)
+        return TimeZone.getDefault()
+    }
+
+    private fun logLeftOff(plan: AccessibilityList.Restore.NotListedPlan) {
+        if (plan is AccessibilityList.Restore.LeftOff) Log.i(A11Y_TAG, "Not listed; left off: ${plan.why.text}")
+    }
+
+    /**
+     * The last line of the `enabled_accessibility_services` history of [userId] in `dumpsys settings`
+     * ([AccessibilityList.lastChange]); null when it cannot be read. Only that history block is kept
+     * ([AccessibilityList.historyBlock] caps it).
+     */
+    private fun lastA11yChange(userId: Int): AccessibilityList.HistoryLine? =
+        runCatching {
+            AccessibilityList.lastChange(
+                run("dumpsys", "settings", extract = { AccessibilityList.historyBlock(it, userId) }),
+            )
+        }.onFailure { Log.w(A11Y_TAG, "dumpsys settings failed", it) }
+            .getOrNull()
+
+    private fun readA11ySetting(userId: Int): String = run("settings", "--user", "$userId", "get", "secure", AccessibilityList.KEY).trim()
 
     private fun mutable(packageName: String) {
         AppAdminArgs.checkPackage(packageName)
@@ -495,13 +709,15 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
     /**
      * Runs [argv] and returns its output; throws when it fails or outlives [COMMAND_TIMEOUT_S]. At most [max] characters
      * are kept (with [section], what [AppAdminParsers.trimDump] keeps, plus any [keepBlock] blocks); the rest is read
-     * and dropped.
+     * and dropped. With [extract], its result over all the lines (which it must read to the end, and which caps its
+     * own size) is kept instead and [max] is not used.
      */
     private fun run(
         vararg argv: String,
         max: Int = MAX_OUTPUT,
         section: String? = null,
         keepBlock: String? = null,
+        extract: ((Sequence<String>) -> String)? = null,
     ): String {
         val process = spawn(argv.toList())
         var output = ""
@@ -509,9 +725,14 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
         // An IOException here is a failed read or the pipe closed after a timeout; the checks below report it.
         val reader =
             pipeThread("pp-output", onError = { failed.set(true) }) {
-                val collector = AppAdminParsers.Collector(max, section, keepBlock)
-                process.inputStream.bufferedReader().useLines { lines -> lines.forEach(collector::line) }
-                output = collector.result()
+                output =
+                    if (extract != null) {
+                        process.inputStream.bufferedReader().useLines { lines -> extract(lines) }
+                    } else {
+                        val collector = AppAdminParsers.Collector(max, section, keepBlock)
+                        process.inputStream.bufferedReader().useLines { lines -> lines.forEach(collector::line) }
+                        collector.result()
+                    }
             }
         if (!process.waitFor(COMMAND_TIMEOUT_S, TimeUnit.SECONDS)) {
             kill(process)
@@ -613,7 +834,7 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
 
     companion object {
         /** The AIDL contract version; bump with every change to IPocketPilotPrivileged. */
-        const val VERSION = 9
+        const val VERSION = 11
 
         /** Android's uid range per user. */
         private const val PER_USER_RANGE = 100_000
@@ -623,9 +844,10 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
 
         private const val COMMAND_TIMEOUT_S = 15L
         private const val A11Y_TAG = "PocketPilotA11yRestore"
-        private const val A11Y_KEY = "enabled_accessibility_services"
         private const val A11Y_RECHECK_MS = 5_000L
         private const val MAX_A11Y_WRITES = 2
+        private const val MAX_AUTO_RESTORES = 5
+        private const val AUTO_RESTORE_WINDOW_MS = 600_000L
         private const val READ_CHUNK = 4096
         private const val MAX_GESTURE_MS = 10_000L
         private const val MAX_KEYS = 256

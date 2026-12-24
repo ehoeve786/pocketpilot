@@ -13,9 +13,9 @@ class A11yServiceListTest {
     private val full = "$pkg/$cls"
 
     @Test
-    fun addAppendsTheService() {
+    fun addPutsTheServiceFirst() {
         val add = A11yServiceList.addCommand(pkg, cls)
-        assertEquals(listOf("put x/.X:y/.Y:$full", "enabled 1"), run("x/.X:y/.Y", add))
+        assertEquals(listOf("put $full:x/.X:y/.Y", "enabled 1"), run("x/.X:y/.Y", add))
         assertEquals(listOf("put $full", "enabled 1"), run("null", add))
         assertEquals(listOf("put $full", "enabled 1"), run("", add))
     }

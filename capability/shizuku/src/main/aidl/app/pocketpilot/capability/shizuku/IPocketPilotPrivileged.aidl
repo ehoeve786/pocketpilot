@@ -79,8 +79,14 @@ interface IPocketPilotPrivileged {
 
     // After a force-stop: when enabled_accessibility_services lists component (PocketPilot's own service, for the
     // caller's user) but dumpsys accessibility's "Enabled services" does not, writes the setting once with it moved to
-    // the other end, re-checks after 5 s, and writes at most twice. Returns at once; the work runs on a service thread.
-    oneway void restoreAccessibility(String component) = 28;
+    // the other end, re-checks after 5 s, and writes at most twice (automatic reorders are rate-limited). When the
+    // setting does not list it, puts it first and sets accessibility_enabled to 1 if ownerRequested (the owner's button),
+    // or, for an automatic call, only if stopEvidenceMs (the timestamp of the app's newest exit record of a force-stop
+    // or an update, epoch ms; 0 for none) matches the last history line of the setting for that user in dumpsys
+    // settings: written by package:android within 15 s of it, with an old value whose visible part names PocketPilot; each
+    // stopEvidenceMs adds at most once. A call while a run is going runs after it when owner-requested or with
+    // evidence, else is dropped. Returns at once; the work runs on a service thread.
+    oneway void restoreAccessibility(String component, boolean ownerRequested, long stopEvidenceMs) = 28;
 
     // Required by Shizuku to stop the service.
     void destroy() = 16777114;

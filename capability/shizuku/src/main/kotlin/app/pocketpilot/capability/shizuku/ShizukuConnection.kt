@@ -1,13 +1,15 @@
 package app.pocketpilot.capability.shizuku
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.provider.Settings
 import android.util.Log
 import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.model.ToolException
@@ -55,13 +57,16 @@ enum class PrivilegedSource {
  * Shizuku while both are there. Shizuku restarts its service when [PrivilegedService.VERSION] changes; an own
  * process of another version is stopped, and PrivilegedStarter starts a new one.
  *
- * After a force-stop Android can keep PocketPilot's Accessibility service listed but unbound. When
- * [accessibilityConnected] is false but the setting lists the service, this asks the privileged service to restore
- * it ([IPocketPilotPrivileged.restoreAccessibility]): about 3 s after Shizuku's binder attaches, and when
- * [accessibilityConnected] turns false and stays false for about 3 s while a binder of either source is attached. A
- * binder from the built-in process schedules nothing: PrivilegedMain runs the restore itself after each delivery.
- * At most 3 automatic calls per process, each logged under `A11yRestore`; the "Turn on Accessibility" button
- * ([restoreAccessibility]) is not counted.
+ * After a force-stop Android can keep PocketPilot's Accessibility service listed but unbound, and on a force-stop or
+ * an update it removes the service from the setting. When [accessibilityConnected] is false, this asks the privileged
+ * service for an automatic restore ([IPocketPilotPrivileged.restoreAccessibility] with ownerRequested false), passing
+ * the timestamp of the app's newest exit record of a force-stop or an update ([stopEvidenceMs]), which decides itself
+ * whether to reorder, add the service back (only when the setting's history matches that evidence) or do nothing:
+ * about 3 s after a binder of either source attaches (with Shizuku alone nothing restarts the app, so this covers its
+ * next start; the built-in process's own run after each delivery has no evidence and can only reorder), and when
+ * [accessibilityConnected] turns false and stays false for about 3 s while a binder is attached. The service
+ * rate-limits automatic reorders. Each is logged under `A11yRestore`; the "Turn on Accessibility" button
+ * ([restoreAccessibility]) passes ownerRequested true.
  */
 class ShizukuConnection(
     private val context: Context,
@@ -86,6 +91,9 @@ class ShizukuConnection(
 
     @Volatile
     private var service: IPocketPilotPrivileged? = null
+
+    /** The privileged service calls go to: the built-in process's when attached, else Shizuku's; null when neither. */
+    private fun privileged(): IPocketPilotPrivileged? = direct ?: service
 
     /** True while a bind is outstanding, so repeated refreshes do not start more of them. */
     private var binding = false
@@ -128,7 +136,7 @@ class ShizukuConnection(
                 plannedUnbind = false
                 shizukuState = ShizukuState.CONNECTED
                 publish()
-                scheduleA11yRestore()
+                scheduleA11yRestore("Shizuku binder attached")
             }
 
             override fun onServiceDisconnected(name: ComponentName) {
@@ -175,7 +183,7 @@ class ShizukuConnection(
             .filter { !it }
             .onEach {
                 handler.post {
-                    if (direct != null || service != null) restoreA11yIfNeeded("Accessibility disconnected")
+                    if (privileged() != null) restoreA11yIfNeeded("Accessibility disconnected")
                 }
             }.launchIn(scope)
     }
@@ -196,6 +204,7 @@ class ShizukuConnection(
             }.isSuccess
         if (!linked) return
         direct = candidate
+        scheduleA11yRestore("Built-in binder attached")
         // The built-in process serves calls now, so a Shizuku copy bound earlier is stopped rather than kept running
         // beside it; refresh binds it again if the built-in process goes away.
         if (service != null || binding) {
@@ -209,71 +218,86 @@ class ShizukuConnection(
         publish()
     }
 
-    private val a11yRestore = Runnable { restoreA11yIfNeeded("Shizuku binder attached") }
+    private var a11yTrigger = ""
 
-    private val autoRestores = RestoreBudget(MAX_AUTO_RESTORES)
+    private val a11yRestore = Runnable { restoreA11yIfNeeded(a11yTrigger) }
 
-    /** Checks Accessibility [A11Y_DELAY_MS] after Shizuku's binder attached, replacing a pending check. */
-    private fun scheduleA11yRestore() {
-        Log.i(A11Y_TAG, "Shizuku binder attached; checking Accessibility in $A11Y_DELAY_MS ms")
+    /** Checks Accessibility [A11Y_DELAY_MS] after a binder attached, replacing a pending check. */
+    private fun scheduleA11yRestore(trigger: String) {
+        Log.i(A11Y_TAG, "$trigger; checking Accessibility in $A11Y_DELAY_MS ms")
+        a11yTrigger = trigger
         handler.removeCallbacks(a11yRestore)
         handler.postDelayed(a11yRestore, A11Y_DELAY_MS)
     }
 
-    /** An automatic restore: only when Accessibility is not connected, the setting lists it, and the budget allows. */
+    /** An automatic restore when Accessibility is not connected; the privileged service decides what to write. */
     private fun restoreA11yIfNeeded(trigger: String) {
         if (accessibilityConnected.value) {
             Log.i(A11Y_TAG, "$trigger: Accessibility connected; nothing to restore")
             return
         }
-        if (!a11yListed()) {
-            Log.i(A11Y_TAG, "$trigger: Accessibility not connected and not listed; the owner turns it on")
-            return
-        }
-        val target = direct ?: service
+        val target = privileged()
         if (target == null) {
-            Log.i(A11Y_TAG, "$trigger: Accessibility listed but not connected; no privileged service any more")
+            Log.i(A11Y_TAG, "$trigger: Accessibility not connected; no privileged service any more")
             return
         }
-        val call = autoRestores.take()
-        if (call == null) {
-            Log.w(A11Y_TAG, "$trigger: Accessibility listed but not connected; $MAX_AUTO_RESTORES automatic restores used, none more")
-            return
-        }
+        val evidence = stopEvidenceMs()
         Log.i(
             A11Y_TAG,
-            "$trigger: listed but not connected; automatic restoreAccessibility $call of $MAX_AUTO_RESTORES (${mutableSource.value})",
+            "$trigger: Accessibility not connected; automatic restoreAccessibility (${mutableSource.value}, stop evidence $evidence)",
         )
-        callRestore(target)
+        callRestore(target, ownerRequested = false, stopEvidenceMs = evidence)
     }
 
     /**
+     * The timestamp (epoch ms) of the newest of the app's last [EXIT_RECORDS] exit records whose reason is a
+     * force-stop ([ApplicationExitInfo.REASON_USER_REQUESTED]) or, from Android 13, an update
+     * ([ApplicationExitInfo.REASON_PACKAGE_UPDATED]); 0 when there is none or they cannot be read. The privileged
+     * service adds an unlisted service automatically only when the setting's history matches it.
+     */
+    private fun stopEvidenceMs(): Long {
+        val manager = context.getSystemService(ActivityManager::class.java) ?: return 0L
+        val exits =
+            runCatching { manager.getHistoricalProcessExitReasons(context.packageName, 0, EXIT_RECORDS) }
+                .onFailure { Log.w(A11Y_TAG, "Could not read the app's exit records", it) }
+                .getOrNull()
+                .orEmpty()
+        return exits.filter { isStopOrUpdate(it.reason) }.maxOfOrNull { it.timestamp } ?: 0L
+    }
+
+    private fun isStopOrUpdate(reason: Int): Boolean =
+        reason == ApplicationExitInfo.REASON_USER_REQUESTED ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && reason == ApplicationExitInfo.REASON_PACKAGE_UPDATED)
+
+    /** True when a privileged service (the built-in process's or Shizuku's) is attached for [restoreAccessibility]. */
+    val privilegedAttached: Boolean
+        get() = privileged() != null
+
+    /**
      * Asks the privileged service to restore PocketPilot's Accessibility service, for the owner's "Turn on
-     * Accessibility" button. Not counted against the automatic limit. False when no privileged service is attached
-     * or the call failed; true only means it was sent (the call is oneway).
+     * Accessibility" button, with ownerRequested: it adds the service when the setting does not list it (no evidence
+     * needed) and is not rate-limited; if a restore is already running, the service runs this one after it. False when no privileged service is attached or the call failed; true only means it was sent (the
+     * call is oneway).
      */
     fun restoreAccessibility(): Boolean {
-        val target = direct ?: service
+        val target = privileged()
         if (target == null) {
             Log.i(A11Y_TAG, "Button: no privileged service for restoreAccessibility")
             return false
         }
         Log.i(A11Y_TAG, "Button: calling restoreAccessibility (${mutableSource.value})")
-        return callRestore(target)
+        return callRestore(target, ownerRequested = true, stopEvidenceMs = 0L)
     }
-
-    /** True when `enabled_accessibility_services` lists PocketPilot's service. */
-    fun a11yListed(): Boolean =
-        AccessibilityList.contains(
-            Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
-            a11yComponent,
-        )
 
     private val a11yComponent = AccessibilityList.componentOf(context.packageName)
 
     // oneway: returns at once, the service reads the setting and writes it on its own thread.
-    private fun callRestore(target: IPocketPilotPrivileged): Boolean =
-        runCatching { target.restoreAccessibility(a11yComponent) }
+    private fun callRestore(
+        target: IPocketPilotPrivileged,
+        ownerRequested: Boolean,
+        stopEvidenceMs: Long,
+    ): Boolean =
+        runCatching { target.restoreAccessibility(a11yComponent, ownerRequested, stopEvidenceMs) }
             .onFailure { Log.w(A11Y_TAG, "restoreAccessibility failed", it) }
             .isSuccess
 
@@ -301,7 +325,7 @@ class ShizukuConnection(
 
     /** The bound privileged service, or CAPABILITY_UNAVAILABLE saying what to do. */
     fun service(): IPocketPilotPrivileged =
-        direct ?: service ?: throw ToolException(
+        privileged() ?: throw ToolException(
             ToolErrorCode.CAPABILITY_UNAVAILABLE,
             "Shizuku is not connected (${state.value.name.lowercase().replace('_', ' ')})",
             "Ask the phone's owner to start Shizuku and allow PocketPilot, or to turn on PocketPilot in Accessibility settings",
@@ -352,6 +376,8 @@ class ShizukuConnection(
         const val CONNECT_TIMEOUT_MS = 15_000L
         const val A11Y_TAG = "A11yRestore"
         const val A11Y_DELAY_MS = 3_000L
-        const val MAX_AUTO_RESTORES = 3
+
+        /** How many of the app's newest exit records [stopEvidenceMs] reads. */
+        const val EXIT_RECORDS = 5
     }
 }
