@@ -142,4 +142,18 @@ class AccessibilityListTest {
         val budget = RestoreBudget(3)
         assertEquals(listOf(1, 2, 3, null, null), List(5) { budget.take() })
     }
+
+    @Test
+    fun `the rate limit allows a fixed number of runs per window`() {
+        var t = 0L
+        val limit = RestoreRateLimit(max = 5, windowMs = 600_000L) { t }
+        assertEquals(true, limit.take())
+        t = 60_000L
+        assertEquals(listOf(true, true, true, true, false), List(5) { limit.take() })
+        // A refused run is not counted; only the run at 0 has left the window.
+        t = 600_000L
+        assertEquals(listOf(true, false), List(2) { limit.take() })
+        t = 660_000L
+        assertEquals(listOf(true, true, true, true, false), List(5) { limit.take() })
+    }
 }

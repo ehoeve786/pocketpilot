@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.system.Os
 import android.util.Log
 import java.io.File
@@ -18,12 +19,26 @@ import kotlin.system.exitProcess
  * service, without Shizuku. It hands a [PrivilegedService] binder to the app through [PrivilegedBinderProvider]
  * and hands it again whenever the app restarts. It exits when PocketPilot is updated or removed, since it would
  * otherwise keep running the old code; it looks for the APK whenever the app's process ends.
+ *
+ * After every delivery of the binder (the first one, and each one after the app died from a force-stop or a low-memory
+ * kill), it restores PocketPilot's Accessibility service itself, [RESTORE_DELAY_MS] later, by running
+ * [PrivilegedService.restoreAccessibilityFor] in-process: Android can keep the service listed but unbound after a
+ * force-stop, and on the owner's Samsung the app-side trigger in ShizukuConnection did not fix it. A new delivery
+ * replaces a pending run, so redeliveries coalesce into one; the run re-checks and writes at most twice itself. At most
+ * [MAX_AUTO_RESTORES] runs per [AUTO_RESTORE_WINDOW_MS] ([RestoreRateLimit]); beyond that they are skipped and logged.
+ * A healthy delivery costs one `settings get` (plus one dumpsys while the service is listed). ShizukuConnection still
+ * restores when Accessibility drops while a binder is attached, but no longer when this process's binder attaches.
  */
 object PrivilegedMain {
     private const val TAG = "PocketPilotPrivileged"
     private val APK_RECHECKS_MS = longArrayOf(10_000L, 60_000L, 300_000L)
     private const val FIRST_RETRY_MS = 1_000L
     private const val MAX_RETRY_MS = 60_000L
+
+    /** After a delivery, so the restarted app has started before Accessibility is restored. */
+    private const val RESTORE_DELAY_MS = 4_000L
+    private const val MAX_AUTO_RESTORES = 5
+    private const val AUTO_RESTORE_WINDOW_MS = 600_000L
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -53,12 +68,42 @@ object PrivilegedMain {
                     exitProcess(0)
                 }
             }
-        val sender =
-            BinderSender(handler, packageName, token, service) {
-                checkApk.run()
-                handler.removeCallbacks(checkApk)
-                APK_RECHECKS_MS.forEach { handler.postDelayed(checkApk, it) }
+        val component = AccessibilityList.componentOf(packageName)
+        val userId = PrivilegedService.userOf(uid)
+        val restoreLimit = RestoreRateLimit(MAX_AUTO_RESTORES, AUTO_RESTORE_WINDOW_MS, SystemClock::elapsedRealtime)
+        val restore =
+            Runnable {
+                when {
+                    !restoreLimit.take() -> {
+                        Log.w(TAG, "Accessibility restore skipped: $MAX_AUTO_RESTORES runs in the last $AUTO_RESTORE_WINDOW_MS ms")
+                    }
+
+                    service.restoreAccessibilityFor(component, userId) -> {
+                        Log.i(TAG, "Restoring Accessibility after a delivery")
+                    }
+
+                    else -> {
+                        Log.i(TAG, "Accessibility restore already running; it covers this delivery")
+                    }
+                }
             }
+        val sender =
+            BinderSender(
+                handler,
+                packageName,
+                token,
+                service,
+                beforeSend = {
+                    checkApk.run()
+                    handler.removeCallbacks(checkApk)
+                    APK_RECHECKS_MS.forEach { handler.postDelayed(checkApk, it) }
+                },
+                afterDelivery = {
+                    // One pending run: a redelivery before it ran replaces it.
+                    handler.removeCallbacks(restore)
+                    handler.postDelayed(restore, RESTORE_DELAY_MS)
+                },
+            )
         sender.send()
         Log.i(TAG, "Started as uid ${Process.myUid()} for $packageName")
         Looper.loop()
@@ -72,6 +117,8 @@ object PrivilegedMain {
         private val service: IBinder,
         /** Called before each send: at the start, after the app's process died, and on every retry. */
         private val beforeSend: () -> Unit,
+        /** Called after every send that reached the app: the first one and each one after the app died. */
+        private val afterDelivery: () -> Unit,
     ) {
         private var wait = FIRST_RETRY_MS
 
@@ -90,6 +137,7 @@ object PrivilegedMain {
             }
             wait = FIRST_RETRY_MS
             appToken = app
+            afterDelivery()
             // Intended: sending again about 1 s after the app dies starts its process, which keeps the owner's automation
             // rules running after a low-memory kill. So a manual force-stop does not stick while this process runs.
             val linked =
