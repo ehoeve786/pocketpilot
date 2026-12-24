@@ -186,6 +186,16 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
+### Unmerged — agent review fixes (`fix/review-agent`)
+
+- Anthropic requests mark the tools, system prompt and newest user turn for prompt caching; newly loaded tools are appended (`tools_load` goes first) so the cached prefix stays; cache writes are priced at 1.25x input and cache reads at 0.1x (`Usage.billedInputTokens`).
+- A native model's system prompt holds no definitions, so it stays byte-identical. A JSON-mode model's system prompt lists every loaded tool, later ones last, so only its end grows and definitions survive history trimming, chat turns and tools called straight from the catalog. `TextBudget` cuts the stored history in batches (more than `TRIM_SLACK` = 3 messages waiting), so the history is unchanged between cuts. `ImageBudget` still runs per request, so a screenshot message changes once when it drops out of the last two (left as is: screenshots are rare).
+- A failed connection (`NETWORK`) or outage (`SERVER`) is retried on the same model before falling over; a request timeout (new `TIMEOUT` code) falls over at once, and with no other model is asked again only once, so a slow reply is not billed three times. Each chat turn starts on the primary model unless every key of a `KeyRotatingProvider` primary is cooling down or refused (`available()`); the cost limit counts per turn like steps and time.
+- `KeyRotatingProvider` only cools a key for rate limits, quota and refused keys, and keeps the collector's exceptions its own.
+- An OpenAI-style reply whose tool calls all lack a name is a `SERVER` error, so the runner asks again; beside valid calls, nameless ones are dropped with a note.
+- A failed run-store save adds one run note per streak of failures; the run goes on.
+- Shared adapter helpers live in `providers-api` (`Wire`); `ModelDescriptor.contextTokens` and `maxImageEdge` are removed. Every provider uses the shared client's 180 s request timeout, since a non-streamed reply of 4096 output tokens can take over a minute.
+
 ### TODO 2: isolated uids in `device.battery_usage` (closed 2026-12-11, no code change)
 
 Checked read-only on the phone (Android 17, stats since the 2026-12-11 charge). `ps -A` showed 8 isolated WebView renderers (`u0_i9001`…`u0_i9045`, uids 99001–99045). `dumpsys batterystats --charged` had no `UID u0i…` line, and `--checkin` `,l,pwi,uid,` had no uid in 99000–99999. Batterystats already charges isolated processes to their host app (the owner mapping ActivityManager registers), so the host's line includes them. Folding the leftover `u0iN` lines would double count. `BatteryUsage.uid()` still drops any that appear. Its comment ("the dump does not say which app each belongs to") is accurate for such a leftover line, which has no owner mapping.

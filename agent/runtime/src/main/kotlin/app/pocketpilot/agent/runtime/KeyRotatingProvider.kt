@@ -10,6 +10,7 @@ import app.pocketpilot.core.common.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.toList
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
@@ -47,6 +48,12 @@ class KeyRotatingProvider(
 
     override val displayName: String get() = keys.first().displayName
 
+    /** True while at least one key is neither cooling down nor refused, so a request has a key that may work. */
+    fun available(): Boolean {
+        val now = clock.nowMillis()
+        return keys.indices.any { (cooldownUntil[it] ?: 0L) <= now }
+    }
+
     /** Tries the keys in the same order [stream] does, skipping ones that are cooling down. */
     override suspend fun listModels(): List<ModelInfo> {
         val now = clock.nowMillis()
@@ -73,24 +80,30 @@ class KeyRotatingProvider(
             val now = clock.nowMillis()
             val usable = order.filter { (cooldownUntil[it] ?: 0L) <= now }.ifEmpty { order }
             for (index in usable) {
-                last = null
-                // A provider emits either a full reply or a single error, so passing events on at once is safe.
-                try {
-                    keys[index].stream(request).collect { event ->
-                        if (event is ModelEvent.Error && event.code in SWITCH_ON) last = event else emit(event)
+                // A provider emits either a full reply or a single error, and has it all before emitting, so collecting it
+                // first costs nothing. Emitting outside the try keeps the downstream collector's own exceptions its own.
+                val events =
+                    try {
+                        keys[index].stream(request).toList()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // A provider that throws instead of reporting an error failed like a dropped connection, which says
+                        // nothing about the key: it is passed on for the runner to retry, as a network error event is.
+                        listOf(ModelErrors.network(e))
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // A provider that throws instead of reporting an error still moves the run on to the next key.
-                    last = ModelErrors.network(e)
-                }
-                val failure = last
+                val failure = events.firstNotNullOfOrNull { event -> (event as? ModelEvent.Error)?.takeIf { it.code in SWITCH_ON } }
                 if (failure == null) {
-                    cooldownUntil.remove(index)
-                    limitStreak.remove(index)
+                    // Only a reply without an error shows the key works again.
+                    if (events.none { it is ModelEvent.Error }) {
+                        cooldownUntil.remove(index)
+                        limitStreak.remove(index)
+                    }
+                    events.forEach { emit(it) }
                     return@flow
                 }
+                last = failure
+                events.filter { it !== failure }.forEach { emit(it) }
                 cool(index, failure)
                 if (!roundRobin) current.compareAndSet(index, (index + 1) % keys.size)
                 val next = usable.getOrNull(usable.indexOf(index) + 1)
@@ -138,8 +151,13 @@ class KeyRotatingProvider(
                     now + QUOTA_COOLDOWN_MS
                 }
 
-                else -> {
+                ModelErrorCode.AUTH -> {
                     REFUSED
+                }
+
+                // Network and server failures say nothing about the key, so it is not left out for them.
+                else -> {
+                    return
                 }
             }
     }

@@ -11,6 +11,10 @@ import app.pocketpilot.agent.providers.api.Part
 import app.pocketpilot.agent.providers.api.Role
 import app.pocketpilot.agent.providers.api.StopReason
 import app.pocketpilot.agent.providers.api.ToolChoice
+import app.pocketpilot.agent.providers.api.Wire.boundedText
+import app.pocketpilot.agent.providers.api.Wire.int
+import app.pocketpilot.agent.providers.api.Wire.parseArgs
+import app.pocketpilot.agent.providers.api.Wire.string
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.expectSuccess
 import io.ktor.client.request.HttpRequestBuilder
@@ -20,12 +24,10 @@ import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
-import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.content.TextContent
 import io.ktor.http.isSuccess
-import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -37,8 +39,6 @@ import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -137,21 +137,33 @@ class AnthropicProvider(
         private const val PAGE_SIZE = 1000
         private const val MAX_MODEL_PAGES = 50
         private const val MAX_ERROR_BODY = 500
+        private val EPHEMERAL = buildJsonObject { put("type", "ephemeral") }
 
         fun requestBody(request: ModelRequest): JsonObject =
             buildJsonObject {
                 put("model", request.model)
                 put("max_tokens", request.maxTokens)
-                if (request.system.isNotBlank()) put("system", request.system)
+                // Three cache breakpoints of the four the API allows: the tools, the system prompt and the newest user turn.
+                // Requests in a run share everything before the newest turn, so later steps read it from the cache.
+                if (request.system.isNotBlank()) {
+                    putJsonArray("system") {
+                        addJsonObject {
+                            put("type", "text")
+                            put("text", request.system)
+                            put("cache_control", EPHEMERAL)
+                        }
+                    }
+                }
                 request.temperature?.let { put("temperature", it) }
                 put("messages", messages(request.messages))
                 if (request.tools.isNotEmpty()) {
                     putJsonArray("tools") {
-                        request.tools.forEach { tool ->
+                        request.tools.forEachIndexed { index, tool ->
                             addJsonObject {
                                 put("name", tool.name)
                                 put("description", tool.description)
                                 put("input_schema", tool.inputSchema)
+                                if (index == request.tools.lastIndex) put("cache_control", EPHEMERAL)
                             }
                         }
                     }
@@ -185,16 +197,22 @@ class AnthropicProvider(
                     turns += message.role to message.parts.toMutableList()
                 }
             }
+            val newestUser = turns.indexOfLast { it.first == Role.USER }
             return buildJsonArray {
-                for ((role, parts) in turns) {
+                turns.forEachIndexed { index, (role, parts) ->
                     val ordered = if (role == Role.USER) parts.sortedBy { it !is Part.ToolResult } else parts
+                    val blocks = ordered.filterNot { it is Part.Text && it.text.isEmpty() }.map(::block)
                     addJsonObject {
                         put("role", if (role == Role.USER) "user" else "assistant")
-                        put("content", JsonArray(ordered.filterNot { it is Part.Text && it.text.isEmpty() }.map(::block)))
+                        put("content", JsonArray(if (index == newestUser) blocks.cachedAtEnd() else blocks))
                     }
                 }
             }
         }
+
+        /** The blocks with a cache breakpoint on the last one. */
+        private fun List<JsonObject>.cachedAtEnd(): List<JsonObject> =
+            if (isEmpty()) this else dropLast(1) + JsonObject(last() + ("cache_control" to EPHEMERAL))
 
         private fun block(part: Part): JsonObject =
             when (part) {
@@ -236,14 +254,6 @@ class AnthropicProvider(
                 }
             }
 
-        /** The call's arguments as an object; anything else becomes `{}`, which the API accepts. */
-        private fun parseArgs(argsJson: String): JsonObject =
-            try {
-                Json.parseToJsonElement(argsJson.ifBlank { "{}" }) as? JsonObject
-            } catch (e: IllegalArgumentException) {
-                null
-            } ?: JsonObject(emptyMap())
-
         fun parseReply(reply: JsonObject): List<ModelEvent> {
             val events = mutableListOf<ModelEvent>()
             reply["content"]?.jsonArray?.forEach { element ->
@@ -264,7 +274,11 @@ class AnthropicProvider(
                 }
             }
             (reply["usage"] as? JsonObject)?.let { usage ->
-                events += ModelEvent.Usage(usage.int("input_tokens"), usage.int("output_tokens"))
+                // input_tokens leaves out what was read from or written to the cache; the whole prompt is counted, as other
+                // providers report it, and the cached parts are passed on so the cost estimate can price them.
+                val written = usage.int("cache_creation_input_tokens")
+                val read = usage.int("cache_read_input_tokens")
+                events += ModelEvent.Usage(usage.int("input_tokens") + written + read, usage.int("output_tokens"), written, read)
             }
             val reason =
                 when (reply.string("stop_reason")) {
@@ -276,26 +290,5 @@ class AnthropicProvider(
             events += ModelEvent.Stop(reason)
             return events
         }
-
-        private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
-
-        private fun JsonObject.int(key: String): Int = (this[key] as? JsonPrimitive)?.intOrNull ?: 0
     }
 }
-
-/** The reply's body as text. A body over [MAX_BODY_BYTES] is refused, so a huge reply cannot fill memory. */
-private suspend fun HttpResponse.boundedText(): String {
-    val channel = bodyAsChannel()
-    val out = java.io.ByteArrayOutputStream()
-    val chunk = ByteArray(CHUNK_BYTES)
-    while (true) {
-        val read = channel.readAvailable(chunk, 0, chunk.size)
-        if (read < 0) break
-        if (out.size() + read > MAX_BODY_BYTES) throw IOException("The provider's reply is larger than $MAX_BODY_BYTES bytes")
-        out.write(chunk, 0, read)
-    }
-    return out.toString(Charsets.UTF_8)
-}
-
-private const val MAX_BODY_BYTES = 16 * 1024 * 1024
-private const val CHUNK_BYTES = 8192

@@ -11,6 +11,10 @@ import app.pocketpilot.agent.providers.api.Part
 import app.pocketpilot.agent.providers.api.Role
 import app.pocketpilot.agent.providers.api.StopReason
 import app.pocketpilot.agent.providers.api.ToolChoice
+import app.pocketpilot.agent.providers.api.Wire.boundedText
+import app.pocketpilot.agent.providers.api.Wire.int
+import app.pocketpilot.agent.providers.api.Wire.parseArgs
+import app.pocketpilot.agent.providers.api.Wire.string
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.expectSuccess
 import io.ktor.client.request.get
@@ -19,12 +23,10 @@ import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
-import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.content.TextContent
 import io.ktor.http.isSuccess
-import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -37,7 +39,6 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -314,18 +315,6 @@ class GeminiProvider(
                 retryAfterMs = error.retryAfterMs.takeIf { !quota.daily },
             )
         }
-
-        /** The call's arguments as an object; anything else becomes `{}`. */
-        fun parseArgs(argsJson: String): JsonObject =
-            try {
-                Json.parseToJsonElement(argsJson.ifBlank { "{}" }) as? JsonObject
-            } catch (e: IllegalArgumentException) {
-                null
-            } ?: JsonObject(emptyMap())
-
-        fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
-
-        fun JsonObject.int(key: String): Int = (this[key] as? JsonPrimitive)?.intOrNull ?: 0
     }
 }
 
@@ -380,20 +369,3 @@ class GeminiCallMemory {
         const val MAX_SIGNATURES = 256
     }
 }
-
-/** The reply's body as text. A body over [MAX_BODY_BYTES] is refused, so a huge reply cannot fill memory. */
-private suspend fun HttpResponse.boundedText(): String {
-    val channel = bodyAsChannel()
-    val out = java.io.ByteArrayOutputStream()
-    val chunk = ByteArray(CHUNK_BYTES)
-    while (true) {
-        val read = channel.readAvailable(chunk, 0, chunk.size)
-        if (read < 0) break
-        if (out.size() + read > MAX_BODY_BYTES) throw IOException("The provider's reply is larger than $MAX_BODY_BYTES bytes")
-        out.write(chunk, 0, read)
-    }
-    return out.toString(Charsets.UTF_8)
-}
-
-private const val MAX_BODY_BYTES = 16 * 1024 * 1024
-private const val CHUNK_BYTES = 8192
