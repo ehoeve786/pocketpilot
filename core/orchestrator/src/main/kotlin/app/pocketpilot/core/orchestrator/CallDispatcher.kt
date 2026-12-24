@@ -75,7 +75,7 @@ class CallDispatcher(
                 principal = session.principal,
                 sessionKind = session.kind,
                 tool = call.tool,
-                argumentsRedacted = redactor.redact(arguments),
+                argumentsRedacted = redactor.redact(arguments, call.tool),
                 decision = settled.decision,
                 backend = null,
                 durationMs = clock.nowMillis() - started,
@@ -133,14 +133,24 @@ class CallDispatcher(
             return refused(ToolResult.error(ToolErrorCode.INVALID_ARGUMENTS, problem, "Check the tool's input schema."))
         }
 
-        // A target that cannot be resolved (an unknown label) fails in execute with a proper error instead.
-        val target =
+        // A target that cannot be resolved (an unknown label) fails in execute with a proper error instead. The
+        // handler's own steps run with its timeout and error handling, so a failure in any of them gives an
+        // error result and an audit event rather than escaping the dispatcher.
+        val decision =
             try {
-                handler.targetPackage(call)
-            } catch (e: ToolException) {
-                null
+                val target =
+                    step(call, handler) {
+                        try {
+                            handler.targetPackage(call)
+                        } catch (e: ToolException) {
+                            null
+                        }
+                    }
+                // The detail can cost a lookup, so the policy asks for it only when it may confirm the call.
+                policy.before(session, handler.spec, target) { step(call, handler) { handler.confirmationDetail(call) } }
+            } catch (e: StepFailed) {
+                return refused(e.result)
             }
-        val decision = policy.before(session, handler.spec, handler.confirmationDetail(call), target)
         if (decision is Decision.Deny) {
             return refused(ToolResult.error(decision.code, decision.message, decision.hint))
         }
@@ -148,25 +158,46 @@ class CallDispatcher(
 
         val result =
             try {
-                withTimeout(handler.timeoutMs) { handler.execute(call, session) }
-            } catch (e: TimeoutCancellationException) {
-                ToolResult.error(
-                    ToolErrorCode.TIMEOUT,
-                    "${call.tool} did not finish within ${handler.timeoutMs} ms",
-                    "Try again; if it keeps timing out, the phone may be busy.",
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ToolException) {
-                ToolResult.error(e.code, e.message ?: e.code.name, e.recoveryHint)
-            } catch (e: Exception) {
-                ToolResult.error(ToolErrorCode.INTERNAL_ERROR, "${call.tool} failed: ${e.message ?: e::class.simpleName}")
+                step(call, handler) { handler.execute(call, session) }
+            } catch (e: StepFailed) {
+                e.result
             }
         // The call has run by now, so the audit records it as allowed and says its result was withheld.
-        val after = policy.after(handler.spec)
+        val after = policy.after(handler.spec, call)
         if (after is Decision.Deny) {
             return Settled(ToolResult.error(after.code, after.message, after.hint), AuditDecision.ALLOW, withheld = true)
         }
         return Settled(result, AuditDecision.ALLOW)
     }
+
+    /** A handler step that failed, with the error result the client gets for it. */
+    private class StepFailed(
+        val result: ToolResult,
+    ) : Exception(null, null, false, false)
+
+    /** Runs one of [handler]'s steps within its timeout, turning any failure but cancellation into [StepFailed]. */
+    private suspend fun <T> step(
+        call: ToolCall,
+        handler: ToolHandler,
+        block: suspend () -> T,
+    ): T =
+        try {
+            withTimeout(handler.timeoutMs) { block() }
+        } catch (e: TimeoutCancellationException) {
+            throw StepFailed(
+                ToolResult.error(
+                    ToolErrorCode.TIMEOUT,
+                    "${call.tool} did not finish within ${handler.timeoutMs} ms",
+                    "Try again; if it keeps timing out, the phone may be busy.",
+                ),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: StepFailed) {
+            throw e
+        } catch (e: ToolException) {
+            throw StepFailed(ToolResult.error(e.code, e.message ?: e.code.name, e.recoveryHint))
+        } catch (e: Exception) {
+            throw StepFailed(ToolResult.error(ToolErrorCode.INTERNAL_ERROR, "${call.tool} failed: ${e.message ?: e::class.simpleName}"))
+        }
 }
