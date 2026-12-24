@@ -139,6 +139,8 @@ class DirectionsToolTest {
             assertTrue(intents[0].contains("geo:0,0?q=gas%20station"), intents[0].toString())
             assertTrue(input.calls.first().startsWith("swipeOn e2"))
             assertEquals("tap OnElement(elementId=c3-d, snapshotId=m1)", input.calls.last())
+            // The tool's own reads must not become the snapshot a model's bare element IDs refer to.
+            assertTrue(reader.options.isNotEmpty() && reader.options.all { it.internal }, reader.options.toString())
             assertTrue(
                 result.text().startsWith("Showing the driving route to Chevron, 1500 West Georgia Street (850.0 m away)."),
                 result.text(),

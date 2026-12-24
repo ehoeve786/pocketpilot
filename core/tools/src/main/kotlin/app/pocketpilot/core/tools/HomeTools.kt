@@ -202,10 +202,22 @@ open class HomeControlTool(
             annotations = ToolAnnotations(destructive = secure),
         )
 
+    /** Names the entity [execute] acts on: the same trimmed, lowercased ID, so the owner approves what runs. */
     override suspend fun confirmationDetail(call: ToolCall): String {
-        val service = call.arguments.string("service").orEmpty()
-        val id = call.arguments.string("entity").orEmpty()
-        val name = runCatching { home.entity(id)?.name }.getOrNull()?.takeIf { it != id }
+        val service =
+            call.arguments
+                .string("service")
+                ?.trim()
+                .orEmpty()
+        val id = call.arguments.entityId()
+        val name =
+            try {
+                home.entity(id)?.name
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }?.takeIf { it != id }
         val data = (call.arguments["data"] as? JsonObject)?.takeIf { it.isNotEmpty() }?.let { " with $it" }.orEmpty()
         return "$service on ${name?.let { "$it ($id)" } ?: id}$data"
     }

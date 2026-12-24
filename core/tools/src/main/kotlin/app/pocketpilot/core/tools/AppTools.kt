@@ -113,6 +113,7 @@ class AppLaunchTool(
             requiredCapabilities = setOf(CapabilityId.LAUNCH_APPS),
         )
 
+    // A label is resolved again in execute rather than remembered, so the app launched is always one policy can check.
     override suspend fun targetPackage(call: ToolCall): String =
         call.arguments.string("package") ?: resolve(null, call.arguments.string("label")).packageName
 
@@ -124,7 +125,7 @@ class AppLaunchTool(
         apps.launch(app.packageName)
         if (reader.available.value) {
             withTimeoutOrNull(LAUNCH_WAIT_MS) {
-                while (reader.foreground()?.packageName != app.packageName) reader.awaitChange(LAUNCH_WAIT_MS)
+                while (reader.foreground()?.packageName != app.packageName) reader.awaitAnyChange(LAUNCH_WAIT_MS)
             }
         }
         return afterAction(reader, "Launched ${app.label} (${app.packageName}).", call.arguments.boolean("returnSnapshot") ?: true)

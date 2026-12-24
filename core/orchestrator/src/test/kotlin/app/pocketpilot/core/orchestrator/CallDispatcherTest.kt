@@ -181,4 +181,65 @@ class CallDispatcherTest {
             assertEquals(AuditOutcome.WITHHELD, event.outcome)
             assertEquals(AuditDecision.ALLOW, event.decision)
         }
+
+    /** A tool whose policy steps fail or count their calls. */
+    private class StepTool(
+        override val spec: ToolSpec,
+        val target: suspend () -> String? = { null },
+        val detail: suspend () -> String? = { null },
+    ) : ToolHandler {
+        var details = 0
+        var runs = 0
+
+        override suspend fun targetPackage(call: ToolCall) = target()
+
+        override suspend fun confirmationDetail(call: ToolCall): String? {
+            details++
+            return detail()
+        }
+
+        override suspend fun execute(
+            call: ToolCall,
+            session: Session,
+        ): ToolResult {
+            runs++
+            return ToolResult.success("ran")
+        }
+    }
+
+    @Test
+    fun `a target or detail that fails unexpectedly gives an error result and an audit event`() =
+        runTest {
+            val sensitive = spec("test.sensitive").copy(riskTier = RiskTier.SENSITIVE)
+            val badTarget = StepTool(spec("test.target"), target = { error("boom") })
+            val badDetail = StepTool(sensitive, detail = { error("lookup failed") })
+            val d = dispatcher(badTarget, badDetail)
+
+            val first = d.dispatch(session, "test.target", args())
+            assertEquals(ToolErrorCode.INTERNAL_ERROR, first.errorCode)
+            val second = d.dispatch(session, "test.sensitive", args())
+            assertEquals(ToolErrorCode.INTERNAL_ERROR, second.errorCode)
+            assertEquals(0, badTarget.runs + badDetail.runs)
+            assertEquals(listOf(AuditOutcome.DENIED, AuditOutcome.DENIED), audit.recent.value.map { it.outcome })
+        }
+
+    @Test
+    fun `a target that cannot be resolved is left for execute`() =
+        runTest {
+            val tool = StepTool(spec("test.target"), target = { throw ToolException(ToolErrorCode.ELEMENT_NOT_FOUND, "no app") })
+            assertFalse(dispatcher(tool).dispatch(session, "test.target", args()).isError)
+            assertEquals(1, tool.runs)
+        }
+
+    @Test
+    fun `the confirmation detail is only looked up when the call may be confirmed`() =
+        runTest {
+            val read = StepTool(spec("test.read"), detail = { "detail" })
+            val destructive = StepTool(spec("test.destructive").copy(riskTier = RiskTier.DESTRUCTIVE), detail = { "detail" })
+            val d = dispatcher(read, destructive)
+            d.dispatch(session, "test.read", args())
+            d.dispatch(session, "test.destructive", args())
+            assertEquals(0, read.details)
+            assertEquals(1, destructive.details)
+        }
 }

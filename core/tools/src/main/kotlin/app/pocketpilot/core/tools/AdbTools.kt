@@ -4,6 +4,7 @@ import app.pocketpilot.capability.api.apps.AppAdminArgs
 import app.pocketpilot.capability.api.shell.AdbQuery
 import app.pocketpilot.capability.api.shell.ShellResult
 import app.pocketpilot.capability.api.shell.SystemReader
+import app.pocketpilot.core.audit.SecretMasker
 import app.pocketpilot.core.model.CapabilityId
 import app.pocketpilot.core.model.ContentPart
 import app.pocketpilot.core.model.RiskTier
@@ -238,24 +239,17 @@ class AdbLogsTool(
 internal object LogRedactor {
     private val EMAIL = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
     private val PHONE = Regex("\\+\\d{7,15}\\b|\\(?\\b\\d{3}\\)?[ .-]\\d{3}[ .-]\\d{4}\\b")
-    private val BEARER =
-        Regex("(?i)(bearer|token|authorization|password|passwd|secret|api[_-]?key)([\"']?\\s*[:=]\\s*[\"']?|\\s+)[^\\s\"',;]+")
-    private val LONG_SECRET = Regex("\\b[A-Za-z0-9_\\-]{40,}\\b")
 
     /** The Wi-Fi network name in `dumpsys wifi` and `cmd wifi` output, which can show where the owner is. */
     private val NETWORK_NAME = Regex("(?i)(\"?SSID\"?\\s*[:=]\\s*|SSID\\s+)(\"[^\"]*\"|[^\\s,]+)")
 
-    /** A JSON web token: three base64url parts joined by dots, the first two starting with an encoded `{"`. */
-    private val JWT = Regex("eyJ[A-Za-z0-9_\\-]*\\.[A-Za-z0-9_\\-]+\\.[A-Za-z0-9_\\-]*")
-
+    /** Tokens and keys first, as the audit log masks them in commands, then personal details. */
     fun redact(text: String): String =
-        text
-            .replace(BEARER) { "${it.groupValues[1]}${it.groupValues[2]}[masked]" }
+        SecretMasker
+            .mask(text)
             .replace(EMAIL, "[email]")
             .replace(PHONE, "[phone]")
             .replace(NETWORK_NAME) { "${it.groupValues[1]}[network]" }
-            .replace(JWT, "[masked]")
-            .replace(LONG_SECRET, "[masked]")
 }
 
 /**
@@ -286,7 +280,7 @@ class BatteryUsageTool(
         session: Session,
     ): ToolResult {
         val top = (call.arguments.int("top") ?: DEFAULT_TOP).coerceIn(1, MAX_TOP)
-        val stats = reader.read(listOf("dumpsys", "batterystats", "--charged"), "uid", STATS_TIMEOUT_MS)
+        val stats = reader.read(CHARGED, "uid", STATS_TIMEOUT_MS)
         val usage = BatteryUsage.parse(stats.stdout)
         if (usage.isEmpty()) {
             return ToolResult.error(
@@ -303,14 +297,19 @@ class BatteryUsageTool(
         var onBatteryMs: Long? = null
         val (drained, cpu) =
             coroutineScope {
-                // What the battery really lost, to check the per-app estimates against.
+                // Each checkin read keeps only the lines it needs: the whole dump can pass the shell's output limit,
+                // which would cut the per-app lines. The bt and pws lines are one line each.
+                // What the battery really lost, to check the per-app estimates against. The text dump is read only
+                // when the checkin dump has no power summary.
                 val drain =
                     async {
-                        optional { BatteryUsage.actualDrain(read(listOf("dumpsys", "batterystats", "--charged"), "drain")) }
+                        optional { BatteryUsage.checkinDrain(read(CHECKIN, ",l,pws,")) }
+                            ?: optional { BatteryUsage.actualDrain(read(CHARGED, "drain")) }
                     }
                 // How long the stats cover: right after a full charge they are minutes old.
                 val realtime = async { optional { BatteryUsage.batteryRealtimeMs(read(CHECKIN, ",l,bt,")) } }
-                // Some builds overcount an app's CPU time, which then dominates its mAh.
+                // Some builds overcount an app's CPU time, which then dominates its mAh. Read only once the time on
+                // battery is known, since the check needs it.
                 val counters =
                     async {
                         optional { realtime.await()?.let { cpuCheck(usage.take(top).map { u -> u.first }.toSet(), packages, it) } }
@@ -361,7 +360,8 @@ class BatteryUsageTool(
         const val LIST_TIMEOUT_MS = 15_000L
         const val CHECK_TIMEOUT_MS = 10_000L
         const val CHECK_BUDGET_MS = 18_000L
-        val CHECKIN = listOf("dumpsys", "batterystats", "--charged", "--checkin")
+        val CHARGED = listOf("dumpsys", "batterystats", "--charged")
+        val CHECKIN = CHARGED + "--checkin"
     }
 }
 
@@ -443,6 +443,7 @@ internal object BatteryUsage {
 
     /** "9,0,l,bt,startCount,batteryRealtimeMs,..." */
     private val BT_LINE = Regex("^9,0,l,bt,[^,]*,(\\d+),")
+    private val PWS_LINE = Regex("^9,0,l,pws,[^,]*,[^,]*,(\\d+(?:\\.\\d+)?),(\\d+(?:\\.\\d+)?)")
 
     /** "31725       06:19   0:14.25 app.pocketpilot.oss" */
     private val TOP_LINE = Regex("^\\s*\\d+\\s+((?:\\d+-)?[\\d:]+)\\s+([\\d:.]+)\\s+(\\S+)\\s*$")
@@ -460,6 +461,15 @@ internal object BatteryUsage {
             .lineSequence()
             .mapNotNull { CPU_LINE.find(it.trim()) }
             .associate { it.groupValues[1].toInt() to it.groupValues[2].toLong() + it.groupValues[3].toLong() }
+
+    /**
+     * mAh the battery really lost since the last full charge, from the checkin power summary
+     * (`9,0,l,pws,capacity,computed,minDrained,maxDrained`), or null when it is missing or still zero.
+     */
+    fun checkinDrain(checkin: String): Double? {
+        val (low, high) = (checkin.lineSequence().firstNotNullOfOrNull { PWS_LINE.find(it.trim()) } ?: return null).destructured
+        return ((low.toDouble() + high.toDouble()) / 2).takeIf { it > 0 }
+    }
 
     /** Time on battery since the last charge, from the checkin `bt` line. */
     fun batteryRealtimeMs(checkin: String): Long? =
