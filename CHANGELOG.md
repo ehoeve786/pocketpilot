@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- "Run a shell command" now quotes {variables} by default; set Quote to No for a rule that builds shell syntax from a variable.
+- Another rule finished: a stopped run now counts as "Is stopped", not "Fails".
+- Rules (review fixes): variables in "Run a shell command" are quoted as one word each unless the step says otherwise, as in the Termux and SSH steps; values filled into JSON arguments and intent extras cannot add or change other arguments; "Run another rule" from an outside run cannot take the rule from event data; a stopped rule tells "Another rule finished" rules it was stopped (new "Is stopped" choice) and only once it no longer counts as running; the run log keeps at most the lines it saves; regex conditions reuse compiled patterns and wait without holding a thread; a run no longer re-protects every rule's credentials.
 - Claude Code setup for contributors: `explorer`, `fixer` and `checker` subagents in `.claude/agents/`, and a hook that runs the edited module's unit tests (or `go test`) after each edit.
 - Docs: CHANGELOG.md gains the November review and UI PRs it had missed (#143–#146, #170, #190, #194); HANDOFF.md and AGENTS.md record #258 and #259, the on-device steps passed on 0.1.655, and the gotchas and decisions from those reviews.
 - Build: `github.com/klauspost/compress` bumped in `network/gonet/go` (Dependabot #258).

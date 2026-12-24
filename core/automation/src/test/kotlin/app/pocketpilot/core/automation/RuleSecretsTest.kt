@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class RuleSecretsTest {
@@ -219,5 +220,33 @@ class RuleSecretsTest {
         val disk = Disk()
         RuleStore(disk).upsert(rule("Authorization: Bearer abc123"))
         assertTrue(disk.text!!.contains("abc123"))
+    }
+
+    @Test
+    fun `a run changes only the rule that ran, and the other rules stay as they were`() {
+        val vault = Vault()
+        val store = RuleStore(Disk(), secrets = vault)
+        store.upsert(rule("Authorization: Bearer abc123"))
+        store.upsert(rule("Authorization: Bearer other").copy(id = "r2", name = "Other"))
+        val other = store.rule("r2")!!
+        val rules = store.data.value.rules
+
+        store.addRun(RunRecord("run1", "r1", "Send", "Test", 0, 1, RunOutcome.OK, listOf("done")))
+        assertSame(other, store.rule("r2"))
+        assertEquals("done", store.rule("r1")!!.lastRun?.message)
+
+        // A skipped run changes no rule, so the list is the same one.
+        val after = store.data.value.rules
+        store.addRun(RunRecord("run2", "r1", "Send", "Test", 2, 3, RunOutcome.SKIPPED, emptyList()))
+        assertSame(after, store.data.value.rules)
+        assertTrue(rules !== after)
+        assertEquals(
+            setOf("Authorization: Bearer abc123", "Authorization: Bearer other"),
+            store.rules
+                .map {
+                    it.actions.single().params["headers"]
+                }.toSet(),
+        )
+        assertEquals(2, vault.values.size)
     }
 }

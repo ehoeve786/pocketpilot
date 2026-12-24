@@ -19,6 +19,17 @@ internal object Actions {
     /** Actions that store a result put it in this variable. */
     private val INTO = textField("into", "Save result in variable", required = false, hint = "For example result")
 
+    /** How a command step puts variables in: quoted as one word each unless the owner chooses otherwise. */
+    private val QUOTE =
+        choiceField(
+            "quote",
+            "Variables in the command",
+            listOf(
+                Choice("yes", "Quoted, as one word each"),
+                Choice("no", "As written, so they can hold shell syntax"),
+            ),
+        )
+
     private fun settingAction(key: SettingKey): ActionDef {
         val title = SETTING_TITLES[key] ?: key.wire
         val field =
@@ -80,10 +91,38 @@ internal object Actions {
             return runCatching { AutomationJson.json.parseToJsonElement(text).jsonObject }.getOrNull()
                 ?: throw AutomationFailure("Extras must be a JSON object, for example {\"name\": \"value\"}, or key=value lines")
         }
+        return buildJsonObject { extraLines(text).forEach { (key, value) -> put(key, value.trimEnd()) } }
+    }
+
+    /**
+     * Key=value extras as written, with each value passed through [fill] after the lines are split, so a filled-in
+     * value with line breaks cannot add an extra of its own. A key may hold placeholders too, and must be an extra
+     * name once filled. Returned as a JSON object, which [intentExtras] reads as it is; null when [text] is JSON or
+     * blank.
+     */
+    internal fun fillExtraLines(
+        text: String,
+        fill: (String) -> String,
+    ): String? {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || (trimmed.startsWith("{") && !PLACEHOLDER_KEY.containsMatchIn(trimmed))) return null
+        return buildJsonObject {
+            extraLines(trimmed, TEMPLATE_LINE).forEach { (key, value) ->
+                val name = fill(key)
+                if (!EXTRA_NAME.matches(name)) throw AutomationFailure("\"$name\" is not a valid extra name")
+                put(name, fill(value).trimEnd())
+            }
+        }.toString()
+    }
+
+    private fun extraLines(
+        text: String,
+        keyLine: Regex = EXTRA_LINE,
+    ): Map<String, String> {
         val extras = linkedMapOf<String, String>()
         var last: String? = null
         text.lines().forEach { line ->
-            val key = EXTRA_LINE.find(line)?.groupValues?.get(1)
+            val key = keyLine.find(line)?.groupValues?.get(1)
             val previous = last
             when {
                 key != null -> {
@@ -100,10 +139,14 @@ internal object Actions {
                 }
             }
         }
-        return buildJsonObject { extras.forEach { (key, value) -> put(key, value.trimEnd()) } }
+        return extras
     }
 
     private val EXTRA_LINE = Regex("^\\s*([A-Za-z_][A-Za-z0-9_.]*)\\s*=")
+    private val EXTRA_NAME = Regex("[A-Za-z_][A-Za-z0-9_.]*")
+    private const val PLACEHOLDER = "\\{[A-Za-z_][A-Za-z0-9_.:/-]*\\}"
+    private val PLACEHOLDER_KEY = Regex("^$PLACEHOLDER\\s*=")
+    private val TEMPLATE_LINE = Regex("^\\s*((?:[A-Za-z_]|$PLACEHOLDER)(?:[A-Za-z0-9_.]|$PLACEHOLDER)*)\\s*=")
 
     private val ui = Category.SCREEN
 
@@ -1021,7 +1064,7 @@ internal object Actions {
                         "Runs an adb shell command through Shizuku. Needs the Shell switch; asks once per exact command. Saves " +
                             "what it printed in {into}, its exit code in {into.exit} and its errors in {into.stderr}, also when " +
                             "it fails.",
-                    fields = listOf(textField("command", "Command"), INTO),
+                    fields = listOf(textField("command", "Command"), QUOTE, INTO),
                     tier = RiskTier.SENSITIVE,
                     kind = ActionKind.Engine,
                     tools = setOf("shell.exec"),
@@ -1062,14 +1105,7 @@ internal object Actions {
                     fields =
                         listOf(
                             textField("command", "Command", hint = "For example ~/switch_fork.sh {username} {branch}"),
-                            choiceField(
-                                "quote",
-                                "Variables in the command",
-                                listOf(
-                                    Choice("yes", "Quoted, as one word each"),
-                                    Choice("no", "As written, so they can hold shell syntax"),
-                                ),
-                            ),
+                            QUOTE,
                             choiceField(
                                 "mode",
                                 "Run",
@@ -1095,14 +1131,7 @@ internal object Actions {
                         listOf(
                             pickField("server", "Server", PickSource.SSH_SERVER),
                             textField("command", "Command", hint = "For example uptime"),
-                            choiceField(
-                                "quote",
-                                "Variables in the command",
-                                listOf(
-                                    Choice("yes", "Quoted, as one word each"),
-                                    Choice("no", "As written, so they can hold shell syntax"),
-                                ),
-                            ),
+                            QUOTE,
                             numberField("timeout", "Timeout (seconds)", default = "30"),
                             choiceField("live", "Live output", listOf(Choice("no", "Off"), Choice("yes", "Show in a floating window"))),
                             INTO,
