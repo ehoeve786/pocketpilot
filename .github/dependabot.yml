@@ -1,0 +1,53 @@
+# Version updates. Security updates for transitive dependencies Dependabot cannot bump are forced in
+# gradle/force-patched-versions.settings.gradle.kts instead.
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    # A dependency joins the first group that matches it.
+    groups:
+      # AGP, Kotlin and KSP move together (gradle/libs.versions.toml), so they arrive in one pull request.
+      kotlin-agp-ksp:
+        patterns:
+          - "org.jetbrains.kotlin*"
+          - "com.google.devtools.ksp*"
+          - "com.android.tools.build*"
+          - "com.android.application*"
+          - "com.android.library*"
+        exclude-patterns:
+          - "org.jetbrains.kotlinx*"
+      compose:
+        patterns:
+          - "androidx.compose*"
+      androidx:
+        patterns:
+          - "androidx*"
+      # The MCP SDK pins the Ktor line, so they move together.
+      ktor:
+        patterns:
+          - "io.ktor*"
+          - "io.modelcontextprotocol*"
+      other:
+        patterns:
+          - "*"
+
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/setup-build
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: gomod
+    directory: /network/gonet/go
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

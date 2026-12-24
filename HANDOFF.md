@@ -159,6 +159,7 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
 
 ### Known bugs and gotchas
 
+- **Dependabot Gradle PRs:** Dependabot does not update `gradle/verification-metadata.xml`, so its Gradle PRs fail dependency verification. Run the "Dependency verification metadata" workflow on the PR's branch (`gh workflow run verification-metadata.yml --ref <branch>`), check the diff, then commit the regenerated files (also `build-logic/gradle/verification-metadata.xml`) to the PR branch.
 - **Android builds depend on the environment.** The Builds environment builds Android modules locally once `ANDROID_HOME=/opt/android-sdk` is set (see AGENTS.md Known issues). Other cloud environments cannot reach `dl.google.com`, and Maven Central and the Gradle plugin portal can return HTTP 429, so there even `:core:tools:test` may fail to resolve plugins: rely on CI and push early.
 - **ktlint (`ktlint_official`) runs first in CI**, and a violation stops it before the unit tests. Run `./gradlew ktlintFormat` where Gradle works. Rules that tripped up recent PRs:
   - In a `when`, if any branch is multiline (a comment counts), put blank lines between all branches.
@@ -331,7 +332,7 @@ These phone settings were changed during the battery work, through PocketPilot o
 - **Formatting:** `./gradlew ktlintFormat`, then `./gradlew ktlintCheck`.
 - **Module rules:** `./gradlew checkModuleGraph`, which enforces spec section 2. Update `ModuleGraphRules` and its test when adding a rule.
 - **CI** (GitHub Actions, on each PR) has 5 checks:
-  - "Lint, tests, module graph, all flavors" (name kept; there are no flavors): ktlint, unit tests and the module graph.
+  - "Lint, tests, module graph": ktlint (build-logic and the root scripts included), unit tests and the module graph.
   - "Android lint and debug APK": artifact `pocketpilot-oss-debug`.
   - "Signed release APK": artifact `pocketpilot-release`.
   - "Submit the Gradle dependency graph".

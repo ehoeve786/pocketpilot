@@ -7,10 +7,11 @@ name: Dependency submission
 # The managed job keeps failing until it is turned off: Settings → Advanced Security →
 # Dependency graph → Automatic dependency submission → Disabled. The Go graph job is separate.
 
+# Only main's graph matters to Dependabot, so the job with write access never runs for a pull request.
 on:
   push:
     branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: dependency-submission-${{ github.ref }}
@@ -22,8 +23,6 @@ permissions:
 jobs:
   submit:
     name: Submit the Gradle dependency graph
-    # A fork pull request's token cannot submit a snapshot.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -32,6 +31,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0 # the app's version is the commit count
+          persist-credentials: false # the submission uses the API with its own token, never git push
 
       - uses: ./.github/actions/setup-build
         with:
