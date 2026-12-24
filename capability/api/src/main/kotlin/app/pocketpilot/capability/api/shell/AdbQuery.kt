@@ -52,6 +52,8 @@ object AdbQuery {
 
     private val READ_VERB_PREFIXES = listOf("get", "list", "status", "query", "is-", "has-", "print", "help")
     private val SETTINGS_NAMESPACES = setOf("system", "secure", "global")
+    private val IP_VALUE_OPTIONS = listOf("-loops", "-family", "-netns", "-rcvbuf")
+
     private val IP_WRITES =
         setOf(
             "add",
@@ -66,12 +68,8 @@ object AdbQuery {
             "exec",
             "netns",
             "deleteall",
-            "monitor",
             "save",
             "restore",
-            "-b",
-            "-batch",
-            "-force",
         )
 
     /** Options that only ask a dump service for more output. */
@@ -300,10 +298,20 @@ object AdbQuery {
             "ip" -> {
                 // iproute2 takes any prefix of a verb, a flag such as `-n ns` moves the object along, and a
                 // nested object such as `xfrm state` puts the verb further in. So every word after the first
-                // is checked. `-batch` runs commands from a file, so it is refused outright.
-                require(args.none { it == "-b" || it.startsWith("-batch") }) { "ip -batch runs commands from a file; it is not allowed" }
-                val words = args.filterNot { it.startsWith("-") }.drop(1)
-                require(words.none { word -> IP_WRITES.any { it.startsWith(word) } }) {
+                // is checked. `-batch` runs commands from a file, so it is refused outright, by any prefix iproute2
+                // reads as batch: -b, -ba and --batch are batch, while -br is -brief.
+                require(args.none(::isIpBatch)) { "ip -batch runs commands from a file; it is not allowed" }
+                val words = args.filterNot { it.startsWith("-") }
+                // `ip monitor` is an object of its own and never ends. iproute2 reads "m" as maddress, so a
+                // prefix of two letters or more is monitor.
+                // Objects such as xfrm have a monitor verb of their own, right after the object.
+                val command = fromIpObject(args)
+                val ipObject = command.firstOrNull().orEmpty()
+                val verb = command.getOrNull(1).orEmpty()
+                require(
+                    (ipObject.length < 2 || !"monitor".startsWith(ipObject)) && (verb.isEmpty() || !"monitor".startsWith(verb)),
+                ) { "ip monitor never ends; it is not allowed" }
+                require(words.drop(1).none { word -> IP_WRITES.any { it.startsWith(word) } }) {
                     "Only ip commands that show state are allowed"
                 }
             }
@@ -328,6 +336,25 @@ object AdbQuery {
                 refuse("${argv[0]} is not a read-only command here. Allowed: ${PROGRAMS.joinToString()}")
             }
         }
+    }
+
+    /** True when iproute2 reads [arg] as -batch, which it checks before -brief, so -b alone is batch too. */
+    private fun isIpBatch(arg: String): Boolean {
+        if (!arg.startsWith("-")) return false
+        val option = "-" + arg.trimStart('-')
+        return option.length >= 2 && "-batch".startsWith(option)
+    }
+
+    /** ip's arguments from the object word on, skipping its options and their values, such as `-n ns`. */
+    private fun fromIpObject(args: List<String>): List<String> {
+        var index = 0
+        while (index < args.size && args[index].startsWith("-")) {
+            val option = "-" + args[index].trimStart('-')
+            // iproute2 reads any prefix of an option; -r is -resolve, so -rcvbuf needs -rc.
+            val takesValue = option != "-r" && IP_VALUE_OPTIONS.any { it.startsWith(option) }
+            index += if (takesValue) 2 else 1
+        }
+        return args.drop(index)
     }
 
     /** The single-letter flags in one argument, so `-dc` counts as `-d` and `-c`. */

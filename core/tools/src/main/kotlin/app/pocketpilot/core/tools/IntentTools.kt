@@ -172,7 +172,7 @@ class AppStartActivityTool(
         val output = admin.startIntent(args, broadcast = false)
         if (reader.available.value && pkg != null) {
             withTimeoutOrNull(START_WAIT_MS) {
-                while (reader.foreground()?.packageName != pkg) reader.awaitChange(START_WAIT_MS)
+                while (reader.foreground()?.packageName != pkg) reader.awaitAnyChange(START_WAIT_MS)
             }
         }
         val summary = "Started ${call.intentSummary()}.\n${output.lines().filter {

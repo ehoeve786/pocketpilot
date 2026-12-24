@@ -124,7 +124,7 @@ class AppLaunchTool(
         apps.launch(app.packageName)
         if (reader.available.value) {
             withTimeoutOrNull(LAUNCH_WAIT_MS) {
-                while (reader.foreground()?.packageName != app.packageName) reader.awaitChange(LAUNCH_WAIT_MS)
+                while (reader.foreground()?.packageName != app.packageName) reader.awaitAnyChange(LAUNCH_WAIT_MS)
             }
         }
         return afterAction(reader, "Launched ${app.label} (${app.packageName}).", call.arguments.boolean("returnSnapshot") ?: true)

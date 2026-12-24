@@ -93,9 +93,11 @@ class ResolvingInputController(
     /**
      * Refuses when the field with the keyboard is a password field. Checked here on a fresh read of the screen, since
      * keys and text without an element go to the first backend in priority order, and not every backend looks.
-     * When the screen cannot be read, the backend's own check stands.
+     * When the screen cannot be read, the backend's own check stands. Accessibility checks the focused field itself
+     * before it types or presses Enter or Delete, so it is not read again for that backend.
      */
     private suspend fun refusePasswordFocus() {
+        if (backends.firstAvailable().checksFocusedPassword) return
         val elements =
             try {
                 reader.snapshot(SnapshotOptions(maxElements = FOCUS_SEARCH_ELEMENTS, internal = true)).elements

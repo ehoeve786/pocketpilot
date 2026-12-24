@@ -202,6 +202,70 @@ class SnapshotBuilderTest {
     }
 
     @Test
+    fun `a reader that skips the children skipsChildren names gets the same snapshot`() {
+        val hidePackage = { pkg: String -> pkg == "com.td" }
+        val secrets = setOf("Your code is 123456")
+        val nodes =
+            listOf(
+                RawNode(parent = null, bounds = Bounds(0, 0, 1080, 94), windowTitle = "status", packageName = "com.android.systemui"),
+                RawNode(parent = 0, className = "android.widget.TextView", text = "12:00", bounds = Bounds(0, 0, 100, 94)),
+                RawNode(parent = null, bounds = Bounds(0, 0, 1080, 1200), windowTitle = "TD", packageName = "com.td"),
+                RawNode(parent = 2, className = "android.widget.TextView", text = "Balance", bounds = Bounds(0, 0, 1080, 100)),
+                RawNode(parent = null, bounds = full, windowTitle = "Settings", packageName = "com.android.settings"),
+                RawNode(parent = 4, className = "android.widget.FrameLayout", visible = false, bounds = Bounds(0, 0, 1080, 500)),
+                RawNode(parent = 5, className = "android.widget.Button", text = "Hidden", clickable = true, bounds = Bounds(0, 0, 10, 10)),
+                RawNode(
+                    parent = 4,
+                    className = "android.widget.TextView",
+                    text = "Your code is 123456",
+                    bounds = Bounds(0, 600, 1080, 700),
+                ),
+                RawNode(parent = 7, className = "android.widget.TextView", text = "Inner", bounds = Bounds(0, 600, 1080, 650)),
+                RawNode(parent = 4, className = "android.widget.TextView", text = "Wi-Fi", bounds = Bounds(0, 800, 1080, 900)),
+                RawNode(parent = null, bounds = Bounds(800, 800, 1000, 1000), windowTitle = "bubble", packageName = "com.chat"),
+                RawNode(parent = 10, className = "android.widget.TextView", text = "Hi", bounds = Bounds(800, 800, 1000, 900)),
+            )
+        val optionSets =
+            listOf(
+                SnapshotOptions(),
+                SnapshotOptions(appOnly = true),
+                SnapshotOptions(includeInvisible = true, includeSystemBars = true),
+            )
+        for (options in optionSets) {
+            // As a backend walks: each node is listed, but the children of a skipped one are never read.
+            val pruned = mutableListOf<RawNode>()
+            val newIndex = HashMap<Int, Int>()
+            val skipped = HashSet<Int>()
+            nodes.forEachIndexed { index, node ->
+                val parent = node.parent
+                if (parent != null && (parent in skipped || parent !in newIndex)) {
+                    skipped += index
+                    return@forEachIndexed
+                }
+                val listed = node.copy(parent = parent?.let(newIndex::getValue))
+                newIndex[index] = pruned.size
+                pruned += listed
+                if (SnapshotBuilder.skipsChildren(
+                        listed,
+                        "com.android.settings",
+                        screen,
+                        options,
+                        hidePackage,
+                        SnapshotBuilder.secretsOf(secrets),
+                    )
+                ) {
+                    skipped +=
+                        index
+                }
+            }
+            assertTrue(pruned.size < nodes.size)
+            val whole = SnapshotBuilder.build("s1", "com.android.settings", screen, nodes, options, hidePackage, secrets).snapshot
+            val walked = SnapshotBuilder.build("s1", "com.android.settings", screen, pruned, options, hidePackage, secrets).snapshot
+            assertEquals(whole, walked, options.toString())
+        }
+    }
+
+    @Test
     fun `bounds serialize as a four number array`() {
         val json = Json.encodeToString(Bounds.serializer(), Bounds(1, 2, 3, 4))
         assertEquals("[1,2,3,4]", json)
