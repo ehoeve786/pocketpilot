@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class JsonArgsTest {
@@ -24,7 +25,12 @@ class JsonArgsTest {
         assertNull(args.string("nul"))
         assertNull(args.string("o"))
         assertNull(args.int("s"))
-        assertNull(args.int("big"))
         assertNull(args.boolean("s"))
+    }
+
+    @Test
+    fun `an integer too big for an Int is refused, not read as missing`() {
+        val e = assertFailsWith<ToolException> { args.int("big") }
+        assertEquals(ToolErrorCode.INVALID_ARGUMENTS, e.code)
     }
 }

@@ -43,6 +43,8 @@ class AdbQueryTest {
             "ip -n ns link show",
             "ip route show table all",
             "ip addr show dev wlan0 scope global",
+            "ip maddr show",
+            "ip -br addr",
             "ping -c 3 -W 2 1.1.1.1",
             "cat /sys/class/power_supply/battery/temp",
             "cat /proc/meminfo",
@@ -90,6 +92,15 @@ class AdbQueryTest {
             "ip xfrm state flush",
             "ip -batch /sdcard/cmds",
             "ip -b /sdcard/cmds",
+            "ip -ba x",
+            "ip -bat x",
+            "ip --batch x",
+            "ip monitor",
+            "ip mon all",
+            "ip -4 monitor",
+            "ip xfrm mon",
+            "ip -n ns monitor link",
+            "ip -force -batch /sdcard/cmds",
             "ping 1.1.1.1",
             "ping -c 1000 1.1.1.1",
             "ping -f -c 3 1.1.1.1",
@@ -103,6 +114,13 @@ class AdbQueryTest {
             "dumpsys battery;reboot",
             "input tap 1 1",
         ).forEach(::refused)
+    }
+
+    @Test
+    fun `only ip's object word is read as monitor`() {
+        listOf("ip link show dev mo", "ip -4 addr show mon0", "ip -n mon link show", "ip -r route get 1.1.1.1").forEach {
+            assertTrue(AdbQuery.allowed(AdbQuery.split(it)), it)
+        }
     }
 
     @Test

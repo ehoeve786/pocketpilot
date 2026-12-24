@@ -39,6 +39,7 @@ import app.pocketpilot.approvals.ApprovalCenter
 import app.pocketpilot.approvals.ApprovalItem
 import app.pocketpilot.automation.AutomationNotifier
 import app.pocketpilot.automation.AutomationRuntime
+import app.pocketpilot.automation.AutomationService
 import app.pocketpilot.automation.EventKey
 import app.pocketpilot.automation.HomeAssistant
 import app.pocketpilot.automation.requestHomeScreenIcon
@@ -118,6 +119,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.time.YearMonth
@@ -265,7 +267,16 @@ class MainActivity : ComponentActivity() {
                     null
                 }
             }?.takeIf { it.scheme == ContentResolver.SCHEME_CONTENT } ?: return
-        val json = runCatching { contentResolver.openInputStream(uri)?.use(::readCapped) }.getOrNull()
+        // Another app's provider can be slow, so the file is read off the main thread, on the app's scope so that
+        // recreating the activity does not cancel the import.
+        val resolver = applicationContext.contentResolver
+        appScope.launch(Dispatchers.IO) {
+            val json = runCatching { resolver.openInputStream(uri)?.use(::readCapped) }.getOrNull()
+            withContext(Dispatchers.Main) { addSharedRule(json) }
+        }
+    }
+
+    private fun addSharedRule(json: String?) {
         val check =
             json?.let {
                 val data = ruleStore.data.value
@@ -273,16 +284,23 @@ class MainActivity : ComponentActivity() {
                     data.rules.firstOrNull { rule -> !rule.pending && rule.name.trim().equals(name.trim(), ignoreCase = true) }?.id
                 }
             }
+        // The activity may have been recreated while the file was read, so toasts use the application.
+        val app = applicationContext
         if (check == null) {
-            Toast.makeText(this, R.string.app_shared_rule_unreadable, Toast.LENGTH_LONG).show()
+            Toast.makeText(app, R.string.app_shared_rule_unreadable, Toast.LENGTH_LONG).show()
             return
         }
         if (check.problems.isNotEmpty()) {
-            Toast.makeText(this, R.string.app_shared_rule_invalid, Toast.LENGTH_LONG).show()
+            Toast.makeText(app, R.string.app_shared_rule_invalid, Toast.LENGTH_LONG).show()
             return
         }
         if (check.warnings.isNotEmpty()) {
-            Toast.makeText(this, getString(R.string.app_shared_rule_warnings, check.warnings.joinToString("; ")), Toast.LENGTH_LONG).show()
+            Toast
+                .makeText(
+                    app,
+                    app.getString(R.string.app_shared_rule_warnings, check.warnings.joinToString("; ")),
+                    Toast.LENGTH_LONG,
+                ).show()
         }
         ruleStore.addShared(check.rule)
         openProposals = true
@@ -367,6 +385,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         resumes.intValue++
         automationNotifier.dropChanged()
+        // A start of the automation service refused while in the background is allowed now.
+        if (AutomationService.startRefused) automations.retryService()
         // A link that has been down a while is read only every half minute; the owner is looking now.
         tailscale.readSoon()
         wireGuard.readSoon()
@@ -502,17 +522,24 @@ class MainActivity : ComponentActivity() {
             val tailscaleState = tailscale.state.collectAsStateWithLifecycle().value
             val wireGuardState = wireGuard.state.collectAsStateWithLifecycle().value
             // The Activity log is what Claude and agents did; automation steps show in their rule's history instead.
+            val recentAudit = audit.recent.collectAsStateWithLifecycle().value
             val auditEvents =
-                audit.recent
-                    .collectAsStateWithLifecycle()
-                    .value
-                    .filter { it.sessionKind == SessionKind.MCP_CLIENT || it.sessionKind == SessionKind.AGENT_RUN }
+                remember(recentAudit) {
+                    recentAudit.filter { it.sessionKind == SessionKind.MCP_CLIENT || it.sessionKind == SessionKind.AGENT_RUN }
+                }
             val approvalItems = approvals.items.collectAsStateWithLifecycle().value
             val tools = remember { registry.specs }
             val automationData =
                 automations.store.data
                     .collectAsStateWithLifecycle()
                     .value
+            val savedSshServers = sshServers.servers.collectAsStateWithLifecycle().value
+            val sshServerItems =
+                remember(savedSshServers) {
+                    savedSshServers.map {
+                        SshServerItem(it.id, it.name, it.host, it.mac, it.port, it.user, it.usePassword, it.hostKeyFingerprint)
+                    }
+                }
             val automationState =
                 AutomationsState(
                     rules = automationData.rules,
@@ -529,30 +556,39 @@ class MainActivity : ComponentActivity() {
                     options = automations.options.collectAsStateWithLifecycle().value,
                     tools = remember(tools) { tools.map { it.name }.sorted() },
                     homeAssistantToken = homeAssistantToken.value,
-                    sshServers =
-                        sshServers.servers
-                            .collectAsStateWithLifecycle()
-                            .value
-                            .map {
-                                SshServerItem(
-                                    it.id,
-                                    it.name,
-                                    it.host,
-                                    it.mac,
-                                    it.port,
-                                    it.user,
-                                    it.usePassword,
-                                    it.hostKeyFingerprint,
-                                )
-                            },
+                    sshServers = sshServerItems,
                 )
-            // Notification and battery grants have no listener; they are read again on every resume.
-            resumes.intValue
+            // These grants and the screen lock have no listener; they are read again on every resume, not on every recomposition.
+            val resumeCount = resumes.intValue
+            val notificationsAllowed =
+                remember(resumeCount) { getSystemService(NotificationManager::class.java).areNotificationsEnabled() }
+            val batteryUnrestricted =
+                remember(resumeCount) { getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName) }
+            val screenLockMissing = remember(resumeCount) { !biometricGate.lockAvailable() }
+            val oauthClients = oauth.clients.collectAsStateWithLifecycle().value
+            val clientRows =
+                remember(oauthClients) {
+                    oauthClients.map { client ->
+                        ClientRow(
+                            client.id,
+                            client.name,
+                            client.redirectHost,
+                            client.scopes.map { it.value }.sorted(),
+                            client.lastUsedAtMillis,
+                        )
+                    }
+                }
+            val pendingApprovals = remember(approvalItems) { approvalItems.map(::pendingApproval) }
+            val rules = automationData.rules
+            val (automationsBadge, pinnedRules) =
+                remember(rules) {
+                    rules.count { it.pending } to rules.filter { it.pinned && !it.pending }.map { PinnedRuleUi(it.id, it.name, it.enabled) }
+                }
             val setup =
                 setupSteps(
                     SetupState(
-                        notificationsAllowed = getSystemService(NotificationManager::class.java).areNotificationsEnabled(),
-                        batteryUnrestricted = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
+                        notificationsAllowed = notificationsAllowed,
+                        batteryUnrestricted = batteryUnrestricted,
                         accessibilityOn = accessibilityOn,
                         shizuku = shizukuState,
                         notificationAccess = ListenerNotificationSource.available.collectAsStateWithLifecycle().value,
@@ -606,16 +642,7 @@ class MainActivity : ComponentActivity() {
                         onDismissCrash = crashReports::dismiss,
                         remoteState = tailscaleState,
                         publicState = tailscale.publicState.collectAsStateWithLifecycle().value,
-                        clients =
-                            oauth.clients.collectAsStateWithLifecycle().value.map { client ->
-                                ClientRow(
-                                    client.id,
-                                    client.name,
-                                    client.redirectHost,
-                                    client.scopes.map { it.value }.sorted(),
-                                    client.lastUsedAtMillis,
-                                )
-                            },
+                        clients = clientRows,
                         token = token,
                         eventKey = eventKey,
                         onStart = {
@@ -741,7 +768,7 @@ class MainActivity : ComponentActivity() {
                         clientsStopped = controlOverlay.clientsStopped.collectAsStateWithLifecycle().value,
                         onAllowClients = { withOwner { controlOverlay.allowAgain() } },
                         biometricApprovals = biometricGate.enabled.collectAsStateWithLifecycle().value,
-                        screenLockMissing = !biometricGate.lockAvailable(),
+                        screenLockMissing = screenLockMissing,
                         secretsLost = secrets.lost().isNotEmpty(),
                         onBiometricChange = { on -> if (on) biometricGate.set(true) else withOwner { biometricGate.set(false) } },
                         secretsLocked = screenshotLock.enabled.collectAsStateWithLifecycle().value,
@@ -749,7 +776,7 @@ class MainActivity : ComponentActivity() {
                         onSecretsLockChange = { on -> if (on) screenshotLock.set(true) else withOwner { screenshotLock.set(false) } },
                         wireGuardState = wireGuardState,
                         auditEvents = auditEvents,
-                        approvals = approvalItems.map(::pendingApproval),
+                        approvals = pendingApprovals,
                         onApprove = { id -> approvalItems.firstOrNull { it.id == id }?.let(::approve) },
                         onDecline = { id -> approvalItems.firstOrNull { it.id == id }?.let(::decline) },
                         tools = tools,
@@ -766,11 +793,8 @@ class MainActivity : ComponentActivity() {
                                 onEditingChange = { automationsEditing = it },
                             )
                         },
-                        automationsBadge = automationData.rules.count { it.pending },
-                        pinnedRules =
-                            automationData.rules
-                                .filter { it.pinned && !it.pending }
-                                .map { PinnedRuleUi(it.id, it.name, it.enabled) },
+                        automationsBadge = automationsBadge,
+                        pinnedRules = pinnedRules,
                         onPinnedToggle = automations.store::setEnabled,
                         openAutomations = openAutomations.intValue,
                         providers = homeProviders(),

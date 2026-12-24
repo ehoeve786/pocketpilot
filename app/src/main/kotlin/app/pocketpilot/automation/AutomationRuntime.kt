@@ -195,7 +195,8 @@ class AutomationRuntime(
         markFired(key(ruleId, index), due?.takeIf { abs(now - it) < INTERVAL_SLACK_MS } ?: now)
         onEvent(TriggerEvent(spec.type, mapOf("time" to LocalTime.now().format(HH_MM)), ruleId))
         // A rule switched off, or rules paused, since the alarm was set gets no new alarm.
-        if (rule in activeRules(store.data.value)) schedule(rule)
+        // Found by id: the run may already have saved the rule with a new last run.
+        activeRules(store.data.value).firstOrNull { it.id == ruleId }?.let(::schedule)
     }
 
     private val mutableOptions = MutableStateFlow<Map<PickSource, List<PickOption>>>(emptyMap())
@@ -408,6 +409,11 @@ class AutomationRuntime(
             !rule.pending && rule.triggers.any { it.type == "tile" && (it.params["slot"] ?: "1") == slot.toString() }
         }
 
+    /** Starts the automation service again after a start in the background was refused; the app is in front now. */
+    fun retryService() {
+        if (active) AutomationService.start(context)
+    }
+
     private fun activeRules(data: AutomationData): List<Rule> =
         if (data.settings.paused) emptyList() else data.rules.filter { it.enabled && !it.pending }
 
@@ -416,7 +422,6 @@ class AutomationRuntime(
         if (on && !active) {
             active = true
             sources.start()
-            AutomationService.start(context)
         } else if (!on && active) {
             active = false
             sources.stop()
@@ -426,6 +431,8 @@ class AutomationRuntime(
             store.flush()
         }
         if (on) {
+            // A start refused in the background is tried again on the next change.
+            AutomationService.start(context)
             AutomationService.update(context, rules.size)
             sources.use(rules)
             grantWhatRulesNeed(rules)
