@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Build: Dependabot Gradle bumps (#274–#278): Kotlin 2.5.0 and KSP 2.3.16 (AGP stays 9.5.3), Compose BOM 2026.12.00, androidx.core 1.20.0, Ktor 3.6.3, Hilt 2.61, kotlinx-serialization 1.13.0, HiddenApiBypass 6.2, Gradle 9.9.4; compileSdk 37.1 (targetSdk stays 36); libc++ stays 27 (libc++ 30 needs NDK 30).
+- Build: Dependabot Gradle bumps (#274–#278), plus MCP Kotlin SDK 0.17.0 to match Ktor 3.6: Kotlin 2.5.0 and KSP 2.3.16 (AGP stays 9.5.3), Compose BOM 2026.12.00, androidx.core 1.20.0, Ktor 3.6.3, Hilt 2.61, kotlinx-serialization 1.13.0, HiddenApiBypass 6.2, Gradle 9.9.4; compileSdk 37.1 (targetSdk stays 36); libc++ stays 27 (libc++ 30 needs NDK 30).
 - "Run a shell command" now quotes {variables} by default; set Quote to No for a rule that builds shell syntax from a variable.
 - Another rule finished: a stopped run now counts as "Is stopped", not "Fails".
 - Rules (review fixes): variables in "Run a shell command" are quoted as one word each unless the step says otherwise, as in the Termux and SSH steps; values filled into JSON arguments and intent extras cannot add or change other arguments; "Run another rule" from an outside run cannot take the rule from event data; a stopped rule tells "Another rule finished" rules it was stopped (new "Is stopped" choice) and only once it no longer counts as running; the run log keeps at most the lines it saves; regex conditions reuse compiled patterns and wait without holding a thread; a run no longer re-protects every rule's credentials.
