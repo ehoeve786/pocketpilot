@@ -26,16 +26,26 @@ internal class FakeReader(
     var foregroundApp: ForegroundApp? = ForegroundApp("com.android.settings", "SettingsActivity")
     var snapshots = 0
 
+    /** The options of every snapshot read, in order. */
+    val options = mutableListOf<SnapshotOptions>()
+
     /** Set to make the next reads fail, like a screen uiautomator cannot read. */
     var failure: ToolException? = null
 
     override suspend fun snapshot(options: SnapshotOptions): Snapshot {
         snapshots++
+        this.options += options
         failure?.let { throw it }
         return snapshot
     }
 
-    override suspend fun foreground() = foregroundApp
+    /** Set to make reading the app in front fail. */
+    var foregroundFailure: ToolException? = null
+
+    override suspend fun foreground(): ForegroundApp? {
+        foregroundFailure?.let { throw it }
+        return foregroundApp
+    }
 
     override fun bounds(target: Target.OnElement): Bounds = snapshot.element(target.elementId)!!.bounds
 

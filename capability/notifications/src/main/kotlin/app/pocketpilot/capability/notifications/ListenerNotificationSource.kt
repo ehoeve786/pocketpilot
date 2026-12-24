@@ -165,7 +165,11 @@ object ListenerNotificationSource : NotificationSource {
                     sbn.notification.actions
                         .orEmpty()
                         .firstOrNull { it.title?.toString().equals(command.title, ignoreCase = true) }
-                        ?: notFound(key)
+                        ?: throw ToolException(
+                            ToolErrorCode.ELEMENT_NOT_FOUND,
+                            "This notification has no action titled '${command.title}'",
+                            "Call notify.list to see its actions.",
+                        )
                 val fill =
                     command.text?.let { text ->
                         val inputs = action.remoteInputs.orEmpty()
@@ -235,24 +239,14 @@ object ListenerNotificationSource : NotificationSource {
             "Call notify.list again; it may have been cleared.",
         )
 
-    private fun StatusBarNotification.toPhoneNotification(): PhoneNotification {
-        val extras = notification.extras
-        val text = extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT)
-        return PhoneNotification(
-            key = key,
-            packageName = packageName,
-            title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
-            text = text?.toString(),
-            postedAtMillis = postTime,
-            clearable = isClearable,
-            opens = notification.contentIntent != null,
+    private fun StatusBarNotification.toPhoneNotification(): PhoneNotification =
+        toEvent().copy(
             actions =
                 notification.actions.orEmpty().mapNotNull { action ->
                     action.title?.toString()?.let { NotificationAction(it, acceptsText = !action.remoteInputs.isNullOrEmpty()) }
                 },
             extras = extraTexts(),
         )
-    }
 
     /**
      * Everything the notification carries, under the name the system gives it, so the owner can read the whole

@@ -15,11 +15,16 @@ interface AppController : CapabilityBackend {
     /** Throws ToolException ELEMENT_NOT_FOUND when nothing matches [packageName]. */
     suspend fun launch(packageName: String)
 
-    /** Opens an http or https link in [packageName], or in the default handler when it is null. */
+    /** Opens a link with one of [OPEN_URL_SCHEMES] in [packageName], or in the default handler when it is null. */
     suspend fun openUrl(
         url: String,
         packageName: String? = null,
     )
+
+    companion object {
+        /** The link schemes [openUrl] takes. Others, such as intent:, could start any component. */
+        val OPEN_URL_SCHEMES: Set<String> = setOf("http", "https", "mailto", "tel")
+    }
 }
 
 @Serializable

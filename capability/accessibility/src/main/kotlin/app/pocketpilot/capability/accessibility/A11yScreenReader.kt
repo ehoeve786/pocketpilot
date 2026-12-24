@@ -40,34 +40,36 @@ class A11yScreenReader(
      */
     private val recent = SnapshotCache<Taken>()
 
+    /** The live node behind each element ID of one snapshot. */
     private class Taken(
-        val nodes: List<AccessibilityNodeInfo>,
-        val sources: Map<String, Int>,
+        val nodes: Map<String, AccessibilityNodeInfo>,
     )
 
     override suspend fun snapshot(options: SnapshotOptions): Snapshot =
         withContext(Dispatchers.Default) {
             val service = A11yBridge.require()
             val hiddenTexts = privacy.hiddenTexts()
+            val secrets = SnapshotBuilder.secretsOf(hiddenTexts)
+            val frontPackage = A11yBridge.appPackage(service)
+            val screen = screenSize(service)
             val raw = mutableListOf<RawNode>()
             val nodes = mutableListOf<AccessibilityNodeInfo>()
+            // A subtree the snapshot leaves out whole (an invisible view, a private app, another app's window with
+            // appOnly) is not read: its root is listed, for the area a private one hides, and its children are not.
+            val skipsChildren = { node: RawNode ->
+                SnapshotBuilder.skipsChildren(node, frontPackage, screen, options, privacy::hidesPackage, secrets)
+            }
             for (window in orderedWindows(service)) {
                 val root = window.root ?: continue
-                walk(root, null, window, raw, nodes)
+                walk(root, null, window, raw, nodes, skipsChildren)
                 if (raw.size >= MAX_RAW_NODES) break
             }
             val id = "a${counter.incrementAndGet()}"
-            val built =
-                SnapshotBuilder.build(
-                    id,
-                    A11yBridge.appPackage(service),
-                    screenSize(service),
-                    raw,
-                    options,
-                    privacy::hidesPackage,
-                    hiddenTexts,
-                )
-            recent.put(built.snapshot, Taken(nodes, built.sources), shown = !options.internal)
+            val built = SnapshotBuilder.build(id, frontPackage, screen, raw, options, privacy::hidesPackage, hiddenTexts)
+            // Only the nodes behind an element are kept. The rest were never handed out, so they go back now.
+            val kept = built.sources.mapValues { (_, index) -> nodes[index] }
+            (nodes.indices - built.sources.values).forEach { nodes[it].releasePooled() }
+            recent.put(built.snapshot, Taken(kept), shown = !options.internal)
             built.snapshot
         }
 
@@ -84,16 +86,21 @@ class A11yScreenReader(
 
     override suspend fun awaitChange(timeoutMs: Long): Boolean = A11yBridge.awaitChange(timeoutMs, ScreenReader.DEFAULT_QUIET_MS)
 
+    override suspend fun awaitAnyChange(timeoutMs: Long): Boolean = A11yBridge.awaitAnyChange(timeoutMs)
+
     override suspend fun hasSelectionBarOf(label: String): Boolean =
         withContext(Dispatchers.Default) {
             if (label.isBlank()) return@withContext false
             val service = A11yBridge.require()
             // The framework finds the tab by its label. Walking every node, as a full snapshot does, is what made
             // a rule that checks the selected tab (such as Courier's Open Runs) expensive on every poll.
+            val secrets = LazySecrets()
             searchWindows(service) { root ->
                 val matches = root.findAccessibilityNodeInfosByText(label)
                 try {
-                    matches.any { node -> node.contentDescription?.toString() == label && barBeside(node, root) }
+                    matches.any { node ->
+                        node.contentDescription?.toString() == label && !node.isPrivate(secrets.get()) && barBeside(node, root)
+                    }
                 } finally {
                     // The root is returned to the pool by searchWindows. A match can be that same node.
                     matches.forEach { if (it !== root) it.releasePooled() }
@@ -105,12 +112,14 @@ class A11yScreenReader(
         withContext(Dispatchers.Default) {
             if (text.isBlank()) return@withContext false
             val service = A11yBridge.require()
+            val secrets = LazySecrets()
             searchWindows(service) { root ->
                 val pkg = root.packageName?.toString().orEmpty()
                 if (privacy.hidesPackage(pkg)) return@searchWindows false
                 val matches = root.findAccessibilityNodeInfosByText(text)
                 try {
-                    matches.any { it.shows(text) }
+                    // A match can come from another app than the window's root, such as a notification in the shade.
+                    matches.any { it.shows(text) && !it.isPrivate(secrets.get()) }
                 } finally {
                     matches.forEach { if (it !== root) it.releasePooled() }
                 }
@@ -126,6 +135,17 @@ class A11yScreenReader(
             textOrBlank(contentDescription).contains(text, ignoreCase = true) ||
             textOrBlank(hintText).contains(text, ignoreCase = true)
     }
+
+    /** The hidden texts, read (an IPC) only once a match needs them, then kept for the call. */
+    private inner class LazySecrets {
+        private var secrets: List<String>? = null
+
+        suspend fun get(): List<String> = secrets ?: SnapshotBuilder.secretsOf(privacy.hiddenTexts()).also { secrets = it }
+    }
+
+    /** True when a snapshot would leave this node out for privacy: its app is hidden or it shows a hidden text. */
+    private fun AccessibilityNodeInfo.isPrivate(secrets: List<String>): Boolean =
+        SnapshotBuilder.isPrivate(toRaw(parent = null, windowTitle = null), privacy::hidesPackage, secrets)
 
     private fun textOrBlank(value: CharSequence?): String = value?.toString().orEmpty()
 
@@ -182,10 +202,9 @@ class A11yScreenReader(
      */
     internal fun resolve(target: Target.OnElement): AccessibilityNodeInfo {
         val entry = recent.entryFor(target)
-        val index =
-            entry.payload.sources[target.elementId]
+        val node =
+            entry.payload.nodes[target.elementId]
                 ?: throw SnapshotCache.stale("Element ${target.elementId} is not in snapshot ${entry.snapshot.id}")
-        val node = entry.payload.nodes[index]
         if (!node.refresh()) throw SnapshotCache.stale("Element ${target.elementId} has left the screen")
         // A list row can be reused for another item, so the node may refresh fine yet show something else now.
         val element = entry.snapshot.elements.firstOrNull { it.id == target.elementId }
@@ -214,14 +233,17 @@ class A11yScreenReader(
         window: AccessibilityWindowInfo,
         raw: MutableList<RawNode>,
         nodes: MutableList<AccessibilityNodeInfo>,
+        skipsChildren: (RawNode) -> Boolean,
     ) {
         if (raw.size >= MAX_RAW_NODES) return
         val index = raw.size
-        raw += node.toRaw(parent, if (parent == null) window.title?.toString() ?: node.packageName?.toString() ?: "window" else null)
+        val listed = node.toRaw(parent, if (parent == null) window.title?.toString() ?: node.packageName?.toString() ?: "window" else null)
+        raw += listed
         nodes += node
+        if (skipsChildren(listed)) return
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            walk(child, index, window, raw, nodes)
+            walk(child, index, window, raw, nodes, skipsChildren)
         }
     }
 

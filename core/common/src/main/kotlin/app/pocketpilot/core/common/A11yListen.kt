@@ -23,8 +23,12 @@ object A11yListen {
     /** The timeout while a gesture or a screen wait is in progress: the same as the service shipped with. */
     const val ACTIVE_TIMEOUT_MS = 100L
 
-    /** The timeout while nothing is reading the screen. Window events are rare, so this barely matters. */
-    const val IDLE_TIMEOUT_MS = 1_000L
+    /**
+     * The timeout while nothing is reading the screen. Only window events (and clicks, while a rule listens) are
+     * asked for then, and they are rare, so a short batch costs little; a long one held back the first window
+     * event after a launch or a tap, which "app opened" rules and launch waits react to.
+     */
+    const val IDLE_TIMEOUT_MS = 100L
 
     /** Content changes while watching text are not delivered faster than this, whatever the owner's check rate. */
     const val MIN_WATCH_TIMEOUT_MS = 250L

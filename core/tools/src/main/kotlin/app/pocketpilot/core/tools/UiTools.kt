@@ -5,6 +5,7 @@ import app.pocketpilot.capability.api.screen.GlobalAction
 import app.pocketpilot.capability.api.screen.InputController
 import app.pocketpilot.capability.api.screen.Key
 import app.pocketpilot.capability.api.screen.ScreenReader
+import app.pocketpilot.capability.api.screen.ScreenSize
 import app.pocketpilot.capability.api.screen.SwipeDirection
 import app.pocketpilot.capability.api.screen.Target
 import app.pocketpilot.capability.api.screen.swipePoints
@@ -13,6 +14,8 @@ import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
 import app.pocketpilot.core.model.ToolCall
+import app.pocketpilot.core.model.ToolErrorCode
+import app.pocketpilot.core.model.ToolException
 import app.pocketpilot.core.model.ToolResult
 import app.pocketpilot.core.model.ToolSpec
 import app.pocketpilot.core.model.boolean
@@ -137,16 +140,26 @@ class UiSwipeTool(
                 }
 
                 element == null && direction != null && points.all { it == null } -> {
-                    val screen = reader.snapshot(OWN_USE).screen
+                    // One read gives both the screen size and what must stay hidden.
+                    val whole = reader.snapshot(WHOLE_SCREEN)
+                    val screen = whole.screen
                     val (fromX, fromY, toX, toY) = swipePoints(Bounds(0, 0, screen.width, screen.height), direction).toList()
-                    reader.refuseHiddenPoints(fromX to fromY, (fromX + toX) / 2 to (fromY + toY) / 2, toX to toY)
+                    whole.refuseHiddenPoints(fromX to fromY, (fromX + toX) / 2 to (fromY + toY) / 2, toX to toY)
                     input.swipe(fromX, fromY, toX, toY, duration)
                     "Swiped ${direction.name.lowercase()} across the screen."
                 }
 
                 element == null && direction == null && points.all { it != null } -> {
-                    val (fromX, fromY, toX, toY) = if (args.string("unit") == "percent") percentOfScreen(points) else points.map { it!! }
-                    reader.refuseHiddenPoints(fromX to fromY, (fromX + toX) / 2 to (fromY + toY) / 2, toX to toY)
+                    val percent = args.string("unit") == "percent"
+                    // Percent needs the screen size, so that read also gives what must stay hidden.
+                    val whole = if (percent) reader.snapshot(WHOLE_SCREEN) else null
+                    val (fromX, fromY, toX, toY) = if (whole != null) percentOfScreen(points, whole.screen) else points.map { it!! }
+                    val middle = (fromX + toX) / 2 to (fromY + toY) / 2
+                    if (whole != null) {
+                        whole.refuseHiddenPoints(fromX to fromY, middle, toX to toY)
+                    } else {
+                        reader.refuseHiddenPoints(fromX to fromY, middle, toX to toY)
+                    }
                     input.swipe(fromX, fromY, toX, toY, duration)
                     "Swiped from ($fromX, $fromY) to ($toX, $toY)."
                 }
@@ -161,13 +174,14 @@ class UiSwipeTool(
     }
 
     /** fromX, fromY, toX, toY given in percent (0 to 100) of the screen, turned into pixels. */
-    private suspend fun percentOfScreen(points: List<Int?>): List<Int> {
-        val screen = reader.snapshot(OWN_USE).screen
-        return points.mapIndexed { i, percent ->
+    private fun percentOfScreen(
+        points: List<Int?>,
+        screen: ScreenSize,
+    ): List<Int> =
+        points.mapIndexed { i, percent ->
             val size = if (i % 2 == 0) screen.width else screen.height
             minOf(percent!!.coerceIn(0, 100) * size / 100, size - 1)
         }
-    }
 }
 
 /** `ui.type_text`. */
@@ -247,21 +261,42 @@ class UiGlobalActionTool(
 
     /**
      * Back acts inside the app in front, so that app is named and the policy refuses it for a banking or password
-     * app. The other actions leave the app or open system screens, and stay the way out of one.
+     * app. The other actions leave the app or open system screens, and stay the way out of one. When the app in
+     * front cannot be read, [execute] refuses back.
      */
-    override suspend fun targetPackage(call: ToolCall): String? =
-        if (call.arguments.string("action").equals("back", ignoreCase = true)) {
-            runCatching { reader.foreground()?.packageName }.getOrNull()
-        } else {
-            null
-        }
+    override suspend fun targetPackage(call: ToolCall): String? = if (call.isBack()) reader.foreground()?.packageName else null
 
     override suspend fun execute(
         call: ToolCall,
         session: Session,
     ): ToolResult {
         val action = GlobalAction.valueOf((call.arguments.string("action") ?: invalid("action is required")).uppercase())
+        if (action == GlobalAction.BACK) refuseUnknownApp()
         input.globalAction(action)
         return afterAction(reader, "Ran ${action.name.lowercase()}.", call.arguments.boolean("returnSnapshot") ?: true)
     }
+
+    private fun ToolCall.isBack() = arguments.string("action").equals("back", ignoreCase = true)
+
+    /**
+     * Back could act in a banking or password app that policy did not get to check, so it needs the app in front.
+     * The app is read from the application windows, which stay listed under an open notification shade, so a null
+     * app does not mean the shade is down: it means no app window could be read, and back is refused then too.
+     */
+    private suspend fun refuseUnknownApp() {
+        val front =
+            try {
+                reader.foreground()
+            } catch (e: ToolException) {
+                throw unknownApp(e.recoveryHint)
+            }
+        if (front == null) throw unknownApp(null)
+    }
+
+    private fun unknownApp(hint: String?) =
+        ToolException(
+            ToolErrorCode.DENIED_BY_POLICY,
+            "PocketPilot cannot tell which app is in front, so it does not press back in it",
+            hint ?: "Use ui.global_action home to leave the app, or try again in a moment.",
+        )
 }

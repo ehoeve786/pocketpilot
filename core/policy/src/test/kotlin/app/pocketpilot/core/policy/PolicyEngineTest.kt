@@ -1,18 +1,24 @@
 package app.pocketpilot.core.policy
 
 import app.pocketpilot.core.common.Clock
+import app.pocketpilot.core.model.CapabilityId
 import app.pocketpilot.core.model.RiskTier
 import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
 import app.pocketpilot.core.model.SessionId
 import app.pocketpilot.core.model.SessionKind
+import app.pocketpilot.core.model.ToolCall
 import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.model.ToolSpec
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class PolicyEngineTest {
     private val session = Session(SessionId("01JA0000000000000000000000"), SessionKind.MCP_CLIENT, "Claude", Scope.KNOWN, 0)
@@ -132,9 +138,9 @@ class PolicyEngineTest {
         runTest {
             val engine = engine()
             val grant = spec("app.set_permission", RiskTier.SENSITIVE, Scope.APPS_CONTROL)
-            engine.before(session, grant, detail = "Grant android.permission.CAMERA for com.example")
-            engine.before(session, grant, detail = "Grant android.permission.CAMERA for com.example")
-            engine.before(session, grant, detail = "Grant android.permission.READ_SMS for com.example")
+            engine.before(session, grant) { "Grant android.permission.CAMERA for com.example" }
+            engine.before(session, grant) { "Grant android.permission.CAMERA for com.example" }
+            engine.before(session, grant) { "Grant android.permission.READ_SMS for com.example" }
             assertEquals(
                 listOf("Grant android.permission.CAMERA for com.example", "Grant android.permission.READ_SMS for com.example"),
                 asked.map { it.detail },
@@ -234,12 +240,12 @@ class PolicyEngineTest {
             val delete = spec("files.delete", RiskTier.DESTRUCTIVE, Scope.KNOWN.first())
             val own = Session(SessionId("01JA0000000000000000000003"), SessionKind.AUTOMATION, "Rule", Scope.KNOWN, 0)
             engine.preConfirm(own.id, setOf("files.delete"), destructive = true)
-            assertEquals(Decision.Allow, engine.before(own, delete, detail = "Documents/a.txt"))
+            assertEquals(Decision.Allow, engine.before(own, delete) { "Documents/a.txt" })
             assertEquals(emptyList(), asked.map { it.detail })
 
             val other = Session(SessionId("01JA0000000000000000000004"), SessionKind.AUTOMATION, "Rule", Scope.KNOWN, 0)
             engine.preConfirm(other.id, setOf("files.delete"))
-            engine.before(other, delete, detail = "Documents/a.txt")
+            engine.before(other, delete) { "Documents/a.txt" }
             assertEquals(listOf("Documents/a.txt"), asked.map { it.detail })
         }
 
@@ -250,9 +256,9 @@ class PolicyEngineTest {
             val shell = spec("shell.exec", RiskTier.SENSITIVE, Scope.SHELL_EXEC)
             val run = Session(SessionId("01JA0000000000000000000002"), SessionKind.AUTOMATION, "Rule", Scope.KNOWN, 0)
             engine.preConfirmDetails(run.id, "shell.exec", setOf("dumpsys battery"))
-            assertEquals(Decision.Allow, engine.before(run, shell, detail = "dumpsys battery"))
+            assertEquals(Decision.Allow, engine.before(run, shell) { "dumpsys battery" })
             assertEquals(emptyList(), asked, "the typed-out command is not asked again")
-            engine.before(run, shell, detail = "rm -rf /sdcard/x")
+            engine.before(run, shell) { "rm -rf /sdcard/x" }
             assertEquals(listOf("rm -rf /sdcard/x"), asked.map { it.detail })
         }
 
@@ -283,5 +289,103 @@ class PolicyEngineTest {
             whileAsking = { front = "app.pocketpilot" }
 
             assertEquals(Decision.Allow, engine().before(session, sensitiveTap))
+        }
+
+    private val notifyAct = spec("notify.act", RiskTier.SENSITIVE, Scope.NOTIFY_ACT)
+
+    private fun notifyCall(action: String) =
+        ToolCall(
+            "c1",
+            session.id,
+            "notify.act",
+            buildJsonObject {
+                put("key", "k")
+                put("action", action)
+            },
+        )
+
+    @Test
+    fun `opening a notification that brings up a denied app leaves it, dismissing one does not check the screen`() =
+        runTest {
+            var left = 0
+            val engine = engine(leave = { left++ })
+            front = "com.paypal.android.p2pmobile"
+            assertIs<Decision.Deny>(engine.after(notifyAct, notifyCall("Open")))
+            assertEquals(1, left)
+            assertEquals(Decision.Allow, engine.after(notifyAct, notifyCall("dismiss")))
+            assertEquals(1, left, "a dismiss does not send the phone home")
+        }
+
+    @Test
+    fun `every notify act action but dismiss checks the app in front afterwards`() =
+        runTest {
+            var left = 0
+            val engine = engine(leave = { left++ })
+            front = "com.paypal.android.p2pmobile"
+            assertIs<Decision.Deny>(engine.after(notifyAct, notifyCall("reply")))
+            assertIs<Decision.Deny>(engine.after(notifyAct, notifyCall("Pay now")))
+            assertEquals(2, left)
+            assertEquals(Decision.Allow, engine.after(notifyAct, notifyCall(" Dismiss ")))
+            assertEquals(2, left)
+        }
+
+    @Test
+    fun `background admin tools that only run shell commands do not count as screen work`() {
+        val stop = spec("app.stop", RiskTier.SENSITIVE, Scope.APPS_CONTROL).copy(requiredCapabilities = setOf(CapabilityId.RUN_SHELL))
+        val launch = spec("app.launch", RiskTier.INTERACT, Scope.APPS_CONTROL).copy(requiredCapabilities = setOf(CapabilityId.LAUNCH_APPS))
+        val directions =
+            spec("app.directions", RiskTier.INTERACT, Scope.APPS_CONTROL)
+                .copy(requiredCapabilities = setOf(CapabilityId.RUN_SHELL, CapabilityId.READ_UI))
+        assertFalse(stop.touchesScreen())
+        for (name in listOf(
+            "app.set_permission",
+            "app.set_appop",
+            "app.set_enabled",
+            "app.clear_data",
+            "app.set_battery_optimization",
+            "app.set_standby_bucket",
+        )) {
+            assertFalse(stop.copy(name = name).touchesScreen(), name)
+        }
+        for (name in listOf("app.start_activity", "app.send_broadcast", "app.open_url")) {
+            assertTrue(stop.copy(name = name).touchesScreen(), "$name can bring an app to the front")
+        }
+        assertTrue(launch.touchesScreen())
+        assertTrue(directions.touchesScreen())
+        assertTrue(snapshot.touchesScreen())
+        assertFalse(notifyAct.touchesScreen())
+    }
+
+    @Test
+    fun `an intent that opens a denied app is checked after it runs`() =
+        runTest {
+            var left = 0
+            front = "com.paypal.android.p2pmobile"
+            val startActivity =
+                spec(
+                    "app.start_activity",
+                    RiskTier.SENSITIVE,
+                    Scope.APPS_CONTROL,
+                ).copy(requiredCapabilities = setOf(CapabilityId.RUN_SHELL))
+            assertIs<Decision.Deny>(engine(leave = { left++ }).after(startActivity, null))
+            assertEquals(1, left)
+        }
+
+    @Test
+    fun `a shell-only admin tool runs while a denied app is in front`() =
+        runTest {
+            front = "com.paypal.android.p2pmobile"
+            val stop = spec("app.stop", RiskTier.INTERACT, Scope.APPS_CONTROL).copy(requiredCapabilities = setOf(CapabilityId.RUN_SHELL))
+            assertEquals(Decision.Allow, engine().before(session, stop))
+        }
+
+    @Test
+    fun `a remote client named like the owner does not share the owner's rate-limit window`() =
+        runTest {
+            val engine = engine(limiter = RateLimiter(1, Clock { 0 }))
+            val owner = session.copy(kind = SessionKind.AGENT_RUN, principal = "owner")
+            val client = session.copy(id = SessionId("01JA0000000000000000000002"), principal = "owner")
+            assertEquals(Decision.Allow, engine.before(client, snapshot))
+            assertEquals(Decision.Allow, engine.before(owner, snapshot))
         }
 }
