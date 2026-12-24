@@ -12,6 +12,9 @@ internal fun VersionCatalog.lib(alias: String) = findLibrary(alias).get()
 
 internal object PocketPilotSdk {
     const val MIN = 30
-    const val COMPILE = 36
+    const val COMPILE = 37
+
+    // Compose, androidx.core and HiddenApiBypass need the 37.1 platform; CI reads these two to install it.
+    const val COMPILE_MINOR = 1
     const val TARGET = 36
 }

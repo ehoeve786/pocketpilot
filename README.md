@@ -6,7 +6,7 @@ PocketPilot turns an Android phone into an MCP server that any AI client can dri
 
 ## Build
 
-Requirements: JDK 17 or newer, the Android SDK (API 36) with the NDK, and Go with `gomobile` and `gobind` on the path (the `network/gonet` module builds the Tailscale and WireGuard bindings with them).
+Requirements: JDK 17 or newer, the Android SDK (API 37.1) with the NDK, and Go with `gomobile` and `gobind` on the path (the `network/gonet` module builds the Tailscale and WireGuard bindings with them).
 
 ```sh
 ./gradlew :app:assembleDebug      # debug APK

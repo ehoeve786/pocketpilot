@@ -28,11 +28,19 @@ runs:
       shell: bash
       run: |
         version() { sed -n "s/^$1 = \"\(.*\)\"/\1/p" gradle/libs.versions.toml; }
+        # The compile platform comes from build-logic's PocketPilotSdk (COMPILE, plus COMPILE_MINOR when set).
+        sdk=build-logic/convention/src/main/kotlin/app/pocketpilot/buildlogic/ProjectExtensions.kt
+        compile=$(sed -n 's/.*const val COMPILE = \([0-9]*\).*/\1/p' "$sdk")
+        minor=$(sed -n 's/.*const val COMPILE_MINOR = \([0-9]*\).*/\1/p' "$sdk")
+        test -n "$compile" || { echo "::error::COMPILE not found in $sdk"; exit 1; }
+        platform="android-$compile${minor:+.$minor}"
         {
           echo "ndk-path=$ANDROID_HOME/ndk/$(version ndk)"
           echo "cmake-path=$ANDROID_HOME/cmake/$(version cmake)"
           echo "ndk=$(version ndk)"
           echo "cmake=$(version cmake)"
+          echo "platform=$platform"
+          echo "platform-path=$ANDROID_HOME/platforms/$platform"
         } >> "$GITHUB_OUTPUT"
         # gomobile compiles with the same pinned NDK as the native code, not whichever NDK the runner image ships.
         echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$(version ndk)" >> "$GITHUB_ENV"
@@ -49,16 +57,17 @@ runs:
     # capability/shizuku builds native code with the NDK and CMake pinned in libs.versions.toml; Gradle cannot
     # download SDK packages whose licences are not accepted, so they are accepted on every run and the packages
     # are installed here unless the runner image or the cache already has them.
-    - name: Look for the pinned NDK and CMake on the runner
+    - name: Look for the pinned NDK, CMake and compile platform on the runner
       id: sdk
       shell: bash
       env:
         NDK_PATH: ${{ steps.versions.outputs.ndk-path }}
         CMAKE_PATH: ${{ steps.versions.outputs.cmake-path }}
+        PLATFORM_PATH: ${{ steps.versions.outputs.platform-path }}
       run: |
-        if [ -d "$NDK_PATH" ] && [ -d "$CMAKE_PATH" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
+        if [ -d "$NDK_PATH" ] && [ -d "$CMAKE_PATH" ] && [ -d "$PLATFORM_PATH" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
 
-    - name: Cache the pinned NDK and CMake
+    - name: Cache the pinned NDK, CMake and compile platform
       id: sdk-cache
       if: steps.sdk.outputs.present != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -66,19 +75,21 @@ runs:
         path: |
           ${{ steps.versions.outputs.ndk-path }}
           ${{ steps.versions.outputs.cmake-path }}
-        key: android-sdk-${{ runner.os }}-ndk-${{ steps.versions.outputs.ndk }}-cmake-${{ steps.versions.outputs.cmake }}
+          ${{ steps.versions.outputs.platform-path }}
+        key: android-sdk-${{ runner.os }}-ndk-${{ steps.versions.outputs.ndk }}-cmake-${{ steps.versions.outputs.cmake }}-${{ steps.versions.outputs.platform }}
 
     - name: Accept the SDK licences and install what is missing
       shell: bash
       env:
         NDK_VERSION: ${{ steps.versions.outputs.ndk }}
         CMAKE_VERSION: ${{ steps.versions.outputs.cmake }}
+        COMPILE_PLATFORM: ${{ steps.versions.outputs.platform }}
         INSTALLED: ${{ steps.sdk.outputs.present == 'true' || steps.sdk-cache.outputs.cache-hit == 'true' }}
       run: |
         sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
         yes | "$sdkmanager" --licenses > /dev/null || true
         if [ "$INSTALLED" != true ]; then
-          "$sdkmanager" --install "ndk;$NDK_VERSION" "cmake;$CMAKE_VERSION" > /dev/null
+          "$sdkmanager" --install "ndk;$NDK_VERSION" "cmake;$CMAKE_VERSION" "platforms;$COMPILE_PLATFORM" > /dev/null
         fi
 
     - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
