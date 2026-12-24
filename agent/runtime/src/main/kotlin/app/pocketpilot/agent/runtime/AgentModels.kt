@@ -39,8 +39,8 @@ class RunModel(
     val estimateCost: (inputTokens: Long, outputTokens: Long) -> Double? = { _, _ -> null },
     val maxOutputTokens: Int = 4096,
     /**
-     * The owner's next model, used for the rest of the run when every key of this one is rate limited,
-     * out of credit or refused. Models that call tools differently are skipped.
+     * The owner's next model, used for the rest of the turn when every key of this one is rate limited, out of
+     * credit or refused, or it keeps failing after retries. Models that call tools differently are skipped.
      */
     val fallback: RunModel? = null,
     /** How the transcript names this model, such as the profile's name. */

@@ -270,6 +270,39 @@ class OpenAiProviderTest {
         }
 
     @Test
+    fun namelessToolCallIsDroppedWithANoteAndNoError() =
+        runTest {
+            val reply =
+                """
+                {"choices":[{"message":{"role":"assistant","content":"Tapping.","tool_calls":[
+                {"id":"call_x","type":"function","function":{"name":"tap","arguments":"{}"}},
+                {"id":"call_y","type":"function","function":{"arguments":"{}"}}]},
+                "finish_reason":"tool_calls"}]}
+                """.trimIndent()
+            val events = provider { ok(reply) }.stream(simpleRequest()).toList()
+            assertTrue(events.none { it is ModelEvent.Error })
+            assertEquals(listOf("tap"), events.filterIsInstance<ModelEvent.ToolCall>().map { it.name })
+            assertEquals(1, events.filterIsInstance<ModelEvent.Notice>().size)
+            assertEquals(StopReason.TOOL_USE, events.filterIsInstance<ModelEvent.Stop>().single().reason)
+        }
+
+    @Test
+    fun replyWhoseToolCallsAreAllNamelessIsARetryableError() =
+        runTest {
+            val reply =
+                """
+                {"choices":[{"message":{"role":"assistant","content":"Tapping.","tool_calls":[
+                {"id":"call_y","type":"function","function":{"arguments":"{}"}},
+                {"id":"call_z","type":"function","function":{"name":"","arguments":"{}"}}]},
+                "finish_reason":"tool_calls"}]}
+                """.trimIndent()
+            val events = provider { ok(reply) }.stream(simpleRequest()).toList()
+            val error = events.single() as ModelEvent.Error
+            assertEquals(ModelErrorCode.SERVER, error.code)
+            assertTrue(error.retryable)
+        }
+
+    @Test
     fun listsModels() =
         runTest {
             val models = provider { ok("""{"object":"list","data":[{"id":"gpt-4.1-mini"},{"id":"gpt-4.1"}]}""") }.listModels()

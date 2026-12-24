@@ -8,8 +8,8 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ModelRegistryTest {
-    private val ollamaQwen = ModelDescriptor("openai-compatible:ollama", "qwen2.5:7b", contextTokens = 32768)
-    private val lmStudioQwen = ModelDescriptor("openai-compatible:lmstudio", "qwen2.5:7b", contextTokens = 16384)
+    private val ollamaQwen = ModelDescriptor("openai-compatible:ollama", "qwen2.5:7b", notes = "Ollama")
+    private val lmStudioQwen = ModelDescriptor("openai-compatible:lmstudio", "qwen2.5:7b", notes = "LM Studio")
     private val gemma = ModelDescriptor("openai-compatible:ollama", "gemma3", ToolSupport.JSON_FALLBACK, vision = true)
     private val registry = ModelRegistry(listOf(ollamaQwen, lmStudioQwen, gemma))
 
@@ -47,7 +47,7 @@ class ModelRegistryTest {
         assertEquals("gpt-unknown", described.model)
         assertEquals(ToolSupport.NATIVE, described.tools)
         assertFalse(described.vision)
-        assertEquals(8192, described.contextTokens)
+        assertEquals(2048, described.maxOutputTokens)
     }
 
     @Test

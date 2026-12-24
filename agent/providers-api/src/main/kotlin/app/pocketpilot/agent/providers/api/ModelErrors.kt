@@ -1,5 +1,9 @@
 package app.pocketpilot.agent.providers.api
 
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.plugins.HttpRequestTimeoutException
+import java.net.SocketTimeoutException
+
 /** Maps a provider's HTTP failure to a [ModelEvent.Error], the same way for every adapter. */
 object ModelErrors {
     private val CONTEXT_HINTS =
@@ -46,8 +50,23 @@ object ModelErrors {
         return ModelEvent.Error(code, message, retryAfterMs.takeIf { code == ModelErrorCode.RATE_LIMIT })
     }
 
-    fun network(e: Throwable): ModelEvent.Error =
-        ModelEvent.Error(ModelErrorCode.NETWORK, e.message ?: e::class.simpleName ?: "network error")
+    /**
+     * A request that failed without a reply. A request or read timeout is [ModelErrorCode.TIMEOUT], since the provider
+     * may have done (and billed) the work; a failed connect, a DNS failure or a reset connection is
+     * [ModelErrorCode.NETWORK].
+     */
+    fun network(e: Throwable): ModelEvent.Error {
+        val code = if (timedOut(e)) ModelErrorCode.TIMEOUT else ModelErrorCode.NETWORK
+        return ModelEvent.Error(code, e.message ?: e::class.simpleName ?: "network error")
+    }
+
+    private fun timedOut(e: Throwable): Boolean {
+        val chain = generateSequence(e) { it.cause }.take(MAX_CAUSES).toList()
+        // A connect timeout never reached the provider, so it is a failed connection, whatever it wraps.
+        if (chain.any { it is ConnectTimeoutException }) return false
+        return chain.any { it is HttpRequestTimeoutException || it is SocketTimeoutException }
+    }
 
     private const val MAX_MESSAGE = 200
+    private const val MAX_CAUSES = 8
 }

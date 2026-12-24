@@ -49,7 +49,7 @@ object TextAsk {
 
                         is ModelEvent.Usage -> {
                             current
-                                .estimateCost(event.inputTokens.toLong(), event.outputTokens.toLong())
+                                .estimateCost(event.billedInputTokens, event.outputTokens.toLong())
                                 ?.let { cost = (cost ?: 0.0) + it }
                         }
 

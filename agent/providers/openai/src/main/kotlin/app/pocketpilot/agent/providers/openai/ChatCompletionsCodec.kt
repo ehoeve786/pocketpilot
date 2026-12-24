@@ -10,6 +10,8 @@ import app.pocketpilot.agent.providers.api.Part
 import app.pocketpilot.agent.providers.api.Role
 import app.pocketpilot.agent.providers.api.StopReason
 import app.pocketpilot.agent.providers.api.ToolChoice
+import app.pocketpilot.agent.providers.api.Wire.int
+import app.pocketpilot.agent.providers.api.Wire.string
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -85,10 +87,20 @@ object ChatCompletionsCodec {
             return listOf(ModelErrors.fromHttp(status, error.toString()))
         }
         val message = choice["message"] as? JsonObject ?: return listOf(malformed(body))
+        // A call without a name cannot run. Beside valid calls it is dropped with a note, since a reply holds either its
+        // output or one error and an error would discard the valid calls. When every call is nameless, the reply would
+        // read as a final answer or an empty one, so it is a server error the runner asks again for.
+        val calls = (message["tool_calls"] as? JsonArray).orEmpty()
+        val toolCalls = calls.mapNotNull { decodeToolCall(it, newToolCallId) }
+        if (calls.isNotEmpty() && toolCalls.isEmpty()) {
+            return listOf(ModelEvent.Error(ModelErrorCode.SERVER, "The model asked for ${calls.size} tool call(s) without a name"))
+        }
         val events = mutableListOf<ModelEvent>()
         decodeContent(message["content"]).takeIf { it.isNotEmpty() }?.let { events += ModelEvent.TextDelta(it) }
-        // A call without a name cannot run; it is reported rather than dropped, so the run does not end as if nothing was asked.
-        val toolCalls = (message["tool_calls"] as? JsonArray).orEmpty().map { decodeToolCall(it, newToolCallId) }
+        if (toolCalls.size < calls.size) {
+            events +=
+                ModelEvent.Notice("The model asked for ${calls.size - toolCalls.size} tool call(s) without a name, which were ignored")
+        }
         events += toolCalls
         (root["usage"] as? JsonObject)?.let { usage ->
             events +=
@@ -97,7 +109,7 @@ object ChatCompletionsCodec {
                     outputTokens = usage.int("completion_tokens"),
                 )
         }
-        events += ModelEvent.Stop(stopReason(choice.string("finish_reason"), toolCalls.any { it is ModelEvent.ToolCall }))
+        events += ModelEvent.Stop(stopReason(choice.string("finish_reason"), toolCalls.isNotEmpty()))
         return events
     }
 
@@ -246,13 +258,10 @@ object ChatCompletionsCodec {
     private fun decodeToolCall(
         element: JsonElement,
         newToolCallId: () -> String,
-    ): ModelEvent {
-        val call = element as? JsonObject
-        val function = call?.get("function") as? JsonObject
-        val name = function?.string("name")
-        if (call == null || function == null || name == null) {
-            return ModelEvent.Error(ModelErrorCode.SERVER, "The model asked for a tool without a name")
-        }
+    ): ModelEvent.ToolCall? {
+        val call = element as? JsonObject ?: return null
+        val function = call["function"] as? JsonObject ?: return null
+        val name = function.string("name")?.takeIf { it.isNotBlank() } ?: return null
         // Arguments are a JSON string; a few servers send the object itself.
         val args =
             when (val arguments = function["arguments"]) {
@@ -277,10 +286,6 @@ object ChatCompletionsCodec {
         }
 
     private fun malformed(body: String) = ModelEvent.Error(ModelErrorCode.SERVER, "Unexpected reply: ${body.take(MAX_MESSAGE)}")
-
-    private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
-
-    private fun JsonObject.int(key: String): Int = (this[key] as? JsonPrimitive)?.intOrNull ?: 0
 
     private const val SERVER_ERROR_STATUS = 500
     private const val MAX_MESSAGE = 200
