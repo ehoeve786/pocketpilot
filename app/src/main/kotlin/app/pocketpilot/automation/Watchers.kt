@@ -42,11 +42,22 @@ class PlaceWatcher(
 
     val permitted: Boolean get() = granted(Manifest.permission.ACCESS_FINE_LOCATION)
 
+    /**
+     * The places with an alert, read from the saved set at the first [watch] of each process. Alerts do not survive a
+     * reboot, so that first watch sets every alert again; later ones add only new places, unless [readd] asks to set
+     * every alert again (Android drops them when location is turned off).
+     */
+    private var current: Set<String>? = null
+
     /** Sets an alert for every place in [places] and removes the rest. */
     @Synchronized
-    fun watch(places: Collection<Place>) {
+    fun watch(
+        places: Collection<Place>,
+        readd: Boolean = false,
+    ) {
         val wanted = places.associateBy { it.key }
-        val old = prefs.getStringSet(KEY, emptySet()).orEmpty()
+        val known = current.takeUnless { readd }
+        val old = known ?: prefs.getStringSet(KEY, emptySet()).orEmpty()
         (old - wanted.keys).forEach { alerts.remove(it, alert(it)) }
         val set =
             if (!permitted) {
@@ -54,6 +65,7 @@ class PlaceWatcher(
             } else {
                 wanted
                     .filter { (key, place) ->
+                        if (known != null && key in known) return@filter true
                         try {
                             alerts.add(key, place, alert(key))
                             true
@@ -62,7 +74,8 @@ class PlaceWatcher(
                         }
                     }.keys
             }
-        prefs.edit().putStringSet(KEY, set).apply()
+        current = set
+        if (set != old) prefs.edit().putStringSet(KEY, set).apply()
     }
 
     /** "latitude,longitude" of the newest location any provider has, or null. */

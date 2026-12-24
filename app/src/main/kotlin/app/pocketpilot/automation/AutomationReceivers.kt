@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
+import android.os.Bundle
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import app.pocketpilot.R
@@ -85,9 +86,7 @@ class AutomationEventReceiver : BroadcastReceiver() {
         intent: Intent,
     ) {
         if (intent.action != ACTION_EVENT) return
-        // Another app's bundle can hold classes this app does not have; reading it then throws, which would crash
-        // the whole process. size() reads it here, where that can be caught.
-        val extras = runCatching { intent.extras?.apply { size() } }.getOrNull() ?: return
+        val extras = intent.safeExtras().getOrNull() ?: return
         if (!EventKey.matches(EventKey.get(context.secretStore()), extras.getString(KEY_EXTRA))) return
         val event = extras.getString("event")?.takeIf { it.isNotBlank() } ?: return
         val data =
@@ -107,6 +106,12 @@ class AutomationEventReceiver : BroadcastReceiver() {
         const val MAX_VALUE = 2_000
     }
 }
+
+/**
+ * The extras of a broadcast another app sent, read now. Its bundle can hold classes this app does not have; reading
+ * it then throws, which would crash the whole process later, so the failure comes back here where it can be handled.
+ */
+internal fun Intent.safeExtras(): Result<Bundle?> = runCatching { extras?.apply { size() } }
 
 /** A Quick Settings tile that fires the "Quick Settings tile" trigger for its slot, labelled with its rule. */
 abstract class RuleTileService(

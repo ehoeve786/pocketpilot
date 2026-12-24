@@ -25,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -145,14 +146,16 @@ internal fun HomeTab(
     wide: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val now by rememberNow()
+    // Read only by the parts that show times, so the clock's tick does not recompose the whole tab.
+    val now = rememberNow()
     var filter by rememberSaveable { mutableStateOf(LogFilter.ALL) }
     var opened by remember { mutableStateOf<AuditEvent?>(null) }
     val events =
-        state.auditEvents
-            .take(LIVE_LOG_SIZE)
-            .filteredBy(filter, state.tiers)
-    val status = mcpStatus(state, now)
+        remember(state.auditEvents, filter, state.tiers) {
+            state.auditEvents
+                .take(LIVE_LOG_SIZE)
+                .filteredBy(filter, state.tiers)
+        }
     if (wide) {
         Row(modifier.fillMaxSize()) {
             Column(
@@ -163,7 +166,7 @@ internal fun HomeTab(
                         .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                StatusColumn(state, actions, status, now)
+                StatusColumn(state, actions, now)
             }
             LazyColumn(
                 modifier = Modifier.weight(1f),
@@ -182,7 +185,7 @@ internal fun HomeTab(
                     modifier = Modifier.padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    StatusColumn(state, actions, status, now)
+                    StatusColumn(state, actions, now)
                 }
             }
             // The same log is under Activity, so a phone's Home stops at the status cards.
@@ -195,16 +198,9 @@ internal fun HomeTab(
 private fun StatusColumn(
     state: HomeTabState,
     actions: HomeTabActions,
-    status: McpStatus,
-    now: Long,
+    now: State<Long>,
 ) {
-    val clipboard = LocalClipboardManager.current
-    McpLiveStatusHeader(
-        status = status,
-        onServerChange = { on -> if (on) actions.onStart() else actions.onStop() },
-        onCopyEndpoint = { clipboard.setText(AnnotatedString(status.endpoint)) },
-        onClientClick = { actions.onOpenSettings() },
-    )
+    LiveStatusHeader(state, actions, now)
     state.crashReport?.let { CrashCard(it, actions.onDismissCrash) }
     if (state.clientsStopped) StoppedCard(actions.onAllowClients)
     NeedsYou(state.approvals, doctorProblems(state.setupSteps, state.shizukuState), actions)
@@ -217,8 +213,8 @@ private fun StatusColumn(
             modifier = Modifier.fillMaxWidth(),
         )
         BentoPair(
-            start = { tile -> ProviderHealthCard(providerRows(state.providers, now), onManage = actions.onManageModels, modifier = tile) },
-            end = { tile -> TelemetryCard(telemetryItems(state, now), modifier = tile) },
+            start = { tile -> ProviderTile(state, actions, now, tile) },
+            end = { tile -> TelemetryTile(state, now, tile) },
             startWeight = 1f,
         )
     } else {
@@ -234,14 +230,52 @@ private fun StatusColumn(
             },
             end = { tile ->
                 Column(tile, verticalArrangement = Arrangement.spacedBy(BentoGap)) {
-                    ProviderHealthCard(providerRows(state.providers, now), onManage = actions.onManageModels)
-                    TelemetryCard(telemetryItems(state, now))
+                    ProviderTile(state, actions, now)
+                    TelemetryTile(state, now)
                 }
             },
         )
     }
     // Once an app has connected, the command is only needed again from Settings, under Doctor.
     if (state.clients.isEmpty()) ConnectCard(state.serverState, state.token)
+}
+
+/** The status header; it reads the clock itself, so only it recomposes as the clock ticks. */
+@Composable
+private fun LiveStatusHeader(
+    state: HomeTabState,
+    actions: HomeTabActions,
+    now: State<Long>,
+) {
+    val clipboard = LocalClipboardManager.current
+    val status = mcpStatus(state, now.value)
+    McpLiveStatusHeader(
+        status = status,
+        onServerChange = { on -> if (on) actions.onStart() else actions.onStop() },
+        onCopyEndpoint = { clipboard.setText(AnnotatedString(status.endpoint)) },
+        onClientClick = { actions.onOpenSettings() },
+    )
+}
+
+/** The model providers tile; it reads the clock itself, for the time until a rate limit ends. */
+@Composable
+private fun ProviderTile(
+    state: HomeTabState,
+    actions: HomeTabActions,
+    now: State<Long>,
+    modifier: Modifier = Modifier,
+) {
+    ProviderHealthCard(providerRows(state.providers, now.value), onManage = actions.onManageModels, modifier = modifier)
+}
+
+/** The readings tile; it reads the clock itself, for the calls in the last hour. */
+@Composable
+private fun TelemetryTile(
+    state: HomeTabState,
+    now: State<Long>,
+    modifier: Modifier = Modifier,
+) {
+    TelemetryCard(telemetryItems(state, now.value), modifier = modifier)
 }
 
 /** Pending approvals and Doctor problems; hidden when nothing waits. */
@@ -329,7 +363,7 @@ private fun ApprovalRow(
 private fun LazyListScope.liveLog(
     events: List<AuditEvent>,
     tiers: Map<String, RiskTier>,
-    now: Long,
+    now: State<Long>,
     filter: LogFilter,
     onFilterChange: (LogFilter) -> Unit,
     onOpen: (AuditEvent) -> Unit,
@@ -354,7 +388,7 @@ private fun LazyListScope.liveLog(
         }
     }
     items(events, key = { it.id }) { event ->
-        AuditRow(event, tiers[event.tool], now, onClick = { onOpen(event) })
+        AuditRow(event, tiers[event.tool], now.value, onClick = { onOpen(event) })
     }
 }
 

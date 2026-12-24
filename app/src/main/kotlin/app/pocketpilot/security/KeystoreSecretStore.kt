@@ -24,6 +24,9 @@ class KeystoreSecretStore(
     private val dir = File(directory, "secrets").apply { mkdirs() }
     private val lostNames = HashSet<String>()
 
+    /** The wrapping key, loaded from the Keystore once. */
+    private var wrapKey: SecretKey? = null
+
     @Synchronized
     override fun get(name: String): String? {
         val blob = runCatching { file(name).readBytes() }.getOrNull() ?: return null
@@ -66,7 +69,9 @@ class KeystoreSecretStore(
         return File(dir, name)
     }
 
-    private fun key(): SecretKey {
+    private fun key(): SecretKey = wrapKey ?: loadKey().also { wrapKey = it }
+
+    private fun loadKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)

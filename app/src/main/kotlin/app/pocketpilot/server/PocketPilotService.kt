@@ -46,8 +46,10 @@ class PocketPilotService : Service() {
 
     @Inject lateinit var automations: AutomationRuntime
 
+    @Inject lateinit var appScope: CoroutineScope
+
     // One at a time, in order, so a Stop's server.stop() always finishes before a later Start's server.start().
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val scope = CoroutineScope(SupervisorJob() + serverDispatcher)
 
     /**
      * A link that stays down is read less and less often. When the phone gets a network again it can come up, so the
@@ -110,8 +112,11 @@ class PocketPilotService : Service() {
     override fun onDestroy() {
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkBack) }
         pauseNetworks()
-        server.stop()
         scope.cancel()
+        // Stopping can take seconds, so it runs off the main thread, outliving this instance but still in order with
+        // a new instance's Start.
+        val http = server
+        appScope.launch(serverDispatcher) { http.stop() }
         super.onDestroy()
     }
 
@@ -168,6 +173,9 @@ class PocketPilotService : Service() {
         private const val CHANNEL_ID = "server"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "app.pocketpilot.action.STOP_SERVER"
+
+        /** Shared by every instance of the service, so a destroyed one's stop cannot overtake the next one's start. */
+        private val serverDispatcher = Dispatchers.IO.limitedParallelism(1)
 
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, PocketPilotService::class.java))
