@@ -53,8 +53,8 @@ interface IPocketPilotPrivileged {
 
     void clearPackageData(String packageName) = 20;
 
-    // shell.exec: `sh -c command`. Returns exit code, stdout and stderr separated by NUL characters;
-    // the exit code is -1 when the command timed out.
+    // shell.exec: `sh -c command`. Returns the exit code, stdout and stderr as ShellReply encodes them
+    // (stdout's length comes first, so output may hold any character); the exit code is -1 when the command timed out.
     String runShell(String command, long timeoutMs) = 21;
 
     // adb.query and adb.logs: a read-only command AdbQuery allows, run as argv without a shell. Only

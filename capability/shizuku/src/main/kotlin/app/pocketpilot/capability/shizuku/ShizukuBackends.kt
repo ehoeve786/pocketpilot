@@ -376,7 +376,9 @@ class ShizukuAppController(
         packageName: String?,
     ) {
         // The same scheme limit as the package backend: an intent: URL would start any component.
-        if (Uri.parse(url).scheme.orEmpty() !in OPEN_URL_SCHEMES) {
+        // Schemes are case-insensitive, as the service's check is.
+        val scheme = Uri.parse(url).scheme.orEmpty()
+        if (scheme.lowercase() !in OPEN_URL_SCHEMES) {
             throw ToolException(
                 ToolErrorCode.INVALID_ARGUMENTS,
                 "Only http, https, mailto and tel links can be opened",

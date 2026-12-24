@@ -2,9 +2,11 @@ package app.pocketpilot.capability.shizuku.adb
 
 import android.annotation.SuppressLint
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import java.io.File
 import java.net.Socket
+import java.security.GeneralSecurityException
 import java.security.Key
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
@@ -12,12 +14,14 @@ import java.security.KeyStore
 import java.security.Principal
 import java.security.PrivateKey
 import java.security.SecureRandom
+import java.security.UnrecoverableKeyException
 import java.security.cert.X509Certificate
 import java.security.interfaces.RSAPrivateKey
 import java.security.interfaces.RSAPublicKey
 import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.RSAKeyGenParameterSpec
 import java.security.spec.RSAPublicKeySpec
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.spec.GCMParameterSpec
@@ -84,7 +88,7 @@ class AdbKey(
         }
 
     private fun loadOrCreate(): RSAPrivateKey {
-        val stored = runCatching { if (file.exists()) decrypt(file.readBytes()) else null }.getOrNull()
+        val stored = readStored()
         if (stored != null) {
             runCatching { KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(stored)) as RSAPrivateKey }
                 .getOrNull()
@@ -101,6 +105,31 @@ class AdbKey(
         return key
     }
 
+    /** The saved key's bytes; null when there is none or it can never be decrypted again. */
+    private fun readStored(): ByteArray? {
+        if (!file.exists()) return null
+        return try {
+            decrypt(file.readBytes())
+        } catch (e: GeneralSecurityException) {
+            // Only a key that is gone for good is replaced; any other error (the Keystore not ready yet at boot)
+            // is passed on, so the next start tries again and the pairing is kept. If it lasts, forgetting the pairing
+            // deletes the file, and pairing again makes a fresh key.
+            if (!keyLost(e)) throw e
+            null
+        }
+    }
+
+    /**
+     * True when the stored key can never be decrypted: the file was damaged or the wrapping key was replaced or lost
+     * (the tag does not match; a missing alias gets a new wrapping key, so it shows up here too), or the Keystore says
+     * the wrapping key is gone. Keystore failures it reports as IllegalBlockSizeException or ProviderException can be
+     * brief, so they are not.
+     */
+    private fun keyLost(e: GeneralSecurityException): Boolean =
+        e is AEADBadTagException ||
+            e is KeyPermanentlyInvalidatedException ||
+            e is UnrecoverableKeyException
+
     private fun encrypt(plain: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(AES_GCM)
         cipher.init(Cipher.ENCRYPT_MODE, wrappingKey())
@@ -109,6 +138,8 @@ class AdbKey(
     }
 
     private fun decrypt(stored: ByteArray): ByteArray {
+        // Shorter than the IV and the tag: damaged, as a bad tag would say.
+        if (stored.size < IV_BYTES + TAG_BITS / 8) throw AEADBadTagException("The stored adb key is truncated")
         val cipher = Cipher.getInstance(AES_GCM)
         cipher.init(Cipher.DECRYPT_MODE, wrappingKey(), GCMParameterSpec(TAG_BITS, stored, 0, IV_BYTES))
         cipher.updateAAD(AAD)

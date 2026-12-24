@@ -73,6 +73,9 @@ class ShizukuConnection(
     /** Disconnects in a row, which lengthen the wait before the next bind. */
     private var disconnects = 0
 
+    /** True after [attach] unbinds Shizuku's copy on purpose, so its disconnect is not counted as a failure. */
+    private var plannedUnbind = false
+
     private val handler = Handler(Looper.getMainLooper())
 
     private val connectTimeout =
@@ -102,6 +105,7 @@ class ShizukuConnection(
                 service = IPocketPilotPrivileged.Stub.asInterface(binder)
                 binding = false
                 disconnects = 0
+                plannedUnbind = false
                 shizukuState = ShizukuState.CONNECTED
                 publish()
             }
@@ -109,6 +113,12 @@ class ShizukuConnection(
             override fun onServiceDisconnected(name: ComponentName) {
                 service = null
                 binding = false
+                if (plannedUnbind) {
+                    // attach let it go; refresh binds again if the built-in process goes away.
+                    plannedUnbind = false
+                    publish()
+                    return
+                }
                 disconnects++
                 shizukuState = ShizukuState.CONNECTING
                 publish()
@@ -150,6 +160,16 @@ class ShizukuConnection(
             }.isSuccess
         if (!linked) return
         direct = candidate
+        // The built-in process serves calls now, so a Shizuku copy bound earlier is stopped rather than kept running
+        // beside it; refresh binds it again if the built-in process goes away.
+        if (service != null || binding) {
+            handler.removeCallbacks(connectTimeout)
+            service = null
+            binding = false
+            plannedUnbind = true
+            // Not removed: calls still in flight finish, and the service ends once nothing is bound to it.
+            runCatching { if (Shizuku.pingBinder()) Shizuku.unbindUserService(args, connection, false) }
+        }
         publish()
     }
 

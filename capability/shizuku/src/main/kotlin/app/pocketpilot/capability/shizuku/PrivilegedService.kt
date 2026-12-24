@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Binder
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
+import android.system.Os
+import android.system.OsConstants
 import app.pocketpilot.capability.api.apps.AppAdminArgs
 import app.pocketpilot.capability.api.apps.IntentArgs
 import app.pocketpilot.capability.api.settings.SettingKey
@@ -13,9 +15,14 @@ import app.pocketpilot.capability.api.shell.ShellReply
 import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
+import java.lang.reflect.Field
 import java.nio.file.Files
+import java.util.Collections
 import java.util.UUID
+import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.system.exitProcess
 
@@ -76,22 +83,14 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
 
     override fun text(text: String) {
         require(text.length <= MAX_TEXT && text.all { it.code in 0x20..0x7e }) { "Only printable ASCII can be typed through Shizuku" }
-        // `input text` reads %s as a space and cannot take a literal space. A "%s" that is meant as written is typed
-        // as its two characters, one call each, so the command never sees them together.
-        text.split("%s").forEachIndexed { index, piece ->
-            if (index > 0) {
-                run("input", "text", "%")
-                run("input", "text", "s")
-            }
-            if (piece.isNotEmpty()) run("input", "text", piece.replace(" ", "%s"))
-        }
+        InputText.chunks(text).forEach { run("input", "text", it) }
     }
 
     override fun captureScreen(): ParcelFileDescriptor {
-        val process = ProcessBuilder("screencap").start()
+        val process = spawn(listOf("screencap"), mergeErrors = false)
         // A screenshot that hangs must not hold its pipe open forever.
         thread(name = "pp-capture-timeout") {
-            if (!process.waitFor(COMMAND_TIMEOUT_S, TimeUnit.SECONDS)) process.destroyForcibly()
+            if (!process.waitFor(COMMAND_TIMEOUT_S, TimeUnit.SECONDS)) kill(process)
         }
         return pipe(process)
     }
@@ -110,14 +109,50 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
     }
 
     override fun foregroundActivity(): String {
-        val output = run("dumpsys", "activity", "activities")
-        return ForegroundParser.parse(output).orEmpty()
+        // The resumed activity is near the top of the dump, so reading stops there and dumpsys is stopped.
+        val process = spawn(listOf("dumpsys", "activity", "activities"))
+        process.outputStream.close()
+        thread(name = "pp-dumpsys-timeout") {
+            if (!process.waitFor(COMMAND_TIMEOUT_S, TimeUnit.SECONDS)) kill(process)
+        }
+        try {
+            return process.inputStream
+                .bufferedReader()
+                .useLines { lines -> lines.firstNotNullOfOrNull(ForegroundParser::parse) }
+                .orEmpty()
+        } catch (e: IOException) {
+            // Only runtime exceptions cross the binder; any other one would end this process.
+            throw IllegalStateException("dumpsys failed: ${e.message}", e)
+        } finally {
+            kill(process)
+        }
     }
 
     override fun launchPackage(packageName: String) {
         require(PACKAGE.matches(packageName)) { "Not a package name" }
-        run("monkey", "-p", packageName, "-c", "android.intent.category.LAUNCHER", "1")
+        // am starts the launcher activity as the home screen would (NEW_TASK | RESET_TASK_IF_NEEDED), without the extra
+        // Java process monkey needs. monkey stays the fallback for an app whose launcher activity cannot be resolved.
+        val component =
+            launchers[packageName] ?: runCatching {
+                run("cmd", "package", "resolve-activity", "--brief", "-a", MAIN, "-c", LAUNCHER, packageName)
+                    .lineSequence()
+                    .map(String::trim)
+                    .lastOrNull(String::isNotEmpty)
+                    ?.takeIf { it.startsWith("$packageName/") && COMPONENT.matches(it) }
+            }.getOrNull()
+        if (component != null) {
+            val output = runCatching { run("am", "start", "-n", component, "-a", MAIN, "-c", LAUNCHER, "-f", LAUNCH_FLAGS) }
+            if (output.getOrNull()?.lineSequence()?.none { it.trimStart().startsWith("Error") } == true) {
+                launchers[packageName] = component
+                return
+            }
+            launchers.remove(packageName)
+        }
+        run("monkey", "-p", packageName, "-c", LAUNCHER, "1")
     }
+
+    /** The launcher activity of each package started so far; an entry is dropped when am cannot start it. */
+    private val launchers = ConcurrentHashMap<String, String>()
 
     override fun openUrl(
         url: String,
@@ -201,7 +236,7 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
         timeoutMs: Long,
     ): String {
         require(command.isNotBlank() && command.length <= MAX_COMMAND) { "The command must be 1 to $MAX_COMMAND characters" }
-        return execute(ProcessBuilder("sh", "-c", command), "", timeoutMs, keepEnd = false)
+        return execute(listOf("sh", "-c", command), "", timeoutMs, keepEnd = false)
     }
 
     override fun runReadOnly(
@@ -214,7 +249,7 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
         require(filter.length <= MAX_FILTER) { "The filter may be at most $MAX_FILTER characters" }
         // Logs and crash reports are newest last, so long output keeps its end.
         val keepEnd = words[0] == "logcat" || words.getOrNull(1) == "dropbox"
-        return execute(ProcessBuilder(words), filter, timeoutMs, keepEnd)
+        return execute(words, filter, timeoutMs, keepEnd)
     }
 
     override fun setDozeExempt(
@@ -248,45 +283,57 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
     }
 
     /**
-     * Runs [builder] until it ends or [timeoutMs] passes. Returns exit code, stdout and stderr separated
-     * by NUL characters; the exit code is -1 on timeout. Stdout keeps only lines containing [filter], and
-     * its end rather than its start when [keepEnd] and it is too long.
+     * Runs [argv] until it ends or [timeoutMs] passes, then returns what [ShellReply] encodes; the exit code is -1
+     * on timeout. Stdout keeps only lines containing [filter], and its end rather than its start when [keepEnd] and
+     * it is too long (see [ShellOutputCollector]).
      */
     private fun execute(
-        builder: ProcessBuilder,
+        argv: List<String>,
         filter: String,
         timeoutMs: Long,
         keepEnd: Boolean,
     ): String {
-        val process = builder.start()
+        val process = spawn(argv, mergeErrors = false, group = true)
         process.outputStream.close()
-        val stdout = StringBuilder()
+        val stdout = ShellOutputCollector(filter, keepEnd, MAX_SHELL_OUTPUT)
         var stderr = ""
+        // The pipes are closed below: after a timeout, or because a child (`cmd &`) kept them open after sh ended.
         val out =
-            thread(name = "pp-shell-out") {
-                process.inputStream.bufferedReader().useLines { lines ->
-                    lines.forEach { line ->
-                        if (filter.isEmpty() || line.contains(filter, ignoreCase = true)) {
-                            synchronized(stdout) {
-                                if (keepEnd || stdout.length < MAX_SHELL_OUTPUT) stdout.append(line).append('\n')
-                                if (keepEnd && stdout.length > 2 * MAX_SHELL_OUTPUT) stdout.delete(0, stdout.length - MAX_SHELL_OUTPUT)
-                            }
+            pipeThread("pp-shell-out") {
+                try {
+                    process.inputStream.reader().use { reader ->
+                        val buffer = CharArray(READ_CHUNK)
+                        while (true) {
+                            val n = reader.read(buffer)
+                            if (n < 0) break
+                            stdout.feed(buffer, n)
                         }
                     }
+                } finally {
+                    // The last line counts even when the pipe was closed under the reader.
+                    stdout.finish()
                 }
             }
-        val err = thread(name = "pp-shell-err") { stderr = process.errorStream.bufferedReader().use { it.readCapped(MAX_SHELL_OUTPUT) } }
+        val err = pipeThread("pp-shell-err") { stderr = process.errorStream.bufferedReader().use { it.readCapped(MAX_SHELL_OUTPUT) } }
         val finished = process.waitFor(timeoutMs.coerceIn(1_000, MAX_SHELL_MS), TimeUnit.MILLISECONDS)
-        if (!finished) process.destroyForcibly()
-        out.join(STREAM_JOIN_MS)
-        err.join(STREAM_JOIN_MS)
+        // On timeout the group is killed but the pipes stay open for a moment, so output already written is read to EOF.
+        if (!finished) signal(process)
+        val drainMs = if (finished) STREAM_JOIN_MS else DRAIN_MS
+        out.join(drainMs)
+        err.join(drainMs)
+        // A background child (`cmd &`, or one that left the group) can hold the pipes open; closing them ends the
+        // readers, which are given a moment more to finish the last line.
+        if (out.isAlive || err.isAlive) {
+            closeStreams(process)
+            out.join(DRAIN_MS)
+            err.join(DRAIN_MS)
+        }
         val exit = if (finished) process.exitValue() else -1
-        val text =
-            synchronized(
-                stdout,
-            ) { stdout.toString() }.let { if (keepEnd) it.takeLast(MAX_SHELL_OUTPUT) else it.take(MAX_SHELL_OUTPUT) }
-        return ShellReply.encode(exit, text, stderr.take(MAX_SHELL_OUTPUT))
+        return ShellReply.encode(exit, stdout.result(), stderr.take(MAX_SHELL_OUTPUT))
     }
+
+    /** Processes started through setsid, so leaders of their own group; weak, so ended ones are dropped. */
+    private val groupLeaders: MutableMap<Process, Unit> = Collections.synchronizedMap(WeakHashMap())
 
     private val followLock = Any()
 
@@ -300,17 +347,15 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
         needles: Array<String>,
     ): ParcelFileDescriptor {
         val wanted = needles.toList()
-        val process =
-            ProcessBuilder(LogFollowArgs.argv(buffers.toList(), since, wanted))
-                .redirectErrorStream(true)
-                .start()
+        val process = spawn(LogFollowArgs.argv(buffers.toList(), since, wanted))
         process.outputStream.close()
         synchronized(followLock) {
             follow?.second?.destroy()
             follow = id to process
         }
         val (read, write) = ParcelFileDescriptor.createPipe()
-        thread(name = "pp-log-follow") {
+        // An IOException here means the app closed its end of the pipe, or the logcat was stopped.
+        pipeThread("pp-log-follow") {
             try {
                 ParcelFileDescriptor.AutoCloseOutputStream(write).bufferedWriter().use { out ->
                     process.inputStream.bufferedReader().useLines { lines ->
@@ -324,8 +369,6 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
                         }
                     }
                 }
-            } catch (e: IOException) {
-                // The app closed its end of the pipe, or the logcat was stopped.
             } finally {
                 process.destroy()
                 synchronized(followLock) { if (follow?.second === process) follow = null }
@@ -362,21 +405,23 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
         section: String? = null,
         keepBlock: String? = null,
     ): String {
-        val process = ProcessBuilder(*argv).redirectErrorStream(true).start()
+        val process = spawn(argv.toList())
         var output = ""
+        val failed = AtomicBoolean(false)
+        // An IOException here is a failed read or the pipe closed after a timeout; the checks below report it.
         val reader =
-            thread(name = "pp-output") {
+            pipeThread("pp-output", onError = { failed.set(true) }) {
                 val collector = AppAdminParsers.Collector(max, section, keepBlock)
                 process.inputStream.bufferedReader().useLines { lines -> lines.forEach(collector::line) }
                 output = collector.result()
             }
         if (!process.waitFor(COMMAND_TIMEOUT_S, TimeUnit.SECONDS)) {
-            process.destroyForcibly()
+            kill(process)
             throw IllegalStateException("${argv.first()} timed out")
         }
         reader.join(TimeUnit.SECONDS.toMillis(1))
         // A reader still running has read only part of the output; that is an error, not a shorter answer.
-        check(!reader.isAlive) { "${argv.first()} output was cut short" }
+        check(!reader.isAlive && !failed.get()) { "${argv.first()} output was cut short" }
         check(process.exitValue() == 0) { "${argv.first()} failed: ${output.take(MAX_ERROR).trim()}" }
         return output
     }
@@ -393,9 +438,26 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
         return out.toString()
     }
 
+    /**
+     * A thread that copies to or from a pipe. It catches IOException (running [onError]): the app may close its end (or
+     * die) mid-copy, and an uncaught exception in any thread ends this whole process.
+     */
+    private fun pipeThread(
+        name: String,
+        onError: () -> Unit = {},
+        body: () -> Unit,
+    ): Thread =
+        thread(name = name) {
+            try {
+                body()
+            } catch (e: IOException) {
+                onError()
+            }
+        }
+
     private fun pipe(process: Process): ParcelFileDescriptor {
         val (read, write) = ParcelFileDescriptor.createPipe()
-        thread(name = "pp-pipe") {
+        pipeThread("pp-pipe", onError = { kill(process) }) {
             ParcelFileDescriptor.AutoCloseOutputStream(write).use { out -> process.inputStream.use { it.copyTo(out) } }
             process.waitFor(COMMAND_TIMEOUT_S, TimeUnit.SECONDS)
         }
@@ -404,9 +466,52 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
 
     private fun pipe(bytes: ByteArray): ParcelFileDescriptor {
         val (read, write) = ParcelFileDescriptor.createPipe()
-        thread(name = "pp-pipe") { ParcelFileDescriptor.AutoCloseOutputStream(write).use { it.write(bytes) } }
+        pipeThread("pp-pipe") { ParcelFileDescriptor.AutoCloseOutputStream(write).use { it.write(bytes) } }
         return read
     }
+
+    /**
+     * Starts [argv]. With [group], it gets a process group of its own where toybox has setsid, so [kill] can stop the
+     * children it starts (pipelines, `&`) as well; setsid execs in place, so the group id is the process's pid.
+     */
+    private fun spawn(
+        argv: List<String>,
+        mergeErrors: Boolean = true,
+        group: Boolean = false,
+    ): Process {
+        val setsid = SETSID.takeIf { group }
+        val command = listOfNotNull(setsid) + argv
+        try {
+            return ProcessBuilder(command).redirectErrorStream(mergeErrors).start().also { if (setsid != null) groupLeaders[it] = Unit }
+        } catch (e: IOException) {
+            // Only runtime exceptions cross the binder; any other one would end this process.
+            throw IllegalStateException("Could not run ${argv.first()}: ${e.message}", e)
+        }
+    }
+
+    /** Kills [process] and its process group, if it leads one, then closes its pipes so threads reading them end. */
+    private fun kill(process: Process) {
+        signal(process)
+        closeStreams(process)
+    }
+
+    /**
+     * Kills [process], and its process group when it was started as a group leader and still runs: the pid of one that
+     * has ended may already belong to another process.
+     */
+    private fun signal(process: Process) {
+        val group = ProcessGroups.target(process in groupLeaders, process.isAlive) { pidOf(process) }
+        group?.let { runCatching { Os.kill(it, OsConstants.SIGKILL) } }
+        process.destroyForcibly()
+    }
+
+    private fun closeStreams(process: Process) {
+        runCatching { process.inputStream.close() }
+        runCatching { process.errorStream.close() }
+    }
+
+    /** java.lang.Process has no pid() on Android; its implementation keeps one, which app_process lets us read. */
+    private fun pidOf(process: Process): Int? = runCatching { PID_FIELD?.getInt(process) }.getOrNull()
 
     companion object {
         /** The AIDL contract version; bump with every change to IPocketPilotPrivileged. */
@@ -421,13 +526,31 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
         private const val MAX_ERROR = 300
         private const val MAX_DUMP = 200_000
 
-        /** Any other command's output; `dumpsys activity activities` can be long, and its resumed activity is near the top. */
+        /** Any other command's output. */
         private const val MAX_OUTPUT = 1_000_000
         private const val MAX_COMMAND = 4_000
         private const val MAX_FILTER = 200
         private const val MAX_SHELL_MS = 120_000L
         private const val MAX_SHELL_OUTPUT = 60_000
         private const val STREAM_JOIN_MS = 2_000L
+
+        /** How long readers may drain a killed command's pipes before they are closed. */
+        private const val DRAIN_MS = 500L
         private val PACKAGE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+        private val COMPONENT = Regex("^[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+$")
+        private const val MAIN = "android.intent.action.MAIN"
+        private const val LAUNCHER = "android.intent.category.LAUNCHER"
+
+        /** FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_RESET_TASK_IF_NEEDED, as the home screen starts apps. */
+        private const val LAUNCH_FLAGS = "0x10200000"
+
+        /** toybox's setsid, when this build has it. */
+        private val SETSID: String? by lazy { "/system/bin/setsid".takeIf { File(it).canExecute() } }
+
+        private val PID_FIELD: Field? by lazy {
+            listOf("java.lang.UNIXProcess", "java.lang.ProcessImpl").firstNotNullOfOrNull { name ->
+                runCatching { Class.forName(name).getDeclaredField("pid").apply { isAccessible = true } }.getOrNull()
+            }
+        }
     }
 }

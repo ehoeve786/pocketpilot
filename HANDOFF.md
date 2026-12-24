@@ -149,7 +149,9 @@ All of this is in `capability/shizuku/src/main/kotlin/app/pocketpilot/capability
   1. **PocketPilot's own privileged process**, which is preferred:
      - `PrivilegedStarter` pairs once with wireless debugging (SPAKE2 in `libpocketpilot_adb`, built with CMake against BoringSSL). The adb client lives in `adb/`.
      - It then launches `PrivilegedMain` through adb as `app_process` with the APK on the class path, and restarts it on app start, when Wi-Fi returns, and with backoff after a failure.
-     - An optional TCP mode keeps adb listening until the next reboot.
+     - An optional TCP mode keeps adb listening until the next reboot, on every interface: any device on the same network can ask to connect, and the phone still has to allow its key.
+     - After a start it sets `adb_allowed_connection_time` to 0, which turns off the 7-day expiry for every paired adb key, not only PocketPilot's. It is not restored, because the process can run longer than a week without a new adb connection and the next start would then need pairing again.
+     - About 1 s after the app's process dies, `PrivilegedMain` brings it back on purpose, to keep automation rules running after a low-memory kill; so a manual force-stop does not stick while the privileged process runs.
      - `PrivilegedMain` hands its binder to the app through `PrivilegedBinderProvider`. The caller must hold INTERACT_ACROSS_USERS_FULL (shell or root only) and present `PrivilegedToken`.
      - It exits when the APK is updated or removed.
   2. **A Shizuku user service.** Shizuku restarts it when `PrivilegedService.VERSION` changes.

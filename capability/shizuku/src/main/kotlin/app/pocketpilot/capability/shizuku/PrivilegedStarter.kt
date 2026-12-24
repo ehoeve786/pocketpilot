@@ -71,7 +71,14 @@ class PrivilegedStarter(
     private val scope: CoroutineScope,
 ) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private val key by lazy { AdbKey(File(context.noBackupFilesDir, "adb/adbkey")) }
+    private val keyFile = File(context.noBackupFilesDir, "adb/adbkey")
+
+    @Volatile
+    private var loadedKey: AdbKey? = null
+
+    /** The adb key, loaded (or made) on first use and again after [forget] deletes it. */
+    private val key: AdbKey
+        get() = loadedKey ?: synchronized(keyFile) { loadedKey ?: AdbKey(keyFile).also { loadedKey = it } }
     private val mdns = AdbMdns(context)
     private val lock = Mutex()
     private var retry: Job? = null
@@ -176,6 +183,11 @@ class PrivilegedStarter(
     /** Forgets the pairing and stops the process; Shizuku is used again if it is there. */
     fun forget() {
         prefs.edit().putBoolean(KEY_PAIRED, false).apply()
+        // Pairing again makes a fresh key, so a key the Keystore can no longer read never blocks it for good.
+        synchronized(keyFile) {
+            loadedKey = null
+            keyFile.delete()
+        }
         retry?.cancel()
         if (connection.source.value == PrivilegedSource.BUILT_IN) runCatching { connection.service().destroy() }
         PrivilegedToken.renew(context)
@@ -240,7 +252,10 @@ class PrivilegedStarter(
                 withTimeoutOrNull(BINDER_TIMEOUT_MS) { connection.source.first { it == PrivilegedSource.BUILT_IN } }
                     ?: throw IOException("PocketPilot's privileged process started but did not connect")
                 if (canWrite) {
-                    // Paired keys that go unused for a week are dropped unless this is off.
+                    // Paired keys that go unused for a week are dropped unless this is off. It is global: it also turns off
+                    // that expiry for every other adb key on the phone. It is not put back afterwards, since this process can
+                    // run for more than a week without a new adb connection, and the next start would then need pairing
+                    // again (HANDOFF.md, Shizuku and the privileged process).
                     Settings.Global.putLong(resolver, ADB_ALLOWED_CONNECTION_TIME, 0L)
                 }
             } finally {
@@ -276,7 +291,9 @@ class PrivilegedStarter(
                 ?: throw IOException("${mdns.lastProblem}; Wireless debugging needs Wi-Fi")
         val client = connectOnAnyAddress(port)
         if (!tcpMode) return client
-        // adbd restarts on its TCP port; the wireless debugging connection ends with it.
+        // adbd restarts on its TCP port; the wireless debugging connection ends with it. adbd then listens on every
+        // interface until the next reboot, so any device on the same network can ask to connect; the phone still has
+        // to allow its key. The switch's text in the app (builtin_tcp_explainer) says so.
         runCatching { client.run("tcpip:$TCP_PORT") }
         client.close()
         repeat(TCP_ATTEMPTS) {
