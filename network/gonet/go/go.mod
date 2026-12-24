@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/tailscale/wireguard-go v0.0.0-20261204003109-5d2f71d36889
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/mobile v0.0.0-20260908204917-8b95e45f8d3e
 	golang.org/x/net v0.65.0
 	gvisor.dev/gvisor v0.0.0-20261117040555-0303b2605d5e
