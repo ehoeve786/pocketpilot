@@ -42,7 +42,8 @@ data class SshServerItem(
     val port: Int = 22,
     val user: String = "",
     val usePassword: Boolean = false,
-    val hostKeySaved: Boolean = false,
+    /** The saved host key's fingerprint (`SHA256:...`), or empty before the first connection. */
+    val hostKeyFingerprint: String = "",
 )
 
 /** What the SSH servers section can ask for. */
@@ -77,9 +78,18 @@ internal fun SshSettings(
                 "${server.user}@${server.host.ifEmpty { server.mac }}" + if (server.port != 22) ":${server.port}" else "",
                 style = MaterialTheme.typography.bodySmall,
             )
+            if (server.hostKeyFingerprint.isNotEmpty()) {
+                // The first connection saves whatever key the server shows; this lets the owner check it.
+                SelectionContainer {
+                    Text(
+                        stringResource(R.string.feature_automations_ssh_host_key, server.hostKeyFingerprint),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = { editing = server }) { Text(stringResource(R.string.feature_automations_ssh_edit)) }
-                if (server.hostKeySaved) {
+                if (server.hostKeyFingerprint.isNotEmpty()) {
                     TextButton(onClick = { server.id?.let(actions.forgetHostKey) }) {
                         Text(stringResource(R.string.feature_automations_ssh_forget_key))
                     }

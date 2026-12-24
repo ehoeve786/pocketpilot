@@ -39,9 +39,6 @@ data class ModelDescriptor(
     val model: String,
     val tools: ToolSupport = ToolSupport.NATIVE,
     val vision: Boolean = false,
-    /** The longest image edge, in pixels, worth sending; larger screenshots are scaled down to it. */
-    val maxImageEdge: Int? = null,
-    val contextTokens: Int? = null,
     val maxOutputTokens: Int? = null,
     val pricing: Pricing? = null,
     val notes: String? = null,
@@ -98,7 +95,6 @@ class ModelRegistry(
 
     companion object {
         private const val RESOURCE = "/app/pocketpilot/agent/registry/models.json"
-        private const val DEFAULT_CONTEXT_TOKENS = 8192
         private const val DEFAULT_MAX_OUTPUT_TOKENS = 2048
         private const val FAMILY_PREFIX = "openai-compatible"
 
@@ -119,7 +115,7 @@ class ModelRegistry(
         /** Descriptors from a JSON array, the format of the bundled list and of user overrides. */
         fun parse(text: String): List<ModelDescriptor> = json.decodeFromString(text)
 
-        /** Unknown models get native tools (most current models have them), no images and a small context. */
+        /** Unknown models get native tools (most current models have them), no images and a small reply. */
         fun defaultDescriptor(
             provider: String,
             model: String,
@@ -128,7 +124,6 @@ class ModelRegistry(
             model = model,
             tools = ToolSupport.NATIVE,
             vision = false,
-            contextTokens = DEFAULT_CONTEXT_TOKENS,
             maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS,
             notes = "Not in the model registry; using conservative defaults.",
         )

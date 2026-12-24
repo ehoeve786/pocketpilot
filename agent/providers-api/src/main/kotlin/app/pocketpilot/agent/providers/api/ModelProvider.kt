@@ -121,9 +121,30 @@ sealed interface ModelEvent {
     ) : ModelEvent
 
     data class Usage(
+        /** The whole prompt, including [cacheWriteTokens] and [cacheReadTokens]. */
         val inputTokens: Int,
         val outputTokens: Int,
-    ) : ModelEvent
+        /** Prompt tokens written to the provider's cache, billed at [CACHE_WRITE_RATE] times the input price. */
+        val cacheWriteTokens: Int = 0,
+        /** Prompt tokens read from the provider's cache, billed at [CACHE_READ_RATE] times the input price. */
+        val cacheReadTokens: Int = 0,
+    ) : ModelEvent {
+        /**
+         * The prompt as tokens at the plain input price, for a cost estimate that knows only the input and output prices.
+         * The rates are Anthropic's (5-minute cache); an adapter that does not split its cached tokens reports none, and
+         * its whole prompt counts at the full price.
+         */
+        val billedInputTokens: Long
+            get() {
+                val plain = inputTokens - cacheWriteTokens - cacheReadTokens
+                return Math.round(plain + cacheWriteTokens * CACHE_WRITE_RATE + cacheReadTokens * CACHE_READ_RATE)
+            }
+
+        companion object {
+            const val CACHE_WRITE_RATE = 1.25
+            const val CACHE_READ_RATE = 0.1
+        }
+    }
 
     data class Stop(
         val reason: StopReason,
@@ -141,7 +162,9 @@ sealed interface ModelEvent {
         val retryAfterMs: Long? = null,
     ) : ModelEvent {
         val retryable: Boolean
-            get() = code == ModelErrorCode.RATE_LIMIT || code == ModelErrorCode.SERVER || code == ModelErrorCode.NETWORK
+            get() =
+                code == ModelErrorCode.RATE_LIMIT || code == ModelErrorCode.SERVER || code == ModelErrorCode.NETWORK ||
+                    code == ModelErrorCode.TIMEOUT
     }
 }
 
@@ -160,6 +183,11 @@ enum class ModelErrorCode {
     QUOTA,
     CONTEXT_TOO_LONG,
     SERVER,
+
+    /** The connection could not be made or was lost: connect, DNS or reset. */
     NETWORK,
+
+    /** The request was sent but no reply came in time; the provider may still have done the work. */
+    TIMEOUT,
     INVALID_REQUEST,
 }

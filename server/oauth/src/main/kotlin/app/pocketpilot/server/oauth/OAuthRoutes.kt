@@ -29,8 +29,12 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 private const val HOUR_MS = 60 * 60 * 1000L
-private const val MAX_REGISTRATIONS_PER_HOUR = 10
-private const val MAX_AUTHORIZATIONS_PER_HOUR = 20
+
+// Per address, and for all addresses of one group (all remote clients) together.
+private const val MAX_REGISTRATIONS_PER_HOUR = 5
+private const val MAX_GROUP_REGISTRATIONS_PER_HOUR = 10
+private const val MAX_AUTHORIZATIONS_PER_HOUR = 10
+private const val MAX_GROUP_AUTHORIZATIONS_PER_HOUR = 20
 
 /** Path of the MCP endpoint these routes protect. */
 const val PROTECTED_RESOURCE_PATH = "/mcp"
@@ -43,15 +47,17 @@ fun protectedResourceMetadataUrl(issuer: String) = "$issuer/.well-known/oauth-pr
  * authorize, token and revocation (RFC 7009).
  *
  * [issuer] gives the public base URL a request arrived on, such as `https://pocketpilot-x.ts.net`, and
- * [clientAddress] the address used for lockout.
+ * [clientAddress] the address used for lockout and rate limits. [clientGroup] names the group the caller's address belongs
+ * to, such as all remote clients, which shares one cap on registration and authorize as well; null for none.
  */
 fun Route.oauthRoutes(
     server: AuthorizationServer,
     lockout: Lockout,
     issuer: (ApplicationCall) -> String,
     clientAddress: (ApplicationCall) -> String,
-    registrations: RequestLimit = RequestLimit(MAX_REGISTRATIONS_PER_HOUR, HOUR_MS),
-    authorizations: RequestLimit = RequestLimit(MAX_AUTHORIZATIONS_PER_HOUR, HOUR_MS),
+    clientGroup: (ApplicationCall) -> String? = { null },
+    registrations: RequestLimit = RequestLimit(MAX_REGISTRATIONS_PER_HOUR, HOUR_MS, MAX_GROUP_REGISTRATIONS_PER_HOUR),
+    authorizations: RequestLimit = RequestLimit(MAX_AUTHORIZATIONS_PER_HOUR, HOUR_MS, MAX_GROUP_AUTHORIZATIONS_PER_HOUR),
 ) {
     val metadata: (ApplicationCall) -> JsonObject = { call -> authorizationServerMetadata(issuer(call)) }
     get("/.well-known/oauth-authorization-server") { call.respondJson(metadata(call)) }
@@ -61,7 +67,7 @@ fun Route.oauthRoutes(
     get("/.well-known/oauth-protected-resource/mcp") { call.respondJson(protectedResourceMetadata(issuer(call))) }
 
     post("/register") {
-        if (!registrations.tryAcquire(clientAddress(call))) {
+        if (!registrations.tryAcquire(clientAddress(call), clientGroup(call))) {
             call.respondOAuthError(OAuthException("invalid_client_metadata", "Too many registrations; try again later", 429))
             return@post
         }
@@ -103,7 +109,7 @@ fun Route.oauthRoutes(
     }
 
     get("/authorize") {
-        if (!authorizations.tryAcquire(clientAddress(call))) {
+        if (!authorizations.tryAcquire(clientAddress(call), clientGroup(call))) {
             call.respondHtml(errorPage("Too many sign-in attempts. Try again later."), HttpStatusCode.TooManyRequests)
             return@get
         }
@@ -136,7 +142,8 @@ fun Route.oauthRoutes(
 
     post("/token") {
         val params = (call.boundedForm() ?: return@post).entries().associate { it.key to it.value.first() }
-        // Remote callers share one address, so a failing client is counted by its own client_id instead. A client_id
+        // A failing client is counted by its own client_id, so a client behind a shared address (the remote port without
+        // a forwarded address, or one NAT) does not lock out the others there. A client_id
         // is public, so a blocked client still gets its valid grants: anyone can send bad ones, but only the owner's
         // client holds a code or refresh token that succeeds. The block refuses failures only.
         val address = params["client_id"]?.let { "client:$it" } ?: clientAddress(call)

@@ -48,6 +48,7 @@
     <string name="feature_automations_ssh_delete_title">Delete %1$s?</string>
     <string name="feature_automations_ssh_delete_text">Rules that run commands on it will fail until a server with the same name is added.</string>
     <string name="feature_automations_ssh_forget_key">Forget its key</string>
+    <string name="feature_automations_ssh_host_key">Host key %1$s</string>
     <string name="feature_automations_ssh_copy_key">Copy PocketPilot\'s key</string>
     <string name="feature_automations_ssh_key_copied">Copied. Add this line to the server:</string>
     <string name="feature_automations_ssh_name">Name</string>

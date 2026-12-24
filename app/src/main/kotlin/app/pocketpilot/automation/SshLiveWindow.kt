@@ -28,9 +28,12 @@ internal class SshLiveWindow(
     fun start() {
         ticker =
             scope.launch {
-                while (isActive) {
-                    if (dirty) draw(autoHideSeconds = 0)
-                    delay(REFRESH_MS)
+                // With the screen off nobody sees the window; output keeps collecting and shows once it is on.
+                floatingTexts.whileScreenOn {
+                    while (isActive) {
+                        if (dirty) draw(autoHideSeconds = 0)
+                        delay(REFRESH_MS)
+                    }
                 }
             }
     }

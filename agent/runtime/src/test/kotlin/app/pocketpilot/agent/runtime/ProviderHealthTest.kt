@@ -2,7 +2,6 @@ package app.pocketpilot.agent.runtime
 
 import app.pocketpilot.agent.providers.api.ModelErrorCode
 import app.pocketpilot.agent.providers.api.ModelEvent
-import app.pocketpilot.core.common.Clock
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull

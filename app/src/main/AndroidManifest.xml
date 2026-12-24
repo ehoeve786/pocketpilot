@@ -10,6 +10,8 @@
     <!-- Consent and confirmation prompts open over other apps, like an incoming call. -->
     <!-- The fingerprint, face or screen lock check before approvals. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- The approval screen hides other apps' overlays, so none can cover what the owner approves. -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Automations: timed rules, the vibrate and wake actions, and Bluetooth device triggers.
          Exact alarms and Bluetooth names are granted through Shizuku when a rule needs them. -->

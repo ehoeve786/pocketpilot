@@ -104,25 +104,15 @@ val McpAuth =
                 config.onRequest()
                 val sessionId = call.request.header(MCP_SESSION_HEADER)
                 if (sessionId != null) {
-                    when (config.bindings.allows(sessionId, caller.key)) {
-                        false -> {
-                            // 404 is how streamable HTTP says "no such session": the client opens a new one instead of
-                            // signing in again, which a 401 would start.
-                            call.respondText(
-                                "This session was opened by another client; start a new session",
-                                status = HttpStatusCode.NotFound,
-                            )
-                            return@onCall
-                        }
-
-                        true -> {
-                            if (call.request.httpMethod == HttpMethod.Delete) config.bindings.unbind(sessionId)
-                        }
-
-                        null -> {
-                            Unit
-                        }
+                    // 404 is how streamable HTTP says "no such session": the client opens a new one instead of signing in
+                    // again, which a 401 would start. It answers an id another credential opened, and one with no binding: every
+                    // session opened here is bound, so that id is made up, or its binding was dropped to keep the map small and
+                    // any token could use it.
+                    if (!config.bindings.allows(sessionId, caller.key)) {
+                        call.respondText("Unknown session; start a new session", status = HttpStatusCode.NotFound)
+                        return@onCall
                     }
+                    if (call.request.httpMethod == HttpMethod.Delete) config.bindings.unbind(sessionId)
                 }
                 call.attributes.put(CallerKey, caller)
                 call.attributes.put(SessionStarter, caller.openSession)
@@ -162,12 +152,70 @@ internal fun ApplicationCall.issuer(remotePort: Int): String =
     }
 
 /**
- * The key failed attempts and rate limits are counted under. Remote clients arrive through a forwarder, so
- * their connection address is always the forwarder's, and X-Forwarded-For is written by the client, so it
- * cannot tell clients apart. All remote clients therefore share one key: a remote attacker can block remote
- * clients for an hour, but cannot block the local token or the apps on the phone.
+ * The key failed attempts and rate limits are counted under. Remote clients arrive through PocketPilot's own forwarder
+ * (network/gonet), which replaces any X-Forwarded-For the client sent with the address it connected from, the Funnel
+ * client's included. Remote clients are therefore counted by that address, IPv6 ones by their /64, so one remote client
+ * cannot block the others. A remote request without a usable address (from an app on the phone that called the remote
+ * port itself) shares one key. The remote port is loopback, so only an app on the phone could forge the header.
  */
-internal fun ApplicationCall.clientAddress(remotePort: Int): String = if (isRemote(remotePort)) REMOTE_KEY else request.local.remoteAddress
+internal fun ApplicationCall.clientAddress(remotePort: Int): String {
+    if (!isRemote(remotePort)) return request.local.remoteAddress
+    val forwarded = request.header(HttpHeaders.XForwardedFor)?.let(::forwardedClient) ?: return REMOTE_KEY
+    return "$REMOTE_KEY:$forwarded"
+}
+
+/**
+ * The group [clientAddress] keys share a second, total rate limit under: every remote caller, whatever its address, so
+ * many addresses together still cannot flood the owner with sign-in prompts. Null for local callers.
+ */
+internal fun ApplicationCall.clientGroup(remotePort: Int): String? = if (isRemote(remotePort)) REMOTE_KEY else null
+
+/** The one address [value] names, an IPv6 one cut to its /64; null for a list, a name or anything else. */
+internal fun forwardedClient(value: String): String? {
+    val text = value.trim()
+    if (isIpv4Literal(text)) return text
+    // Only a validated numeric literal reaches getByName, so it never looks up a name.
+    if (!isIpv6Literal(text)) return null
+    val address = runCatching { java.net.InetAddress.getByName(text) }.getOrNull() ?: return null
+    val bytes = address.address
+    if (bytes.size == IPV4_BYTES) return address.hostAddress
+    return bytes.take(IPV6_PREFIX_BYTES).chunked(2).joinToString(":") { (a, b) ->
+        "%x".format(((a.toInt() and 0xff) shl 8) or (b.toInt() and 0xff))
+    } +
+        "::/64"
+}
+
+private fun isIpv4Literal(text: String): Boolean =
+    IPV4
+        .matchEntire(text)
+        ?.groupValues
+        ?.drop(1)
+        ?.all { it.toInt() <= MAX_OCTET } == true
+
+/** A plain IPv6 literal: hex groups with at most one `::`, optionally ending in an IPv4 address; no zone or brackets. */
+private fun isIpv6Literal(text: String): Boolean {
+    if (text.length > MAX_IPV6_TEXT || ':' !in text) return false
+    val halves = text.split("::")
+    if (halves.size > 2) return false
+    val groups = halves.map { half -> if (half.isEmpty()) emptyList() else half.split(':') }
+    val all = groups.flatten()
+    val last = all.lastOrNull()
+    val ipv4Tail = last != null && '.' in last
+    // An IPv4 part may only end the literal.
+    if (ipv4Tail && (!isIpv4Literal(last) || !text.endsWith(last))) return false
+    val hex = if (ipv4Tail) all.dropLast(1) else all
+    if (!hex.all(IPV6_GROUP::matches)) return false
+    val units = hex.size + if (ipv4Tail) 2 else 0
+    return if (halves.size == 2) units < IPV6_GROUPS else units == IPV6_GROUPS
+}
+
+private val IPV4 = Regex("""^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$""")
+private val IPV6_GROUP = Regex("""^[0-9a-fA-F]{1,4}$""")
+private const val MAX_OCTET = 255
+private const val IPV6_GROUPS = 8
+private const val MAX_IPV6_TEXT = 45
+private const val IPV4_BYTES = 4
+private const val IPV6_PREFIX_BYTES = 8
 
 /** [path] as routing sees it: empty and `.` segments dropped, `..` resolved, each segment decoded. */
 internal fun routedPath(path: String): String {
