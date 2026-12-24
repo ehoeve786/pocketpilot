@@ -11,6 +11,7 @@
 #include <openssl/digest.h>
 #include <openssl/evp.h>
 #include <openssl/hkdf.h>
+#include <openssl/mem.h>
 
 #define LOG_TAG "PocketPilotAdb"
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
@@ -44,6 +45,11 @@ static jlong Create(JNIEnv *env, jclass, jbyteArray jPassword) {
 
     auto size = env->GetArrayLength(jPassword);
     auto password = env->GetByteArrayElements(jPassword, nullptr);
+    if (password == nullptr) {
+        SPAKE2_CTX_free(spake2);
+        free(ctx);
+        return 0;
+    }
     int ok = SPAKE2_generate_msg(spake2, ctx->message, &ctx->message_size, sizeof(ctx->message),
                                  reinterpret_cast<const uint8_t *>(password), static_cast<size_t>(size));
     env->ReleaseByteArrayElements(jPassword, password, JNI_ABORT);
@@ -59,6 +65,7 @@ static jlong Create(JNIEnv *env, jclass, jbyteArray jPassword) {
 static jbyteArray Message(JNIEnv *env, jobject, jlong pointer) {
     auto ctx = reinterpret_cast<PairingContext *>(pointer);
     auto out = env->NewByteArray(static_cast<jsize>(ctx->message_size));
+    if (out == nullptr) return nullptr;
     env->SetByteArrayRegion(out, 0, static_cast<jsize>(ctx->message_size), reinterpret_cast<const jbyte *>(ctx->message));
     return out;
 }
@@ -75,16 +82,22 @@ static jboolean InitCipher(JNIEnv *env, jobject, jlong pointer, jbyteArray jThei
     size_t material_size = 0;
     if (SPAKE2_process_msg(ctx->spake2, material, &material_size, sizeof(material), theirs, static_cast<size_t>(size)) != 1) {
         LOGE("SPAKE2_process_msg failed");
+        OPENSSL_cleanse(material, sizeof(material));
         return JNI_FALSE;
     }
 
     uint8_t key[kHkdfKeyLength];
     static const uint8_t info[] = "adb pairing_auth aes-128-gcm key";
-    if (HKDF(key, sizeof(key), EVP_sha256(), material, material_size, nullptr, 0, info, sizeof(info) - 1) != 1) {
+    int derived = HKDF(key, sizeof(key), EVP_sha256(), material, material_size, nullptr, 0, info, sizeof(info) - 1);
+    // The shared secret and the derived key are not left on the stack.
+    OPENSSL_cleanse(material, sizeof(material));
+    if (derived != 1) {
         LOGE("HKDF failed");
+        OPENSSL_cleanse(key, sizeof(key));
         return JNI_FALSE;
     }
     ctx->aead = EVP_AEAD_CTX_new(EVP_aead_aes_128_gcm(), key, sizeof(key), EVP_AEAD_DEFAULT_TAG_LENGTH);
+    OPENSSL_cleanse(key, sizeof(key));
     return ctx->aead != nullptr ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -115,16 +128,20 @@ static jbyteArray Crypt(JNIEnv *env, jlong pointer, jbyteArray jIn, bool seal) {
     int ok = seal
              ? EVP_AEAD_CTX_seal(ctx->aead, out, &written, out_capacity, nonce, nonce_size, in, static_cast<size_t>(in_size), nullptr, 0)
              : EVP_AEAD_CTX_open(ctx->aead, out, &written, out_capacity, nonce, nonce_size, in, static_cast<size_t>(in_size), nullptr, 0);
+    OPENSSL_cleanse(in, static_cast<size_t>(in_size));
     free(in);
 
     jbyteArray result = nullptr;
     if (ok == 1) {
         ++*sequence;
         result = env->NewByteArray(static_cast<jsize>(written));
-        env->SetByteArrayRegion(result, 0, static_cast<jsize>(written), reinterpret_cast<const jbyte *>(out));
+        if (result != nullptr) {
+            env->SetByteArrayRegion(result, 0, static_cast<jsize>(written), reinterpret_cast<const jbyte *>(out));
+        }
     } else {
         LOGE("%s failed", seal ? "seal" : "open");
     }
+    OPENSSL_cleanse(out, out_capacity);
     free(out);
     return result;
 }
@@ -141,6 +158,7 @@ static void Destroy(JNIEnv *, jobject, jlong pointer) {
     auto ctx = reinterpret_cast<PairingContext *>(pointer);
     SPAKE2_CTX_free(ctx->spake2);
     if (ctx->aead != nullptr) EVP_AEAD_CTX_free(ctx->aead);
+    OPENSSL_cleanse(ctx, sizeof(*ctx));
     free(ctx);
 }
 

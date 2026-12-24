@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.io.Closeable
 import java.io.DataInputStream
+import java.io.EOFException
 import java.io.IOException
 import java.io.OutputStream
 import java.net.InetSocketAddress
@@ -52,7 +53,13 @@ class AdbPairingClient(
         val sealed = pairing.encrypt(info.array()) ?: throw IOException("Could not encrypt pairing data")
         writePacket(output, PEER_INFO, sealed)
 
-        val reply = readPacket(input, PEER_INFO)
+        // adbd checks our peer info first and hangs up, sending nothing, when the code was wrong.
+        val reply =
+            try {
+                readPacket(input, PEER_INFO)
+            } catch (e: EOFException) {
+                throw AdbWrongCodeException()
+            }
         val opened = pairing.decrypt(reply) ?: throw AdbWrongCodeException()
         if (opened.size != PEER_INFO_SIZE) throw IOException("Unexpected pairing reply")
     }

@@ -90,6 +90,8 @@ object PrivilegedMain {
             }
             wait = FIRST_RETRY_MS
             appToken = app
+            // Intended: sending again about 1 s after the app dies starts its process, which keeps the owner's automation
+            // rules running after a low-memory kill. So a manual force-stop does not stick while this process runs.
             val linked =
                 runCatching {
                     app.linkToDeath({ handler.postDelayed(::send, FIRST_RETRY_MS) }, 0)
