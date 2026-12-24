@@ -135,10 +135,8 @@ class AppLaunchTool(
         label: String?,
     ): AppInfo {
         if ((packageName == null) == (label == null)) invalid("Give either package or label")
+        if (packageName != null) return apps.find(packageName) ?: notFound("No launchable app has package $packageName")
         val all = apps.list(includeSystem = true)
-        if (packageName != null) {
-            return all.firstOrNull { it.packageName == packageName } ?: notFound("No launchable app has package $packageName")
-        }
         val exact = all.filter { it.label.equals(label, ignoreCase = true) }
         val partial = all.filter { it.label.contains(label!!, ignoreCase = true) }
         // Two apps with the same label are not told apart by name, so the owner must say which one (by package).

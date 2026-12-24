@@ -9,6 +9,9 @@ interface AppController : CapabilityBackend {
     /** Apps with a launcher entry. */
     suspend fun list(includeSystem: Boolean): List<AppInfo>
 
+    /** The app with a launcher entry for [packageName], or null. Backends override this to skip listing every app. */
+    suspend fun find(packageName: String): AppInfo? = list(includeSystem = true).firstOrNull { it.packageName == packageName }
+
     /** Throws ToolException ELEMENT_NOT_FOUND when nothing matches [packageName]. */
     suspend fun launch(packageName: String)
 

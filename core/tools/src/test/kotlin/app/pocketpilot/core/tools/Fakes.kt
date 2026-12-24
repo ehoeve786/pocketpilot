@@ -106,6 +106,7 @@ internal class FakeApps(
     override val backendId = "fake"
     override val available = MutableStateFlow(true)
     val launched = mutableListOf<String>()
+    var listCalls = 0
     val apps =
         listOf(
             AppInfo("com.android.settings", "Settings", "16", system = true),
@@ -114,7 +115,12 @@ internal class FakeApps(
             AppInfo("com.example.notes.pro", "Notes Pro"),
         )
 
-    override suspend fun list(includeSystem: Boolean) = apps.filter { includeSystem || !it.system }
+    override suspend fun list(includeSystem: Boolean): List<AppInfo> {
+        listCalls++
+        return apps.filter { includeSystem || !it.system }
+    }
+
+    override suspend fun find(packageName: String) = apps.firstOrNull { it.packageName == packageName }
 
     override suspend fun launch(packageName: String) {
         launched += packageName

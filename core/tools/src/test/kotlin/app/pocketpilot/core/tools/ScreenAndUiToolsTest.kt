@@ -205,6 +205,15 @@ class ScreenAndUiToolsTest {
         }
 
     @Test
+    fun `launch by package looks up that app only`() =
+        runTest {
+            assertFalse(call("app.launch", """{"package":"com.android.chrome"}""").isError)
+            assertEquals(listOf("com.android.chrome"), apps.launched)
+            assertEquals(ToolErrorCode.ELEMENT_NOT_FOUND, call("app.launch", """{"package":"com.example.maps"}""").errorCode)
+            assertEquals(0, apps.listCalls, "a package needs no full app list")
+        }
+
+    @Test
     fun `list filters and open_url refuses other schemes`() =
         runTest {
             assertEquals(
