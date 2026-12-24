@@ -197,8 +197,9 @@ object AccessibilityList {
     /**
      * True when [oldValue], the setting before the write, names [component] in its visible part (the system cuts it at
      * [CUT_LENGTH] characters, on some builds with a closing "...", on Samsung without one): an entry of
-     * [component]'s package ("pkg/..."), or, for a cut value, a last partial entry that is a prefix of [component] at least [MIN_PARTIAL] characters long (`app.pock`). A cut value without either
-     * is false: what was cut off cannot be counted as PocketPilot.
+     * [component]'s package ("pkg/..."), or, for a cut value, a last partial entry that is a prefix of [component]
+     * at least [MIN_PARTIAL] characters long (`app.pock`). A cut value without either is false: what was cut off
+     * cannot be counted as PocketPilot.
      */
     fun oldValueNamesUs(
         oldValue: String,
