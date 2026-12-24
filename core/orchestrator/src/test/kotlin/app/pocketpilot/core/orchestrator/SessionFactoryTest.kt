@@ -45,4 +45,36 @@ class SessionFactoryTest {
         assertFalse(Scope.SHELL_EXEC in sessions.clientSession("Claude", granted).grantedScopes)
         assertNotEquals(SessionFactory.LOCAL_PRINCIPAL, sessions.clientSession(SessionFactory.LOCAL_PRINCIPAL, granted).principal)
     }
+
+    @Test
+    fun aRemoteClientCannotTakeTheNameOfTheOwnerOrARule() {
+        val sessions = SessionFactory()
+        for (name in listOf("owner", "Owner", " local-token", "Automation: Unlock door", "A PocketPilot automation")) {
+            assertEquals("$name (remote)", sessions.clientSession(name, emptySet()).principal, name)
+        }
+        assertEquals("Claude", sessions.clientSession("Claude", emptySet()).principal)
+    }
+
+    @Test
+    fun lookAlikeReservedNamesAreMarkedRemoteToo() {
+        val sessions = SessionFactory()
+        val lookAlikes =
+            listOf(
+                "\u200BOwner",
+                "Ｏｗｎｅｒ",
+                "Auto\u200Dmation: Unlock door",
+                "Automation - Unlock door",
+                "automation",
+                "ＡＵＴＯＭＡＴＩＯＮ：Unlock",
+                "A\u00A0PocketPilot   automation",
+                "a\u2003pocketpilot\tautomation run",
+                "local\u2060-token",
+            )
+        for (name in lookAlikes) {
+            assertEquals("$name (remote)", sessions.clientSession(name, emptySet()).principal, name)
+        }
+        for (name in listOf("Automations Pro", "AutomationHub", "Claude")) {
+            assertEquals(name, sessions.clientSession(name, emptySet()).principal, name)
+        }
+    }
 }

@@ -11,7 +11,13 @@ import kotlinx.serialization.json.longOrNull
 
 fun JsonObject.string(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull
 
-fun JsonObject.int(name: String): Int? = (this[name] as? JsonPrimitive)?.intOrNull
+/** Fails with [ToolErrorCode.INVALID_ARGUMENTS] for a whole number too big for an Int, which the schema check lets through. */
+fun JsonObject.int(name: String): Int? {
+    val value = this[name] as? JsonPrimitive ?: return null
+    value.intOrNull?.let { return it }
+    if (value.longOrNull != null) throw ToolException(ToolErrorCode.INVALID_ARGUMENTS, "Argument '$name' is out of range")
+    return null
+}
 
 fun JsonObject.long(name: String): Long? = (this[name] as? JsonPrimitive)?.longOrNull
 

@@ -113,6 +113,7 @@ class AppLaunchTool(
             requiredCapabilities = setOf(CapabilityId.LAUNCH_APPS),
         )
 
+    // A label is resolved again in execute rather than remembered, so the app launched is always one policy can check.
     override suspend fun targetPackage(call: ToolCall): String =
         call.arguments.string("package") ?: resolve(null, call.arguments.string("label")).packageName
 

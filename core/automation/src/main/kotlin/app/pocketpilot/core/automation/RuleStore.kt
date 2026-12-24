@@ -2,11 +2,11 @@ package app.pocketpilot.core.automation
 
 import app.pocketpilot.core.common.Clock
 import app.pocketpilot.core.common.UlidGenerator
+import app.pocketpilot.core.common.writeAtomically
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
-import java.io.FileOutputStream
 import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.concurrent.Executors
@@ -34,19 +34,7 @@ class FilePersistence(
         runCatching { File(file.parentFile, "${file.name}.unreadable").writeText(text) }
     }
 
-    override fun save(text: String) {
-        file.parentFile?.mkdirs()
-        val temp = File(file.parentFile, "${file.name}.tmp")
-        // Flushed to the disk before the rename: otherwise a power cut just after can leave the new name on an empty file.
-        FileOutputStream(temp).use { out ->
-            out.write(text.encodeToByteArray())
-            out.fd.sync()
-        }
-        if (!temp.renameTo(file)) {
-            file.writeText(text)
-            temp.delete()
-        }
-    }
+    override fun save(text: String) = writeAtomically(file, text)
 }
 
 /**
