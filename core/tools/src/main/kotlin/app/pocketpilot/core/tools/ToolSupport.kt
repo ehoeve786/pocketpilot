@@ -37,12 +37,17 @@ internal val WHOLE_SCREEN = SnapshotOptions(maxElements = 5_000, includeSystemBa
  * front, and a touch goes to whatever is under it. When the screen cannot be read the touch is left to that check.
  */
 internal suspend fun ScreenReader.refuseHiddenPoints(vararg points: Pair<Int, Int>) {
-    val hidden =
+    val screen =
         try {
-            snapshot(WHOLE_SCREEN).hidden
+            snapshot(WHOLE_SCREEN)
         } catch (e: ToolException) {
             return
         }
+    screen.refuseHiddenPoints(*points)
+}
+
+/** [ScreenReader.refuseHiddenPoints] against a [WHOLE_SCREEN] snapshot the caller already took. */
+internal fun Snapshot.refuseHiddenPoints(vararg points: Pair<Int, Int>) {
     if (points.any { (x, y) -> hidden.any { it.contains(x, y) } }) {
         throw ToolException(
             ToolErrorCode.DENIED_BY_POLICY,

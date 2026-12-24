@@ -86,7 +86,7 @@ class ToolModesTest {
     fun `allow skips the confirmation of a sensitive tool`() =
         runTest {
             modes["settings.set"] = ToolMode.ALLOW
-            assertEquals(Decision.Allow, engine().before(session, settings, detail = "global airplane_mode_on 1"))
+            assertEquals(Decision.Allow, engine().before(session, settings) { "global airplane_mode_on 1" })
             assertTrue(asked.isEmpty())
         }
 
@@ -98,8 +98,8 @@ class ToolModesTest {
             val engine = engine()
             engine.before(session, clear)
             engine.before(session, clear)
-            engine.before(session, shell, detail = "ls")
-            engine.before(session, shell, detail = "ls")
+            engine.before(session, shell) { "ls" }
+            engine.before(session, shell) { "ls" }
             assertEquals(listOf<String?>("app.clear_data", "app.clear_data", "ls"), asked)
         }
 
