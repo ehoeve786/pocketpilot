@@ -51,6 +51,13 @@ interface ScreenReader : CapabilityBackend {
      */
     suspend fun awaitChange(timeoutMs: Long): Boolean
 
+    /**
+     * Waits for any screen change after this call and returns at once, without the settle [awaitChange] adds.
+     * For loops that re-check something cheap, such as the app in front, after each change. Returns false
+     * when nothing changed within [timeoutMs]. Readers whose [awaitChange] does not settle keep this default.
+     */
+    suspend fun awaitAnyChange(timeoutMs: Long): Boolean = awaitChange(timeoutMs)
+
     companion object {
         /** Spec section 6: content-change events are debounced by 300 ms to decide the screen is idle. */
         const val DEFAULT_QUIET_MS = 300L

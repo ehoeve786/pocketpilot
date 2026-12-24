@@ -23,6 +23,8 @@ class A11yListenTest {
         assertFalse(plan.clicks)
         assertFalse(plan.keys)
         assertEquals(A11yListen.IDLE_TIMEOUT_MS, plan.notificationTimeoutMs)
+        // Window events alone are cheap, and holding them back delays reacting to an app opening.
+        assertTrue(plan.notificationTimeoutMs <= A11yListen.ACTIVE_TIMEOUT_MS)
     }
 
     @Test

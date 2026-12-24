@@ -33,12 +33,10 @@ object SnapshotBuilder {
         /** Nodes showing any of these texts are left out; see [ScreenPrivacy.hiddenTexts]. */
         hiddenTexts: Set<String> = emptySet(),
     ): BuiltSnapshot {
-        val secrets = hiddenTexts.filter { it.length >= MIN_HIDDEN_TEXT }
+        val secrets = secretsOf(hiddenTexts)
         val hidden = mutableListOf<Bounds>()
 
-        fun RawNode.private(): Boolean =
-            this.packageName?.let(hidePackage) == true ||
-                secrets.any { secret -> text?.contains(secret) == true || description?.contains(secret) == true }
+        fun RawNode.private(): Boolean = isPrivate(this, hidePackage, secrets)
 
         val children = Array(nodes.size) { mutableListOf<Int>() }
         val roots = mutableListOf<Int>()
@@ -56,10 +54,8 @@ object SnapshotBuilder {
                 if (!node.bounds.isEmpty) hidden += node.bounds
                 return emptyList()
             }
-            if (options.appOnly && node.packageName != null && node.packageName != packageName) return emptyList()
-            val isRoot = node.windowTitle != null || node.parent == null
-            if (isRoot && !options.includeSystemBars && node.isSystemBar(screen, packageName)) return emptyList()
-            if (!isRoot && !options.includeInvisible && (!node.visible || node.bounds.isEmpty)) return emptyList()
+            if (node.dropped(packageName, screen, options)) return emptyList()
+            val isRoot = node.isRoot
             val role = roleOf(node, isRoot, parentRole)
             val kids = children[index].flatMap { shape(it, role) }
             val meaningful =
@@ -98,6 +94,45 @@ object SnapshotBuilder {
             snapshot = Snapshot(id, packageName, screen, elements, truncated, hidden),
             sources = sources,
         )
+    }
+
+    /**
+     * True when [build] leaves out [node] together with everything under it, whatever its children are, so a
+     * backend need not read them. The node itself is still listed: a private node adds its bounds to
+     * [Snapshot.hidden]. Takes the same arguments as [build], with [secrets] from [secretsOf].
+     */
+    fun skipsChildren(
+        node: RawNode,
+        packageName: String?,
+        screen: ScreenSize,
+        options: SnapshotOptions,
+        hidePackage: (String) -> Boolean = { false },
+        secrets: List<String> = emptyList(),
+    ): Boolean = isPrivate(node, hidePackage, secrets) || node.dropped(packageName, screen, options)
+
+    /** The hidden texts long enough to match on. Computed once per snapshot or search, then passed around. */
+    fun secretsOf(hiddenTexts: Set<String>): List<String> = hiddenTexts.filter { it.length >= MIN_HIDDEN_TEXT }
+
+    /** True when [build] leaves [node] out for privacy: its app is hidden or it shows one of [secrets]. */
+    fun isPrivate(
+        node: RawNode,
+        hidePackage: (String) -> Boolean,
+        secrets: List<String>,
+    ): Boolean =
+        node.packageName?.let(hidePackage) == true ||
+            secrets.any { secret -> node.text?.contains(secret) == true || node.description?.contains(secret) == true }
+
+    private val RawNode.isRoot: Boolean get() = windowTitle != null || parent == null
+
+    /** Left out with its subtree for the options alone: another app's node, a system bar, or an invisible node. */
+    private fun RawNode.dropped(
+        frontPackage: String?,
+        screen: ScreenSize,
+        options: SnapshotOptions,
+    ): Boolean {
+        if (options.appOnly && packageName != null && packageName != frontPackage) return true
+        if (isRoot) return !options.includeSystemBars && isSystemBar(screen, frontPackage)
+        return !options.includeInvisible && (!visible || bounds.isEmpty)
     }
 
     private class Shaped(

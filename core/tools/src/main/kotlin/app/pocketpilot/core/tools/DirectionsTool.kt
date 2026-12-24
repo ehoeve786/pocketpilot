@@ -327,7 +327,7 @@ class AppDirectionsTool(
         val args = IntentArgs.build(null, MAPS, VIEW, uri, null, emptyList(), emptyList())
         admin.startIntent(args, broadcast = false)
         withTimeoutOrNull(OPEN_WAIT_MS) {
-            while (reader.foreground()?.packageName != MAPS) reader.awaitChange(OPEN_WAIT_MS)
+            while (reader.foreground()?.packageName != MAPS) reader.awaitAnyChange(OPEN_WAIT_MS)
         }
         // Everything after this reads the screen and taps on it, so it must be Maps that is showing.
         if (reader.foreground()?.packageName != MAPS) {

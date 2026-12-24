@@ -50,6 +50,8 @@ class ResolvingScreenReader(
 
     override suspend fun awaitChange(timeoutMs: Long): Boolean = backends.firstAvailable().awaitChange(timeoutMs)
 
+    override suspend fun awaitAnyChange(timeoutMs: Long): Boolean = backends.firstAvailable().awaitAnyChange(timeoutMs)
+
     /** Asks every backend that is on, since only some (Accessibility) can walk the layout for the bar. */
     override suspend fun hasSelectionBarOf(label: String): Boolean =
         backends.filter { it.available.value }.any { it.hasSelectionBarOf(label) }
