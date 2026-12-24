@@ -19,6 +19,8 @@ class ResolvingAppController(
 
     override suspend fun list(includeSystem: Boolean): List<AppInfo> = packageManager.list(includeSystem)
 
+    override suspend fun find(packageName: String): AppInfo? = packageManager.find(packageName)
+
     override suspend fun launch(packageName: String) = launcher().launch(packageName)
 
     override suspend fun openUrl(

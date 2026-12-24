@@ -38,15 +38,23 @@ class PackageAppController(
             queryActivities(launcher)
                 .map { it.activityInfo.applicationInfo }
                 .distinctBy { it.packageName }
-                .map { info ->
-                    AppInfo(
-                        packageName = info.packageName,
-                        label = info.loadLabel(packageManager).toString(),
-                        versionName = versionOf(info.packageName),
-                        system = info.flags and ApplicationInfo.FLAG_SYSTEM != 0,
-                    )
-                }.filter { includeSystem || !it.system }
+                .map(::appInfo)
+                .filter { includeSystem || !it.system }
         }
+
+    // One lookup instead of loading every app's label and version, which takes seconds on a full phone.
+    override suspend fun find(packageName: String): AppInfo? =
+        withContext(Dispatchers.IO) {
+            if (packageManager.getLaunchIntentForPackage(packageName) == null) null else applicationInfoOf(packageName)?.let(::appInfo)
+        }
+
+    private fun appInfo(info: ApplicationInfo) =
+        AppInfo(
+            packageName = info.packageName,
+            label = info.loadLabel(packageManager).toString(),
+            versionName = versionOf(info.packageName),
+            system = info.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+        )
 
     override suspend fun launch(packageName: String) {
         val intent =
@@ -95,6 +103,18 @@ class PackageAppController(
         } else {
             @Suppress("DEPRECATION")
             packageManager.queryIntentActivities(intent, 0)
+        }
+
+    private fun applicationInfoOf(packageName: String): ApplicationInfo? =
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getApplicationInfo(packageName, 0)
+            }
+        } catch (e: PackageManager.NameNotFoundException) {
+            null
         }
 
     private fun versionOf(packageName: String): String? =
