@@ -132,8 +132,8 @@ object AccessibilityList {
 
     /**
      * One write in a [historyBlock]: [time] as printed (`MM-dd HH:mm:ss.SSS`, device local time, no year),
-     * [oldValue] (cut by the system to about 100 characters, then ending in "..."), and [writer], the `package:` value
-     * ending the line. Each is null when the line does not carry it whole (a line cut before the field).
+     * [oldValue] (cut by the system to 100 characters, with a closing "..." on some builds and none on Samsung),
+     * and [writer], the `package:` value ending the line. Each is null when the line does not carry it whole (a line cut before the field).
      */
     data class HistoryLine(
         val time: String?,
@@ -195,9 +195,9 @@ object AccessibilityList {
     ): Boolean = abs(historyMs - evidenceMs) <= windowMs
 
     /**
-     * True when [oldValue], the setting before the write, names [component] in its visible part (before a closing "..."
-     * when the system cut it): an entry of [component]'s package ("pkg/..."), or, for a cut value, a last partial entry
-     * that is a prefix of [component] at least [MIN_PARTIAL] characters long (`app.pock`). A cut value without either
+     * True when [oldValue], the setting before the write, names [component] in its visible part (the system cuts it at
+     * [CUT_LENGTH] characters, on some builds with a closing "...", on Samsung without one): an entry of
+     * [component]'s package ("pkg/..."), or, for a cut value, a last partial entry that is a prefix of [component] at least [MIN_PARTIAL] characters long (`app.pock`). A cut value without either
      * is false: what was cut off cannot be counted as PocketPilot.
      */
     fun oldValueNamesUs(
@@ -205,10 +205,11 @@ object AccessibilityList {
         component: String,
     ): Boolean {
         val pkg = component.substringBefore('/') + "/"
-        val cut = oldValue.endsWith(TRUNCATED)
-        val visible = entries(oldValue.removeSuffix(TRUNCATED))
+        val cut = oldValue.endsWith(TRUNCATED) || oldValue.length >= CUT_LENGTH
+        val shown = oldValue.removeSuffix(TRUNCATED)
+        val visible = entries(shown)
         if (visible.any { it.startsWith(pkg) }) return true
-        val partial = if (cut && !oldValue.removeSuffix(TRUNCATED).endsWith(":")) visible.lastOrNull() else null
+        val partial = if (cut && !shown.endsWith(":")) visible.lastOrNull() else null
         return partial != null && partial.length >= MIN_PARTIAL && component.startsWith(partial)
     }
 
@@ -346,8 +347,11 @@ object AccessibilityList {
     /** How far the system's removal may be from the app's exit record, either way. */
     const val EVIDENCE_WINDOW_MS = 15_000L
 
-    /** The end of an old value the system cut. */
+    /** The end of an old value the system cut, on builds that mark it. */
     private const val TRUNCATED = "..."
+
+    /** The length the system cuts history values to; Samsung (Android 17) cuts at exactly this with no marker. */
+    private const val CUT_LENGTH = 100
 
     /** The shortest partial last entry of a cut old value that counts as PocketPilot's (`app.pock`). */
     private const val MIN_PARTIAL = 8
