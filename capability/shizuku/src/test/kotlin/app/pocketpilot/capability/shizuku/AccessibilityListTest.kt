@@ -343,6 +343,11 @@ class AccessibilityListTest {
         // Only a cut value has a partial entry: a whole value's last entry must be ours in full.
         assertFalse(AccessibilityList.oldValueNamesUs("com.a/com.a.S:app.pock", ours))
         assertFalse(AccessibilityList.oldValueNamesUs("null", ours))
+        // Samsung cuts at exactly 100 characters with no "...": a 100-character value counts as cut.
+        val samsungCut = ("com.a/com.a.S:".repeat(6) + ours).take(100)
+        assertEquals(100, samsungCut.length)
+        assertTrue(AccessibilityList.oldValueNamesUs(samsungCut, ours))
+        assertFalse(AccessibilityList.oldValueNamesUs(samsungCut.dropLast(1), ours))
     }
 
     @Test
