@@ -19,7 +19,7 @@ androidxTestServices = "1.6.0"
 uiautomator = "2.4.1"
 # The MCP SDK pins the Ktor line; keep ktor equal to the SDK's Ktor dependency.
 mcpKotlinSdk = "0.15.0"
-ktor = "3.5.1"
+ktor = "3.6.3"
 # Shizuku client API; the privileged UserService contract is versioned separately in capability/shizuku.
 shizuku = "13.1.5"
 # PocketPilot's own adb pairing (capability/shizuku): NDK and CMake for the native SPAKE2 code, with BoringSSL and
