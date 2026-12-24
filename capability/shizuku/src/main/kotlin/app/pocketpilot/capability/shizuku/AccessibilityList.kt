@@ -11,6 +11,9 @@ object AccessibilityList {
     /** PocketPilot's service class, in `capability/accessibility`, which this module cannot depend on. */
     const val SERVICE_CLASS = "app.pocketpilot.capability.accessibility.PocketPilotA11yService"
 
+    /** PocketPilot's own service in [pkg] ("pkg/full.Class"), the only component `restoreAccessibility` accepts. */
+    fun componentOf(pkg: String): String = "$pkg/$SERVICE_CLASS"
+
     /** The non-empty entries of [list], which the system reports as null or "null" when the setting is unset. */
     fun entries(list: String?): List<String> =
         list
@@ -115,4 +118,26 @@ class RestoreBudget(
 
     @Synchronized
     fun take(): Int? = if (used >= max) null else ++used
+}
+
+/**
+ * At most [max] automatic restore runs in any [windowMs]: PrivilegedMain asks before each run it schedules after a
+ * delivery, so an app that keeps dying cannot make it run dumpsys and write the setting without end. [now] is the clock.
+ */
+class RestoreRateLimit(
+    private val max: Int,
+    private val windowMs: Long,
+    private val now: () -> Long,
+) {
+    private val runs = ArrayDeque<Long>()
+
+    /** True and counts the run when fewer than [max] ran in the last [windowMs]; false otherwise. */
+    @Synchronized
+    fun take(): Boolean {
+        val t = now()
+        while (runs.isNotEmpty() && t - runs.first() >= windowMs) runs.removeFirst()
+        if (runs.size >= max) return false
+        runs.addLast(t)
+        return true
+    }
 }

@@ -388,20 +388,33 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
     override fun restoreAccessibility(component: String) {
         val pkg = component.substringBefore('/')
         // Only PocketPilot's own service; a oneway call cannot report an error, so a bad one is logged and dropped.
-        if (!PACKAGE.matches(pkg) || component != "$pkg/${AccessibilityList.SERVICE_CLASS}") {
+        if (!PACKAGE.matches(pkg) || component != AccessibilityList.componentOf(pkg)) {
             Log.w(A11Y_TAG, "restoreAccessibility: not PocketPilot's service: ${component.take(MAX_ERROR)}")
             return
         }
-        val userId = Binder.getCallingUid() / PER_USER_RANGE
+        restoreAccessibilityFor(component, userOf(Binder.getCallingUid()))
+    }
+
+    /**
+     * The restore behind [restoreAccessibility], for [component] of [userId], callable in-process: PrivilegedMain runs
+     * it itself after each delivery of its binder to the app, with no binder hop. Returns at once: true when it started
+     * a run, false when one is already running (that run covers this call). One run at a time on a `pp-a11y-restore`
+     * thread, each run writing at most [MAX_A11Y_WRITES] times. The caller checks [component] is PocketPilot's own
+     * service.
+     */
+    fun restoreAccessibilityFor(
+        component: String,
+        userId: Int,
+    ): Boolean {
         if (!restoring.compareAndSet(false, true)) {
-            Log.i(A11Y_TAG, "restoreAccessibility: already running")
-            return
+            Log.i(A11Y_TAG, "Restore already running")
+            return false
         }
-        Log.i(A11Y_TAG, "restoreAccessibility called for user $userId")
+        Log.i(A11Y_TAG, "Restoring Accessibility for user $userId")
         thread(name = "pp-a11y-restore") {
             try {
                 var writes = 0
-                while (a11yRestoreStep(component, userId, writes)) {
+                while (a11yRestoreStep(component, userId, writes) is AccessibilityList.Restore.Write && writes < MAX_A11Y_WRITES) {
                     writes++
                     Thread.sleep(A11Y_RECHECK_MS)
                 }
@@ -412,21 +425,27 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
                 restoring.set(false)
             }
         }
+        return true
     }
 
     /**
-     * One check-and-write for [component] of [userId]: reads the manager's enabled set, then the setting, and when
-     * the setting lists the service but the manager does not, writes the setting with the service moved right after
-     * reading it, so the write carries the current list. True when it wrote; false (reason logged) when it stops.
+     * One check-and-write for [component] of [userId]: reads the setting and stops when it does not list the service;
+     * otherwise reads the manager's enabled set, then the setting again, and when the manager lacks the service, writes
+     * the setting with the service moved right after reading it, so the write carries the current list. Returns the
+     * plan; a [AccessibilityList.Restore.Write] it returns was written, unless [writes] reached [MAX_A11Y_WRITES].
      */
     private fun a11yRestoreStep(
         component: String,
         userId: Int,
         writes: Int,
-    ): Boolean {
+    ): AccessibilityList.Restore {
+        if (!AccessibilityList.contains(readA11ySetting(userId), component)) {
+            Log.i(A11Y_TAG, "Not listed in the setting; nothing to do")
+            return AccessibilityList.Restore.NotListed
+        }
         val enabled = AccessibilityList.enabledInManager(run("dumpsys", "accessibility", max = MAX_DUMP), userId)
-        val setting = run("settings", "--user", "$userId", "get", "secure", A11Y_KEY).trim()
-        when (val plan = AccessibilityList.plan(setting, enabled, component)) {
+        val plan = AccessibilityList.plan(readA11ySetting(userId), enabled, component)
+        when (plan) {
             AccessibilityList.Restore.NotListed -> {
                 Log.i(A11Y_TAG, "Not listed in the setting; nothing to do")
             }
@@ -446,18 +465,19 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
             is AccessibilityList.Restore.Write -> {
                 if (writes >= MAX_A11Y_WRITES) {
                     Log.w(A11Y_TAG, "Still missing from the manager after $writes writes; giving up")
-                    return false
+                } else {
+                    Log.i(
+                        A11Y_TAG,
+                        "Listed in the setting but not enabled in the manager; reordering (write ${writes + 1} of $MAX_A11Y_WRITES)",
+                    )
+                    run("settings", "--user", "$userId", "put", "secure", A11Y_KEY, plan.list)
                 }
-                Log.i(
-                    A11Y_TAG,
-                    "Listed in the setting but not enabled in the manager; reordering (write ${writes + 1} of $MAX_A11Y_WRITES)",
-                )
-                run("settings", "--user", "$userId", "put", "secure", A11Y_KEY, plan.list)
-                return true
             }
         }
-        return false
+        return plan
     }
+
+    private fun readA11ySetting(userId: Int): String = run("settings", "--user", "$userId", "get", "secure", A11Y_KEY).trim()
 
     private fun mutable(packageName: String) {
         AppAdminArgs.checkPackage(packageName)
@@ -595,12 +615,17 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
         /** The AIDL contract version; bump with every change to IPocketPilotPrivileged. */
         const val VERSION = 9
 
+        /** Android's uid range per user. */
+        private const val PER_USER_RANGE = 100_000
+
+        /** The user [uid] belongs to. */
+        fun userOf(uid: Int): Int = uid / PER_USER_RANGE
+
         private const val COMMAND_TIMEOUT_S = 15L
         private const val A11Y_TAG = "PocketPilotA11yRestore"
         private const val A11Y_KEY = "enabled_accessibility_services"
         private const val A11Y_RECHECK_MS = 5_000L
         private const val MAX_A11Y_WRITES = 2
-        private const val PER_USER_RANGE = 100_000
         private const val READ_CHUNK = 4096
         private const val MAX_GESTURE_MS = 10_000L
         private const val MAX_KEYS = 256

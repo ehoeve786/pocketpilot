@@ -57,10 +57,11 @@ enum class PrivilegedSource {
  *
  * After a force-stop Android can keep PocketPilot's Accessibility service listed but unbound. When
  * [accessibilityConnected] is false but the setting lists the service, this asks the privileged service to restore
- * it ([IPocketPilotPrivileged.restoreAccessibility]): about 3 s after a privileged binder attaches (either source),
- * and when [accessibilityConnected] turns false and stays false for about 3 s while a binder is attached. At most
- * 3 automatic calls per process, each logged under `A11yRestore`; the "Turn on Accessibility" button ([restoreAccessibility]) is
- * not counted.
+ * it ([IPocketPilotPrivileged.restoreAccessibility]): about 3 s after Shizuku's binder attaches, and when
+ * [accessibilityConnected] turns false and stays false for about 3 s while a binder of either source is attached. A
+ * binder from the built-in process schedules nothing: PrivilegedMain runs the restore itself after each delivery.
+ * At most 3 automatic calls per process, each logged under `A11yRestore`; the "Turn on Accessibility" button
+ * ([restoreAccessibility]) is not counted.
  */
 class ShizukuConnection(
     private val context: Context,
@@ -127,7 +128,7 @@ class ShizukuConnection(
                 plannedUnbind = false
                 shizukuState = ShizukuState.CONNECTED
                 publish()
-                scheduleA11yRestore(PrivilegedSource.SHIZUKU)
+                scheduleA11yRestore()
             }
 
             override fun onServiceDisconnected(name: ComponentName) {
@@ -206,16 +207,15 @@ class ShizukuConnection(
             runCatching { if (Shizuku.pingBinder()) Shizuku.unbindUserService(args, connection, false) }
         }
         publish()
-        scheduleA11yRestore(PrivilegedSource.BUILT_IN)
     }
 
-    private val a11yRestore = Runnable { restoreA11yIfNeeded("binder attached") }
+    private val a11yRestore = Runnable { restoreA11yIfNeeded("Shizuku binder attached") }
 
     private val autoRestores = RestoreBudget(MAX_AUTO_RESTORES)
 
-    /** Checks Accessibility [A11Y_DELAY_MS] after a binder from [source] attached, replacing a pending check. */
-    private fun scheduleA11yRestore(source: PrivilegedSource) {
-        Log.i(A11Y_TAG, "Privileged binder attached ($source); checking Accessibility in $A11Y_DELAY_MS ms")
+    /** Checks Accessibility [A11Y_DELAY_MS] after Shizuku's binder attached, replacing a pending check. */
+    private fun scheduleA11yRestore() {
+        Log.i(A11Y_TAG, "Shizuku binder attached; checking Accessibility in $A11Y_DELAY_MS ms")
         handler.removeCallbacks(a11yRestore)
         handler.postDelayed(a11yRestore, A11Y_DELAY_MS)
     }
@@ -269,7 +269,7 @@ class ShizukuConnection(
             a11yComponent,
         )
 
-    private val a11yComponent = "${context.packageName}/${AccessibilityList.SERVICE_CLASS}"
+    private val a11yComponent = AccessibilityList.componentOf(context.packageName)
 
     // oneway: returns at once, the service reads the setting and writes it on its own thread.
     private fun callRestore(target: IPocketPilotPrivileged): Boolean =
