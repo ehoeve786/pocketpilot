@@ -6,8 +6,10 @@ import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.model.Session
 import app.pocketpilot.core.model.SessionId
 import app.pocketpilot.core.model.SessionKind
+import app.pocketpilot.core.model.ToolCall
 import app.pocketpilot.core.model.ToolErrorCode
 import app.pocketpilot.core.model.ToolSpec
+import app.pocketpilot.core.model.string
 
 /** The policy engine's answer for one call. */
 sealed interface Decision {
@@ -92,14 +94,16 @@ class PolicyEngine(
     // Many MCP clients never end their session, so a session's confirmations also go once it has been idle a while.
     private val lastUsed = HashMap<SessionId, Long>()
 
-    /** Checks a call before it runs. */
+    /**
+     * Checks a call before it runs. [detailOf] gives what the confirmation shows (see
+     * [ConfirmationRequest.detail]); it can cost a lookup, so it is only called when the call may need confirming.
+     */
     suspend fun before(
         session: Session,
         spec: ToolSpec,
-        /** Shown in the confirmation; see [ConfirmationRequest.detail]. */
-        detail: String? = null,
         /** The app the call will open or change, when the tool knows it in advance. */
         targetPackage: String? = null,
+        detailOf: suspend () -> String? = { null },
     ): Decision {
         if (session.kind == SessionKind.MCP_CLIENT && clientsStopped()) {
             return Decision.Deny(
@@ -117,7 +121,8 @@ class PolicyEngine(
             )
         }
         // Keyed by the client, not the session: a client that reconnects gets a new session but not a new window.
-        if (!rateLimiter.tryAcquire(session.principal)) {
+        // The kind is part of the key, so a remote client named like the owner or a rule cannot use up their window.
+        if (!rateLimiter.tryAcquire("${session.kind}:${session.principal}")) {
             return Decision.Deny(
                 ToolErrorCode.RATE_LIMITED,
                 "Too many calls: the limit is $DEFAULT_CALLS_PER_MINUTE a minute per session",
@@ -163,10 +168,12 @@ class PolicyEngine(
 
         // ASK confirms once per session and exact change; a DESTRUCTIVE tool can only be ASK and asks every call.
         val asksOnce = mode == ToolMode.ASK && spec.riskTier != RiskTier.DESTRUCTIVE
-        val needsConfirmation =
-            confirmBecauseOfApp ||
-                (spec.riskTier == RiskTier.DESTRUCTIVE && !ownerApprovedDestructive(session.id, spec.name)) ||
-                (asksOnce && !alreadyConfirmed(session.id, spec.name, detail))
+        val confirmsAlways =
+            confirmBecauseOfApp || (spec.riskTier == RiskTier.DESTRUCTIVE && !ownerApprovedDestructive(session.id, spec.name))
+        // A tool confirmed whatever its detail needs no detail; otherwise the detail decides whether this change was confirmed.
+        val asks = asksOnce && !alreadyConfirmed(session.id, spec.name, null)
+        val detail = if (confirmsAlways || asks) detailOf() else null
+        val needsConfirmation = confirmsAlways || (asks && (detail == null || !alreadyConfirmed(session.id, spec.name, detail)))
         if (needsConfirmation) {
             val answer =
                 confirmer?.confirm(
@@ -230,8 +237,12 @@ class PolicyEngine(
      * denied app, such as a wait during which the owner opened their bank, is withheld too, but the
      * phone stays where the owner put it.
      */
-    suspend fun after(spec: ToolSpec): Decision {
-        if (!spec.touchesScreen()) return Decision.Allow
+    suspend fun after(
+        spec: ToolSpec,
+        /** The call that ran, for tools that change the app in front only for some arguments. */
+        call: ToolCall? = null,
+    ): Decision {
+        if (!spec.touchesScreen() && !call.opensNotification()) return Decision.Allow
         val front = foreground() ?: return Decision.Allow
         if (appPolicy.modeFor(front) != AppMode.DENY) return Decision.Allow
         if (spec.riskTier == RiskTier.READ) return deniedApp(front)
@@ -334,8 +345,12 @@ class PolicyEngine(
                 "(home) or app.launch another app.",
         )
 
-    /** Tools that read the screen, act on it, or change which app is in front. */
-    private fun ToolSpec.touchesScreen(): Boolean = requiredScopes.any { it in SCREEN_SCOPES }
+    /**
+     * notify.act can bring an app to the front: "open" taps the notification and its other actions (reply, a
+     * notification's own buttons) may start an activity, so only "dismiss" is known to stay in the background.
+     */
+    private fun ToolCall?.opensNotification(): Boolean =
+        this != null && tool == NOTIFY_ACT && !arguments.string("action")?.trim().equals(DISMISS_ACTION, ignoreCase = true)
 
     companion object {
         const val DEFAULT_CALLS_PER_MINUTE = 120
@@ -343,9 +358,35 @@ class PolicyEngine(
         /** After this long without a call, a session's confirmations are dropped and its next sensitive call asks again. */
         const val SESSION_IDLE_MS = 12 * 60 * 60 * 1000L
 
-        private val SCREEN_SCOPES = setOf(Scope.SCREEN_READ, Scope.UI_INTERACT, Scope.APPS_CONTROL)
+        private const val NOTIFY_ACT = "notify.act"
+        private const val DISMISS_ACTION = "dismiss"
 
         /** Ways out of a denied app, allowed even while it is in front. */
         private val LEAVING_TOOLS = setOf("ui.global_action", "app.launch")
     }
 }
+
+private val SCREEN_SCOPES = setOf(Scope.SCREEN_READ, Scope.UI_INTERACT)
+
+/**
+ * Tools that read the screen, act on it, or change which app is in front, so policy checks the app in front for
+ * them. apps:control counts too, except for the named admin tools that only change an app's settings or state
+ * through the shell in the background. Every other apps:control tool, such as app.start_activity,
+ * app.send_broadcast, app.launch and app.open_url, can bring an app to the front and so counts as screen work.
+ */
+fun ToolSpec.touchesScreen(): Boolean {
+    if (requiredScopes.any { it in SCREEN_SCOPES }) return true
+    return Scope.APPS_CONTROL in requiredScopes && name !in BACKGROUND_ADMIN_TOOLS
+}
+
+/** apps:control tools that run in the background and never open an app. */
+private val BACKGROUND_ADMIN_TOOLS =
+    setOf(
+        "app.stop",
+        "app.set_permission",
+        "app.set_appop",
+        "app.set_enabled",
+        "app.clear_data",
+        "app.set_battery_optimization",
+        "app.set_standby_bucket",
+    )

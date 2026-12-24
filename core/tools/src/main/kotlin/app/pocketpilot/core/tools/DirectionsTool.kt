@@ -7,7 +7,6 @@ import app.pocketpilot.capability.api.screen.InputController
 import app.pocketpilot.capability.api.screen.Role
 import app.pocketpilot.capability.api.screen.ScreenReader
 import app.pocketpilot.capability.api.screen.Snapshot
-import app.pocketpilot.capability.api.screen.SnapshotOptions
 import app.pocketpilot.capability.api.screen.SwipeDirection
 import app.pocketpilot.capability.api.screen.Target
 import app.pocketpilot.core.model.CapabilityId
@@ -296,7 +295,7 @@ class AppDirectionsTool(
 
         /** Reads the screen and returns the whole result cards on it. */
         suspend fun read(): List<MapsPlace> {
-            val snapshot = reader.snapshot(SnapshotOptions(maxElements = MAX_ELEMENTS))
+            val snapshot = reader.snapshot(OWN_USE.copy(maxElements = MAX_ELEMENTS))
             lastSnapshot = snapshot.id
             lastElements = snapshot.elements
             lastList = MapsResults.resultList(snapshot)
@@ -314,7 +313,7 @@ class AppDirectionsTool(
 
     /** Picks the travel mode tab on the route screen; Maps opens it on driving. False when the tab is not there. */
     private suspend fun selectMode(mode: String): Boolean {
-        val snapshot = reader.snapshot(SnapshotOptions(maxElements = MAX_ELEMENTS))
+        val snapshot = reader.snapshot(OWN_USE.copy(maxElements = MAX_ELEMENTS))
         val word = MODE_LABELS.getValue(mode)
         val tab = snapshot.elements.firstOrNull { it.clickable && it.description?.startsWith(word, ignoreCase = true) == true }
         if (tab == null) return false
@@ -327,7 +326,7 @@ class AppDirectionsTool(
         val args = IntentArgs.build(null, MAPS, VIEW, uri, null, emptyList(), emptyList())
         admin.startIntent(args, broadcast = false)
         withTimeoutOrNull(OPEN_WAIT_MS) {
-            while (reader.foreground()?.packageName != MAPS) reader.awaitChange(OPEN_WAIT_MS)
+            while (reader.foreground()?.packageName != MAPS) reader.awaitAnyChange(OPEN_WAIT_MS)
         }
         // Everything after this reads the screen and taps on it, so it must be Maps that is showing.
         if (reader.foreground()?.packageName != MAPS) {

@@ -2,6 +2,7 @@ package app.pocketpilot.core.tools
 
 import app.pocketpilot.capability.api.screen.Bounds
 import app.pocketpilot.capability.api.screen.Element
+import app.pocketpilot.capability.api.screen.ForegroundApp
 import app.pocketpilot.capability.api.screen.Frame
 import app.pocketpilot.capability.api.screen.Role
 import app.pocketpilot.capability.api.screen.ScreenCapturer
@@ -172,6 +173,44 @@ class ScreenAndUiToolsTest {
         runTest {
             assertFalse(call("ui.swipe", """{"direction":"up"}""").isError)
             assertEquals("swipe 540,2040 540,360 300", input.calls.single())
+        }
+
+    @Test
+    fun `a swipe that needs the screen size reads the screen once`() =
+        runTest {
+            call("ui.swipe", """{"direction":"up","returnSnapshot":false}""")
+            call("ui.swipe", """{"fromX":50,"fromY":21,"toX":50,"toY":75,"unit":"percent","returnSnapshot":false}""")
+            assertEquals(2, input.calls.size, input.calls.toString())
+            assertEquals(2, reader.snapshots)
+            assertTrue(reader.options.all { it == WHOLE_SCREEN })
+        }
+
+    @Test
+    fun `a direction swipe toward a hidden app is refused`() =
+        runTest {
+            reader.snapshot = reader.snapshot.copy(hidden = listOf(Bounds(0, 1000, 1080, 2000)))
+            assertEquals(ToolErrorCode.DENIED_BY_POLICY, call("ui.swipe", """{"direction":"up"}""").errorCode)
+            assertTrue(input.calls.isEmpty())
+        }
+
+    @Test
+    fun `back is refused when the app in front cannot be read`() =
+        runTest {
+            reader.foregroundFailure = ToolException(ToolErrorCode.CAPABILITY_UNAVAILABLE, "cannot read")
+            assertEquals(ToolErrorCode.DENIED_BY_POLICY, call("ui.global_action", """{"action":"back"}""").errorCode)
+            assertFalse(call("ui.global_action", """{"action":"home","returnSnapshot":false}""").isError, "home stays the way out")
+            assertEquals(listOf("global HOME"), input.calls)
+        }
+
+    @Test
+    fun `back is refused when no app window is in front`() =
+        runTest {
+            reader.foregroundApp = null
+            assertEquals(ToolErrorCode.DENIED_BY_POLICY, call("ui.global_action", """{"action":"back","returnSnapshot":false}""").errorCode)
+            assertTrue(input.calls.isEmpty())
+            reader.foregroundApp = ForegroundApp("com.android.settings", "SettingsActivity")
+            assertFalse(call("ui.global_action", """{"action":"back","returnSnapshot":false}""").isError)
+            assertEquals(listOf("global BACK"), input.calls)
         }
 
     @Test

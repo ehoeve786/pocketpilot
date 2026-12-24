@@ -32,6 +32,7 @@ class A11yInputController(
 ) : InputController {
     override val backendId: String = BackendIds.ACCESSIBILITY
     override val available: StateFlow<Boolean> = A11yBridge.connected
+    override val checksFocusedPassword: Boolean = true
 
     override suspend fun tap(target: Target) {
         // Turn content changes on before the gesture, so the settle that follows can see the screen move.

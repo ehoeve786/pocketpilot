@@ -2,6 +2,7 @@ package app.pocketpilot.capability.accessibility
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
+import android.util.Log
 import android.view.Display
 import app.pocketpilot.capability.api.BackendIds
 import app.pocketpilot.capability.api.screen.Frame
@@ -63,20 +64,11 @@ class A11yScreenCapturer : ScreenCapturer {
                 screenshotExecutor,
                 object : AccessibilityService.TakeScreenshotCallback {
                     override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
-                        val buffer = screenshot.hardwareBuffer
+                        // A failed copy (out of memory for a full-size frame, say) must still end the wait.
                         val frame =
-                            buffer.use {
-                                val hardware = Bitmap.wrapHardwareBuffer(it, screenshot.colorSpace)
-                                val software = hardware?.copy(Bitmap.Config.ARGB_8888, false)
-                                hardware?.recycle()
-                                software?.let { bitmap ->
-                                    // Full resolution: redaction boxes, crop regions and taps are in screen pixels.
-                                    val pixels = IntArray(bitmap.width * bitmap.height)
-                                    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-                                    bitmap.recycle()
-                                    Frame(bitmap.width, bitmap.height, pixels)
-                                }
-                            }
+                            runCatching { toFrame(screenshot) }
+                                .onFailure { Log.w(TAG, "The screenshot could not be converted", it) }
+                                .getOrNull()
                         continuation.resume(frame?.let(Shot::Taken) ?: Shot.Failed(-1))
                     }
 
@@ -85,7 +77,25 @@ class A11yScreenCapturer : ScreenCapturer {
             )
         }
 
+    private fun toFrame(screenshot: AccessibilityService.ScreenshotResult): Frame? =
+        screenshot.hardwareBuffer.use {
+            val hardware = Bitmap.wrapHardwareBuffer(it, screenshot.colorSpace)
+            val software = hardware?.copy(Bitmap.Config.ARGB_8888, false)
+            hardware?.recycle()
+            software?.let { bitmap ->
+                try {
+                    // Full resolution: redaction boxes, crop regions and taps are in screen pixels.
+                    val pixels = IntArray(bitmap.width * bitmap.height)
+                    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                    Frame(bitmap.width, bitmap.height, pixels)
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        }
+
     private companion object {
+        const val TAG = "A11yScreenCapturer"
         const val RETRY_DELAY_MS = 400L
 
         // One shared thread: every capturer, and every screenshot, runs in order instead of each leaving a thread behind.
