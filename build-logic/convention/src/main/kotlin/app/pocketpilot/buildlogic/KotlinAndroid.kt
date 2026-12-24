@@ -14,6 +14,7 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
 internal fun Project.configureKotlinAndroid(commonExtension: CommonExtension) {
     commonExtension.apply {
         compileSdk = PocketPilotSdk.COMPILE
+        compileSdkMinor = PocketPilotSdk.COMPILE_MINOR
         defaultConfig.apply {
             minSdk = PocketPilotSdk.MIN
         }

@@ -190,6 +190,7 @@ The pull requests below are the write-ups; this section is the short form. Dates
 
 - One branch merging Dependabot's five Gradle groups: Kotlin 2.4.21 → 2.5.0 and KSP 2.3.15 → 2.3.16 (no newer AGP, stays 9.5.3), Compose BOM 2025.09.00 → 2026.12.00, androidx.core 1.15.0 → 1.20.0, Ktor 3.5.1 → 3.6.3, Hilt 2.59 → 2.61, kotlinx-serialization 1.11.0 → 1.13.0, HiddenApiBypass 6.1 → 6.2, Gradle wrapper 9.7.1 → 9.9.4 (checksum matches services.gradle.org). Both verification-metadata files regenerated as `verification-metadata.yml` does.
 - libc++ prefab stays 27.0.12077973: 30.0.16248370 is built with LLVM 21 and NDK 29's `ld.lld` (LLVM 20) cannot read it ("Unknown attribute kind (102)"). `.github/dependabot.yml` ignores its major versions; bump it by hand with the NDK.
+- `compileSdk` is 37.1 (`PocketPilotSdk.COMPILE` 37, `COMPILE_MINOR` 1): Compose BOM 2026.12.00, androidx.core 1.20.0 and HiddenApiBypass 6.2 require it in their AAR metadata. `targetSdk` stays 36. AGP installs platform 37.1 when it is missing.
 - The MCP Kotlin SDK stays 0.15.0, which asks for Ktor 3.5.1; Gradle resolves Ktor 3.6.3 for it. SDK 0.17.0 (Ktor 3.6.1) is out but was not part of these PRs.
 
 ### Unmerged — agent review fixes (`fix/review-agent`)
