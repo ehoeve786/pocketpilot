@@ -32,3 +32,25 @@ func TestForgetDropsTheCloudflareToken(t *testing.T) {
 		t.Fatal("the Cloudflare token stayed in memory after Forget")
 	}
 }
+
+func TestARequestRunningAtForgetDoesNotCacheTheToken(t *testing.T) {
+	c := NewCertManager(memBlobs{})
+	c.Configure("phone.example.com", "owner@example.com", "secret-token")
+	c.mu.Lock()
+	cached := c.cloudflareForLocked("secret-token")
+	c.mu.Unlock()
+	if c.cf != cached {
+		t.Fatal("the configured token's client was not cached")
+	}
+	c.Forget()
+	// As issue does when it reaches Cloudflare after the owner pressed Forget.
+	c.mu.Lock()
+	late := c.cloudflareForLocked("secret-token")
+	c.mu.Unlock()
+	if late == nil || late.token != "secret-token" {
+		t.Fatalf("the running request got %+v", late)
+	}
+	if c.cf != nil {
+		t.Fatal("a client holding the forgotten token was cached")
+	}
+}

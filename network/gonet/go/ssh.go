@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -19,7 +20,13 @@ import (
 
 // SshResult is what one command on a server returned. HostKey is the server's key (type and base64), which the
 // app pins on the first connection and passes back as pinnedHostKey afterwards.
+//
+// When the connection itself failed, Kind says how (one of the SshKind constants) and Error says it for the owner;
+// the command did not run. Kind is empty when the command ran.
 type SshResult struct {
+	Kind  string
+	Error string
+
 	ExitCode int
 	Stdout   string
 	Stderr   string
@@ -28,6 +35,22 @@ type SshResult struct {
 	// the server.
 	Closed  bool
 	HostKey string
+}
+
+// How a connection failed, in SshResult.Kind. The app matches these, so they must not change.
+const (
+	// SshKindUnreachable: no SSH server answered; the dial failed or nothing spoke before the deadline. The app tries
+	// the server's next address.
+	SshKindUnreachable = "unreachable"
+	// SshKindHostKeyChanged: the server showed a key other than the pinned one, or none of its type.
+	SshKindHostKeyChanged = "host_key_changed"
+	// SshKindAuth: the server refused the sign-in.
+	SshKindAuth = "auth"
+)
+
+func (r *SshResult) fail(kind, message string) (*SshResult, error) {
+	r.Kind, r.Error = kind, message
+	return r, nil
 }
 
 // sshOutputMax bounds each of stdout and stderr, so a chatty command cannot fill the app's memory.
@@ -109,11 +132,14 @@ func SshExec(host string, port int, user, privateKey, password, pinnedHostKey, c
 			seen := key.Type() + " " + base64.StdEncoding.EncodeToString(key.Marshal())
 			result.HostKey = seen
 			if pinnedHostKey != "" && seen != pinnedHostKey {
-				return errors.New("the server's key changed since PocketPilot first connected; if that is expected, forget its key in Settings")
+				return errHostKeyChanged
 			}
 			return nil
 		},
-		Timeout: 10 * time.Second,
+		// With a key pinned, the server is asked for that key's type only. A server that also has keys of other types
+		// would otherwise show one of those, which could never match.
+		HostKeyAlgorithms: hostKeyAlgorithms(pinnedHostKey),
+		Timeout:           10 * time.Second,
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -122,19 +148,31 @@ func SshExec(host string, port int, user, privateKey, password, pinnedHostKey, c
 	dialer := net.Dialer{Timeout: config.Timeout}
 	conn, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
-		return nil, fmt.Errorf("could not reach %s: %w", address, err)
+		return result.fail(SshKindUnreachable, fmt.Sprintf("could not reach %s: %v", address, err))
 	}
 	// The handshake and the command both stop at the deadline.
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
+	// The handshake has a shorter deadline of its own, so a server that accepts but never speaks SSH is reported
+	// unreachable before the command's time is used up, and the app still has time for the next address.
+	handshakeEnd := time.Now().Add(sshHandshakeTimeout)
+	conn.SetDeadline(handshakeEnd)
 	sshConn, chans, reqs, err := ssh.NewClientConn(conn, address, config)
 	if err != nil {
 		conn.Close()
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("%s did not answer within %s", address, timeout)
+		if ctx.Err() != nil || !time.Now().Before(handshakeEnd) || errors.Is(err, os.ErrDeadlineExceeded) {
+			return result.fail(SshKindUnreachable, fmt.Sprintf("could not reach %s: it did not answer as an SSH server in time", address))
 		}
-		return nil, fmt.Errorf("could not sign in to %s: %w", address, err)
+		var negotiation *ssh.AlgorithmNegotiationError
+		if errors.Is(err, errHostKeyChanged) ||
+			(pinnedHostKey != "" && errors.As(err, &negotiation) && negotiation.What == "host key") {
+			// A different key, or the server no longer has a key of the pinned type.
+			return result.fail(SshKindHostKeyChanged, errHostKeyChanged.Error())
+		}
+		return result.fail(SshKindAuth, fmt.Sprintf("could not sign in to %s: %v", address, err))
 	}
+	// The command runs until the call's own deadline.
+	conn.SetDeadline(time.Time{})
 	client := ssh.NewClient(sshConn, chans, reqs)
 	defer client.Close()
 
@@ -172,6 +210,24 @@ func SshExec(host string, port int, user, privateKey, password, pinnedHostKey, c
 		result.Closed = true
 	}
 	return result, nil
+}
+
+// sshHandshakeTimeout bounds the SSH handshake and sign-in on each address; a variable for tests.
+var sshHandshakeTimeout = 15 * time.Second
+
+var errHostKeyChanged = errors.New("the server's key changed since PocketPilot first connected; if that is expected, forget its key in Settings")
+
+// hostKeyAlgorithms is what the client accepts for a pinned key (`type base64`): its type, or for an RSA key the
+// signature algorithms an RSA key signs with. Nil, the library's default, when nothing is pinned.
+func hostKeyAlgorithms(pinnedHostKey string) []string {
+	keyType, _, found := strings.Cut(pinnedHostKey, " ")
+	if !found || keyType == "" {
+		return nil
+	}
+	if keyType == ssh.KeyAlgoRSA {
+		return []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA}
+	}
+	return []string{keyType}
 }
 
 // cappedBuffer keeps the first sshOutputMax bytes and drops the rest, so the command never blocks on a full pipe.

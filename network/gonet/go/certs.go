@@ -60,6 +60,26 @@ type CertManager struct {
 	lapsed bool
 	// forgets counts Forget calls, so a request that was running when the owner pressed Forget is discarded.
 	forgets int
+	// cf is kept between calls so its zone and address caches last; replaced when the token changes.
+	cf *cloudflare
+}
+
+// cloudflareLocked is the API client for token, reusing the last one while the token is the same.
+func (c *CertManager) cloudflareLocked(token string) *cloudflare {
+	if c.cf == nil || c.cf.token != token || c.cf.base != c.cloudflareAPI {
+		c.cf = newCloudflare(c.cloudflareAPI, token)
+	}
+	return c.cf
+}
+
+// cloudflareForLocked is the API client for a request that started with token. It is cached only while token is
+// still the configured one: after Forget or a new token, a request still running gets a client of its own, so the
+// old token is not kept in memory once it finishes.
+func (c *CertManager) cloudflareForLocked(token string) *cloudflare {
+	if token != c.token {
+		return newCloudflare(c.cloudflareAPI, token)
+	}
+	return c.cloudflareLocked(token)
 }
 
 // NewCertManager keeps the ACME account key and certificates in blobs.
@@ -179,13 +199,16 @@ func (c *CertManager) PointDomainAt(ip string) error {
 	}
 	c.mu.Lock()
 	domain, token := c.domain, c.token
+	var cf *cloudflare
+	if token != "" {
+		cf = c.cloudflareLocked(token)
+	}
 	c.mu.Unlock()
 	if domain == "" || token == "" {
 		return errors.New("set a domain and a Cloudflare API token first")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cf := &cloudflare{base: c.cloudflareAPI, token: token}
 	if err := cf.setA(ctx, domain, addr.String()); errors.Is(err, errDomainProxied) {
 		c.logs.logf("ppnet: not pointing %s at %s: %v", domain, ip, err)
 		return nil
@@ -203,6 +226,7 @@ func (c *CertManager) Forget() {
 	defer c.mu.Unlock()
 	// The Cloudflare token goes too, so it does not stay in memory after the owner has forgotten the certificate.
 	c.token = ""
+	c.cf = nil
 	c.cert, c.notAfter, c.lastError = nil, time.Time{}, ""
 	c.lapsed = false
 	c.forgets++
@@ -283,7 +307,9 @@ func (c *CertManager) issue(ctx context.Context, domain, email, token string) (*
 	if err != nil {
 		return nil, time.Time{}, fmt.Errorf("starting the order: %w", err)
 	}
-	cf := &cloudflare{base: c.cloudflareAPI, token: token}
+	c.mu.Lock()
+	cf := c.cloudflareForLocked(token)
+	c.mu.Unlock()
 	for _, authzURL := range order.AuthzURLs {
 		if err := c.authorize(ctx, client, cf, authzURL); err != nil {
 			return nil, time.Time{}, err

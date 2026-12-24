@@ -542,7 +542,7 @@ class MainActivity : ComponentActivity() {
                                     it.port,
                                     it.user,
                                     it.usePassword,
-                                    it.hostKey.isNotEmpty(),
+                                    it.hostKeyFingerprint,
                                 )
                             },
                 )

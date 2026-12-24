@@ -100,7 +100,8 @@ class AuthorizationServer(
 
     /**
      * The agent relay was removed (2026-12-10). Grants made for it go with their tokens; a client left with no
-     * grant goes too, while a client that also holds a phone grant keeps it. A failed save keeps the old state.
+     * grant goes too, while a client that also holds a phone grant keeps it. A failed save keeps the old state, in
+     * memory as on disk, and the drop is tried again at the next start.
      */
     private fun dropRemovedRelayGrants() {
         val relay = state.grants.filter { REMOVED_RELAY_SCOPE in it.scopes }
@@ -123,6 +124,8 @@ class AuthorizationServer(
     private class AuthorizationCode(
         val clientId: String,
         val redirectUri: String,
+        /** Whether the authorization request named [redirectUri]; only then must the exchange name it (RFC 6749 4.1.3). */
+        val redirectUriSent: Boolean,
         val codeChallenge: String,
         val grantId: String,
         val expiresAtMillis: Long,
@@ -131,6 +134,7 @@ class AuthorizationServer(
     private class PendingAuthorization(
         var request: ConsentRequest,
         val redirectUri: String,
+        val redirectUriSent: Boolean,
         val state: String?,
         val codeChallenge: String,
         var result: AuthorizationStatus = AuthorizationStatus.Waiting,
@@ -205,6 +209,7 @@ class AuthorizationServer(
                 PendingAuthorization(
                     request = ConsentRequest(id, client.id, shownName(client), hostOf(redirectUri), emptySet(), clock.nowMillis()),
                     redirectUri = redirectUri,
+                    redirectUriSent = params["redirect_uri"] != null,
                     state = oauthState,
                     codeChallenge = "",
                     result = AuthorizationStatus.Redirect(errorRedirect(redirectUri, code, description, oauthState)),
@@ -242,7 +247,7 @@ class AuthorizationServer(
                 ?.trimEnd('/')
                 ?.take(MAX_RESOURCE)
                 ?.takeIf { it.isNotEmpty() }
-        waiting[id] = PendingAuthorization(request, redirectUri, oauthState, challenge, resource = resource)
+        waiting[id] = PendingAuthorization(request, redirectUri, params["redirect_uri"] != null, oauthState, challenge, resource = resource)
         mutablePending.update { it + request }
         return id
     }
@@ -300,6 +305,7 @@ class AuthorizationServer(
             AuthorizationCode(
                 clientId = pendingAuth.request.clientId,
                 redirectUri = pendingAuth.redirectUri,
+                redirectUriSent = pendingAuth.redirectUriSent,
                 codeChallenge = pendingAuth.codeChallenge,
                 grantId = grant.id,
                 expiresAtMillis = now + CODE_LIFETIME_MS,
@@ -342,8 +348,10 @@ class AuthorizationServer(
         if (params["client_id"] != null && params["client_id"] != code.clientId) {
             throw OAuthException("invalid_grant", "The code was issued to another client")
         }
-        // The authorization request always named a redirect URI, so the exchange must name the same one.
-        if (params["redirect_uri"] != code.redirectUri) {
+        // RFC 6749 4.1.3: the exchange must name the authorization request's redirect URI if that request named one. A
+        // request that left it out used the client's only registered URI; the exchange may then leave it out too.
+        val sentUri = params["redirect_uri"]
+        if (sentUri != code.redirectUri && (code.redirectUriSent || sentUri != null)) {
             throw OAuthException("invalid_grant", "redirect_uri does not match the authorization request")
         }
         val verifier = params["code_verifier"] ?: throw OAuthException("invalid_request", "code_verifier is required")
@@ -378,6 +386,7 @@ class AuthorizationServer(
         val refresh = "pprt_" + randomToken(TOKEN_BYTES)
         update { s ->
             s.copy(
+                // A used refresh token stays until it expires, so its reuse revokes the grant for its whole life.
                 tokens =
                     s.tokens.filter { it.expiresAtMillis > now } +
                         TokenRecord(sha256(access), grantId, TokenKind.ACCESS, now + ACCESS_LIFETIME_MS) +
@@ -409,7 +418,7 @@ class AuthorizationServer(
                 .filter { it.clientId == clientId }
                 .map(Grant::id)
                 .toSet()
-        update { s ->
+        revoke { s ->
             s.copy(
                 clients = s.clients.filterNot { it.id == clientId },
                 grants = s.grants.filterNot { it.id in grantIds },
@@ -422,7 +431,7 @@ class AuthorizationServer(
     /** The kill switch: every client loses access at once. */
     @Synchronized
     fun revokeAll() {
-        update { OAuthState() }
+        revoke { OAuthState() }
         codes.clear()
         waiting.keys.toList().forEach(::deny)
     }
@@ -435,14 +444,36 @@ class AuthorizationServer(
     }
 
     private fun revokeGrant(grantId: String) {
-        update { s -> s.copy(grants = s.grants.filterNot { it.id == grantId }, tokens = s.tokens.filterNot { it.grantId == grantId }) }
+        revoke { s -> s.copy(grants = s.grants.filterNot { it.id == grantId }, tokens = s.tokens.filterNot { it.grantId == grantId }) }
     }
 
     // Internals
 
+    /**
+     * Saves the changed state, then adopts it, so a failed save leaves memory as it is on disk. For additions such as
+     * registering and issuing tokens: nothing the client was told about is lost at the next start.
+     */
     private fun update(change: (OAuthState) -> OAuthState) {
-        state = change(state)
-        store.save(state)
+        val next = change(state)
+        store.save(next)
+        adopt(next)
+    }
+
+    /**
+     * Adopts a revocation even when its save fails, then rethrows: the revoked access ends now, in memory, and the
+     * owner sees the error. Until a later save succeeds, the revoked grant would come back only at the next start.
+     */
+    private fun revoke(change: (OAuthState) -> OAuthState) {
+        val next = change(state)
+        try {
+            store.save(next)
+        } finally {
+            adopt(next)
+        }
+    }
+
+    private fun adopt(next: OAuthState) {
+        state = next
         mutableClients.value = summaries()
     }
 
