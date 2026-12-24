@@ -186,6 +186,13 @@ Times are Pacific Standard Time (UTC−8). The UTC instant is in parentheses. Me
 
 The pull requests below are the write-ups; this section is the short form. Dates and merge SHAs for PocketPilot Bot are in the work log above.
 
+### Unmerged — Accessibility rebind after a force-stop (`fix/a11y-rebind`)
+
+- `onboarding/A11yServiceList` (pure, unit-tested): shell commands to remove the service from `enabled_accessibility_services` (full or short form, other services keep their order) and to append it unless listed (plus `accessibility_enabled` 1); `restoreCommand` (one `settings put` of the original list plus the service, only when the service is missing afterwards); `keepPackage` for HardwareWatch.
+- `onboarding/A11yRebinder` is the only writer of PocketPilot's own entry, behind one `Mutex`. A rebind records the list, runs the remove (10 s timeout), waits 1 s, runs the add (30 s timeout), then always reads the list back and runs the restore if the service is missing, whatever the exit code, timeout or exception. `rebinding()` is true during a rebind and for 2 s after; `HardwareWatch` then ignores changes for PocketPilot's own package, so no "Accessibility service off/on" trigger fires for it.
+- `MainActivity.turnOnAccessibility()`: nothing is written when `A11yBridge` is connected; otherwise `A11yRebinder.turnOn()` adds the service if it is not listed and rebinds it if it is. Shell down or command failed: opens Accessibility settings.
+- `onboarding/A11yRecovery`, started from `PocketPilotApplication`: from 5 s after process start, while the service is listed, when the privileged shell (`ShizukuShellRunner`, own process or Shizuku) is up and the service stays unbound for 2 s, it rebinds (re-checking `connected` and "listed" inside the mutex), waits 10 s for the connection and, if still unbound, rebinds once more. At most 2 automatic rebinds per process; the count does not reset when the shell goes away and comes back. It never adds an unlisted service. Logs under tags `A11yRecovery` and `A11yRebinder`. Needs an on-device check: force-stop, reopen, check Accessibility connects and no accessibility rule fires.
+
 ### Unmerged — Dependabot Gradle bumps #274–#278 (`deps/gradle-bumps-2026-12`)
 
 - One branch merging Dependabot's five Gradle groups: Kotlin 2.4.21 → 2.5.0 and KSP 2.3.15 → 2.3.16 (no newer AGP, stays 9.5.3), Compose BOM 2025.09.00 → 2026.12.00, androidx.core 1.15.0 → 1.20.0, Ktor 3.5.1 → 3.6.3, Hilt 2.59 → 2.61, kotlinx-serialization 1.11.0 → 1.13.0, HiddenApiBypass 6.1 → 6.2, Gradle wrapper 9.7.1 → 9.9.4 (checksum matches services.gradle.org). Both verification-metadata files regenerated as `verification-metadata.yml` does.

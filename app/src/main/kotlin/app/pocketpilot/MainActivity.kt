@@ -2,7 +2,6 @@ package app.pocketpilot
 
 import android.Manifest
 import android.app.NotificationManager
-import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -45,7 +44,6 @@ import app.pocketpilot.automation.HomeAssistant
 import app.pocketpilot.automation.requestHomeScreenIcon
 import app.pocketpilot.automation.updateHomeScreenIcon
 import app.pocketpilot.capability.accessibility.A11yBridge
-import app.pocketpilot.capability.accessibility.PocketPilotA11yService
 import app.pocketpilot.capability.api.DeviceInfoSource
 import app.pocketpilot.capability.files.SafFileStore
 import app.pocketpilot.capability.notifications.ListenerNotificationSource
@@ -90,9 +88,11 @@ import app.pocketpilot.network.ssh.SshServer
 import app.pocketpilot.network.ssh.SshServers
 import app.pocketpilot.network.tailscale.TailscaleProvider
 import app.pocketpilot.network.wireguard.WireGuardProvider
+import app.pocketpilot.onboarding.A11yRebinder
 import app.pocketpilot.onboarding.OnboardingStore
 import app.pocketpilot.onboarding.SetupActions
 import app.pocketpilot.onboarding.SetupState
+import app.pocketpilot.onboarding.runIfAvailable
 import app.pocketpilot.onboarding.setupSteps
 import app.pocketpilot.privileged.PairingNotifier
 import app.pocketpilot.security.BiometricGate
@@ -162,6 +162,8 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var screenshotLock: ScreenshotLock
 
     @Inject lateinit var shizukuShell: ShizukuShellRunner
+
+    @Inject lateinit var a11yRebinder: A11yRebinder
 
     @Inject lateinit var appScope: CoroutineScope
 
@@ -883,15 +885,20 @@ class MainActivity : ComponentActivity() {
             viaShizukuOr("cmd deviceidle whitelist +$packageName", Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
 
-    /** Adds PocketPilot's Accessibility service to the enabled list through Shizuku, or opens Accessibility settings. */
+    /**
+     * Adds PocketPilot's Accessibility service to the enabled list through Shizuku, or opens Accessibility settings.
+     * When it is connected nothing is written; when it is listed but not bound (kept after a force-stop), it is removed
+     * and added again so Android binds it.
+     */
     private fun turnOnAccessibility() =
         withOwner {
-            val service = ComponentName(this, PocketPilotA11yService::class.java).flattenToString()
-            val command =
-                "list=\$(settings get secure enabled_accessibility_services); " +
-                    "case \"\$list\" in *$service*) ;; null|'') list=$service ;; *) list=\"\$list:$service\" ;; esac; " +
-                    "settings put secure enabled_accessibility_services \"\$list\" && settings put secure accessibility_enabled 1"
-            viaShizukuOr(command, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            appScope.launch(Dispatchers.Main) {
+                if (A11yBridge.connected.value || a11yRebinder.turnOn()) {
+                    resumes.intValue++
+                } else {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+            }
         }
 
     /** Asks Shizuku for permission when it runs, else opens the Shizuku app or its download page. */
@@ -909,10 +916,7 @@ class MainActivity : ComponentActivity() {
         fallback: Intent,
     ) {
         appScope.launch(Dispatchers.Main) {
-            val done =
-                shizukuShell.available.value &&
-                    runCatching { shizukuShell.run(command, SHIZUKU_TIMEOUT_MS).exitCode == 0 }.getOrDefault(false)
-            if (done) resumes.intValue++ else startActivity(fallback)
+            if (shizukuShell.runIfAvailable(command)) resumes.intValue++ else startActivity(fallback)
         }
     }
 
@@ -944,7 +948,6 @@ class MainActivity : ComponentActivity() {
         const val OPEN_AUTOMATIONS = "automations"
         const val OPEN_PROPOSALS = "proposals"
         private const val MAX_SHARED_RULE_BYTES = 256 * 1024
-        private const val SHIZUKU_TIMEOUT_MS = 10_000L
         private const val TELEMETRY_REFRESH_MS = 30_000L
         private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
         private const val SHIZUKU_DOWNLOAD = "https://shizuku.rikka.app/download/"

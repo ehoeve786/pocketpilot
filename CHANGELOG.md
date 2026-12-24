@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Accessibility after a force-stop: Android kept the service in the enabled list without binding it again. "Turn on Accessibility" now does nothing when the service is connected, adds it through Shizuku when it is not listed, and removes and re-adds it when it is listed but not bound. On start (from 5 s after the process starts) the app rebinds it when the owner had it on but it is not connected, and once more if it is still not connected 10 s later: at most 2 automatic rebinds per process. If a rebind leaves the service out of the list, the app puts the list back. It never turns the service on when the owner had not, and a rebind no longer fires "Accessibility service off/on" rules for PocketPilot itself.
 - Build: Dependabot Gradle bumps (#274–#278), plus MCP Kotlin SDK 0.17.0 to match Ktor 3.6: Kotlin 2.5.0 and KSP 2.3.16 (AGP stays 9.5.3), Compose BOM 2026.12.00, androidx.core 1.20.0, Ktor 3.6.3, Hilt 2.61, kotlinx-serialization 1.13.0, HiddenApiBypass 6.2, Gradle 9.9.4; compileSdk 37.1 (targetSdk stays 36); libc++ stays 27 (libc++ 30 needs NDK 30).
 - "Run a shell command" now quotes {variables} by default; set Quote to No for a rule that builds shell syntax from a variable.
 - Another rule finished: a stopped run now counts as "Is stopped", not "Fails".
