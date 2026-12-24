@@ -28,7 +28,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the app's version is the commit count
           persist-credentials: false # the submission uses the API with its own token, never git push
@@ -41,7 +41,7 @@ jobs:
       # The graph plugin records nothing when configuration is reused from the configuration
       # cache, and this build fails the build on configuration-cache problems.
       - name: Generate and submit the dependency graph
-        uses: gradle/actions/dependency-submission@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: true
           # A saved graph artifact is not required, and a full artifact quota must not fail the job.
