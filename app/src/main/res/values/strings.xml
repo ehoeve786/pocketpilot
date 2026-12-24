@@ -9,8 +9,6 @@
     <string name="home_tagline">Your phone, ready for any AI.</string>
     <string name="home_build">Version %1$s</string>
 
-    <string name="server_stopped">Stopped</string>
-
     <string name="accessibility_title">Screen access</string>
     <string name="accessibility_on">On. Connected apps can read the screen, tap and type.</string>
     <string name="accessibility_off">Off. Connected apps can\'t see or touch the screen yet.</string>

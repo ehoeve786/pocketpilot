@@ -31,7 +31,7 @@ class AutomationService : Service() {
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            notification(this, intent?.getIntExtra(EXTRA_COUNT, 0) ?: 0),
+            notification(this),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
         // A stop that came before this ran waited for startForeground, which the system requires once started.
@@ -54,7 +54,9 @@ class AutomationService : Service() {
     companion object {
         private const val CHANNEL_ID = "automations"
         private const val NOTIFICATION_ID = 3
-        private const val EXTRA_COUNT = "count"
+
+        /** How many rules are on. Set before a start, so the first notification has it: a later one can be replaced by the first. */
+        @Volatile private var ruleCount = 0
 
         private const val TAG = "AutomationService"
 
@@ -114,14 +116,13 @@ class AutomationService : Service() {
             context: Context,
             count: Int,
         ) {
+            ruleCount = count
             if (state == State.Stopped) return
-            runCatching { context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(context, count)) }
+            runCatching { context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(context)) }
         }
 
-        private fun notification(
-            context: Context,
-            count: Int,
-        ): Notification {
+        private fun notification(context: Context): Notification {
+            val count = ruleCount
             val manager = context.getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, context.getString(R.string.automation_channel), NotificationManager.IMPORTANCE_MIN),
