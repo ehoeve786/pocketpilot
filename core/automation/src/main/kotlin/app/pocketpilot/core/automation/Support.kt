@@ -44,6 +44,74 @@ object Placeholders {
         lookup: (String) -> String?,
     ): String = PATTERN.replace(text) { match -> lookup(match.groupValues[1]) ?: match.value }
 
+    /**
+     * Fills the placeholders of a JSON template so that no value can change the template's structure. Inside a
+     * string a value is escaped as string content; elsewhere it goes in as it is only when it is one JSON value, such
+     * as 5 or an object, and as a JSON string otherwise. So text such as `","element":"5` stays inside its string.
+     */
+    fun fillJson(
+        text: String,
+        lookup: (String) -> String?,
+    ): String {
+        val out = StringBuilder(text.length)
+        var inString = false
+        var escaped = false
+        var at = 0
+
+        fun copy(until: Int) {
+            for (i in at until until) {
+                val c = text[i]
+                when {
+                    escaped -> escaped = false
+                    inString && c == '\\' -> escaped = true
+                    c == '"' -> inString = !inString
+                }
+                out.append(c)
+            }
+            at = until
+        }
+        for (match in PATTERN.findAll(text)) {
+            copy(match.range.first)
+            val value = lookup(match.groupValues[1])
+            out.append(
+                when {
+                    value == null -> match.value
+                    inString -> JsonPrimitive(value).toString().removeSurrounding("\"")
+                    oneJsonValue(value) -> value
+                    else -> JsonPrimitive(value).toString()
+                },
+            )
+            at = match.range.last + 1
+        }
+        copy(text.length)
+        return out.toString()
+    }
+
+    private val JSON_NUMBER = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")
+
+    /** True when [value] can go into JSON as it is. The parser also takes bare words such as never, which cannot. */
+    private fun oneJsonValue(value: String): Boolean =
+        when (val element = runCatching { AutomationJson.json.parseToJsonElement(value) }.getOrNull()) {
+            null -> {
+                false
+            }
+
+            is JsonNull -> {
+                value == "null"
+            }
+
+            is JsonPrimitive -> {
+                element.isString || value == "true" || value == "false" || JSON_NUMBER.matches(element.content)
+            }
+
+            else -> {
+                true
+            }
+        }
+
+    /** True when [text] is a single placeholder and nothing else. */
+    fun isWhole(text: String): Boolean = PATTERN.matchEntire(text) != null
+
     /** True when [text] has a placeholder, so its value can change from one run to the next. */
     fun contains(text: String): Boolean = PATTERN.containsMatchIn(text)
 

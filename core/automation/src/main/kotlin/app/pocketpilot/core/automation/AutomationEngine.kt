@@ -230,12 +230,16 @@ class AutomationEngine(
         if (rule.pending || jobs.containsKey(rule.id)) return null
         val job =
             scope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-                try {
-                    run(rule, reason, data, checkConstraints, fromOutside, chain, triggerType)
-                } finally {
-                    jobs.remove(rule.id)
-                    runningIds.update { it - rule.id }
-                }
+                val record =
+                    try {
+                        run(rule, reason, data, checkConstraints, fromOutside, chain, triggerType)
+                    } finally {
+                        jobs.remove(rule.id)
+                        runningIds.update { it - rule.id }
+                    }
+                // Told once the rule no longer counts as running, so a follower that checks it sees it finished.
+                finished(rule, record.outcome, fromOutside, chain)
+                record
             }
         if (jobs.putIfAbsent(rule.id, job) != null) {
             job.cancel()
@@ -251,8 +255,11 @@ class AutomationEngine(
         jobs[ruleId]?.cancel(CancellationException("Stopped by the owner"))
     }
 
-    /** Runs [rule] now and returns its record; used by the Run and Test buttons and `automation.run`. */
-    suspend fun run(
+    /**
+     * Runs [rule] in the caller's coroutine and returns its record, without the bookkeeping of [start]: tests use it.
+     * It does not tell [RULE_FINISHED] rules; [launchRun] does once the rule no longer counts as running.
+     */
+    internal suspend fun run(
         rule: Rule,
         reason: String,
         data: Map<String, String> = emptyMap(),
@@ -262,7 +269,7 @@ class AutomationEngine(
         triggerType: String? = null,
     ): RunRecord {
         val started = clock.nowMillis()
-        val lines = RunLog(MAX_RUN_LINES)
+        val lines = RunLog(MAX_LINES - RESERVED_LINES)
         val vars = HashMap(rule.variables)
         data.forEach { (key, value) -> vars["trigger.$key"] = value }
         host.prepare(rule)
@@ -304,8 +311,7 @@ class AutomationEngine(
                 startedAtMillis = started,
                 endedAtMillis = clock.nowMillis(),
                 outcome = outcome,
-                // The last line says how the run ended, so it is kept even when the rest is cut.
-                lines = (if (lines.size > MAX_LINES) lines.take(MAX_LINES - 1) + lines.last() else lines).map { masked(it, context) },
+                lines = lines.map(masker(context)),
                 variables = localVariables(vars),
             )
         store.addRun(
@@ -316,18 +322,32 @@ class AutomationEngine(
                 .toLocalDate()
                 .toString(),
         )
-        if (outcome != RunOutcome.SKIPPED) {
-            onEvent(
-                TriggerEvent(
-                    RULE_FINISHED,
-                    // "rule" is the name the trigger advertises for {trigger.rule}; "ruleId" is what its check reads.
-                    mapOf("ruleId" to rule.id, "rule" to rule.name, "outcome" to if (outcome == RunOutcome.OK) "ok" else "failed"),
-                    fromOutside = fromOutside,
-                    chain = chain + rule.id,
-                ),
-            )
-        }
         return record
+    }
+
+    /** Starts the rules that follow [rule] finishing with [outcome]; a skipped run did not finish. */
+    private fun finished(
+        rule: Rule,
+        outcome: RunOutcome,
+        fromOutside: Boolean,
+        chain: List<String>,
+    ) {
+        val word =
+            when (outcome) {
+                RunOutcome.SKIPPED -> return
+                RunOutcome.OK -> "ok"
+                RunOutcome.STOPPED -> "stopped"
+                RunOutcome.FAILED -> "failed"
+            }
+        onEvent(
+            TriggerEvent(
+                RULE_FINISHED,
+                // "rule" is the name the trigger advertises for {trigger.rule}; "ruleId" is what its check reads.
+                mapOf("ruleId" to rule.id, "rule" to rule.name, "outcome" to word),
+                fromOutside = fromOutside,
+                chain = chain + rule.id,
+            ),
+        )
     }
 
     /** A run-log line with the time it was written, as HH:mm:ss:SSS in the phone's zone. */
@@ -342,21 +362,23 @@ class AutomationEngine(
         value: String,
         appKeys: Set<String> = emptySet(),
     ): String {
-        if (SECRET_WORDS.any { key.contains(it, ignoreCase = true) }) return "(hidden)"
+        if (isCredentialKey(key)) return "(hidden)"
         val shown = if (key == "package" || key in appKeys) value.split(',').joinToString(", ") { host.appName(it.trim()) } else value
         return shown.take(MAX_VARIABLE_CHARS)
     }
 
-    /** [line] with the values of secret-named variables hidden, since steps log their settings after placeholders are filled. */
-    private fun masked(
-        line: String,
-        context: RunContext,
-    ): String =
-        (context.vars + store.data.value.variables)
-            .filter { (name, value) -> isSecretVariable(name) && value.length >= MIN_MASKED_CHARS }
-            .values
-            .sortedByDescending { it.length }
-            .fold(line) { text, secret -> text.replace(secret, "(hidden)") }
+    /**
+     * Hides the values of secret-named variables in a line, since steps log their settings after placeholders are
+     * filled. The values are gathered once for the whole run log.
+     */
+    private fun masker(context: RunContext): (String) -> String {
+        val secrets =
+            (context.vars + store.data.value.variables)
+                .filter { (name, value) -> isSecretVariable(name) && value.length >= MIN_MASKED_CHARS }
+                .values
+                .sortedByDescending { it.length }
+        return { line -> secrets.fold(line) { text, secret -> text.replace(secret, "(hidden)") } }
+    }
 
     /** The rules [rule] runs with flow.run_rule, directly or through them, that may run: named outright, on and accepted. */
     private fun rulesRunBy(rule: Rule): List<Rule> {
@@ -439,7 +461,7 @@ class AutomationEngine(
         prefix: String,
     ) {
         steps.forEachIndexed { index, step ->
-            // Steps that never suspend would otherwise ignore Stop and the time limit.
+            // Steps that never suspend would otherwise ignore Stop.
             currentCoroutineContext().ensureActive()
             val label = "$prefix${index + 1}"
             val def = AutomationCatalog.action(step.type)
@@ -492,15 +514,31 @@ class AutomationEngine(
             throw AutomationFailure("Not run: an AI answer is not checked, so it cannot choose what ${def.title} acts on")
         }
         val written = RuleValidator.withDefaults(def.fields, step.params)
-        // A variable in an SSH command is quoted unless the owner chose otherwise, so a value with spaces or a ;
-        // stays one word instead of running as shell syntax on the server.
+        // A variable in a shell, Termux or SSH command is quoted unless the owner chose otherwise, so a value with
+        // spaces or a ; stays one word instead of running as shell syntax.
         val quoted = step.type in QUOTED_COMMANDS && written["quote"] != "no"
+        val jsonKeys = JSON_KEYS[def.type].orEmpty()
         val params =
             written.mapValues { (key, value) ->
-                if (quoted && key == "command") {
-                    Placeholders.fill(value) { name -> lookup(context, name)?.let(ShellQuote::word) }
-                } else {
-                    Placeholders.fill(value) { lookup(context, it) }
+                when {
+                    quoted && key == "command" -> {
+                        Placeholders.fill(value) { name -> lookup(context, name)?.let(ShellQuote::word) }
+                    }
+
+                    // A setting that is not JSON, or is one placeholder alone, has no structure around it to change.
+                    key !in jsonKeys || Placeholders.isWhole(value.trim()) -> {
+                        Placeholders.fill(value) { lookup(context, it) }
+                    }
+
+                    // A value filled into JSON, or into key=value extras, cannot add or change other arguments.
+                    key == "extras" -> {
+                        Actions.fillExtraLines(value) { Placeholders.fill(it) { name -> lookup(context, name) } }
+                            ?: Placeholders.fillJson(value) { lookup(context, it) }
+                    }
+
+                    else -> {
+                        Placeholders.fillJson(value) { lookup(context, it) }
+                    }
                 }
             }
         // A send whose placeholder found no value would send the placeholder's own text, so it stops instead. The
@@ -1100,30 +1138,15 @@ class AutomationEngine(
         group: ConstraintGroup,
     ): Boolean {
         if (group.isEmpty) return true
+        // A condition this build does not know fails the whole tree: ANY or NONE could otherwise still hold.
+        if (hasUnknown(group)) return false
         val scope = context.checkScope()
         var count = 0
         for (node in group.items) {
             val ok =
                 when (node) {
-                    is ConstraintNode.Check -> {
-                        val def = AutomationCatalog.constraint(node.spec.type) ?: return false
-                        val params =
-                            RuleValidator
-                                .withDefaults(def.fields, node.spec.params)
-                                .mapValues { (_, value) -> Placeholders.fill(value) { lookup(context, it) } }
-                        try {
-                            def.check(scope, params)
-                        } catch (e: CancellationException) {
-                            // Stopped while a condition was being read: the run ends as stopped, not as skipped.
-                            throw e
-                        } catch (e: Exception) {
-                            false
-                        }
-                    }
-
-                    is ConstraintNode.Group -> {
-                        holds(context, node.group)
-                    }
+                    is ConstraintNode.Check -> check(context, scope, node.spec)
+                    is ConstraintNode.Group -> holds(context, node.group)
                 }
             when (group.mode) {
                 GroupMode.ALL -> if (!ok) return false
@@ -1136,6 +1159,35 @@ class AutomationEngine(
             GroupMode.ALL, GroupMode.NONE -> true
             GroupMode.ANY -> false
             GroupMode.ONE -> count == 1
+        }
+    }
+
+    private fun hasUnknown(group: ConstraintGroup): Boolean =
+        group.items.any { node ->
+            when (node) {
+                is ConstraintNode.Check -> AutomationCatalog.constraint(node.spec.type) == null
+                is ConstraintNode.Group -> hasUnknown(node.group)
+            }
+        }
+
+    /** One condition; false when this build does not know it or it cannot be read. */
+    private suspend fun check(
+        context: RunContext,
+        scope: CheckScope,
+        spec: ConstraintSpec,
+    ): Boolean {
+        val def = AutomationCatalog.constraint(spec.type) ?: return false
+        val params =
+            RuleValidator
+                .withDefaults(def.fields, spec.params)
+                .mapValues { (_, value) -> Placeholders.fill(value) { lookup(context, it) } }
+        return try {
+            def.check(scope, params)
+        } catch (e: CancellationException) {
+            // Stopped while a condition was being read: the run ends as stopped, not as skipped.
+            throw e
+        } catch (e: Exception) {
+            false
         }
     }
 
@@ -1249,12 +1301,14 @@ class AutomationEngine(
             index: Int,
             element: String,
         ) {
-            if (kept.size < cap) {
-                kept.add(index, element)
-            } else {
-                dropped++
-                lastDropped = element
-            }
+            val appended = index == kept.size
+            kept.add(index, element)
+            if (kept.size <= cap) return
+            // A step's summary goes above the lines it logged, so it stays and the newest kept line makes room.
+            val evicted = kept.removeAt(kept.lastIndex)
+            // Lines dropped earlier came after every kept one, so a line pushed out by a summary is the last only if it is the first.
+            if (appended || dropped == 0) lastDropped = evicted
+            dropped++
         }
 
         /** Adds past the cap: how the run ended. */
@@ -1297,7 +1351,7 @@ class AutomationEngine(
             setOf("http.request", "http.download", "ha.call", "calendar.add", "ssh.exec", "termux.run", "samsung.routine")
 
         /** Steps whose command quotes the variables put into it, unless the step says otherwise. */
-        private val QUOTED_COMMANDS = setOf("ssh.exec", "termux.run")
+        private val QUOTED_COMMANDS = setOf("ssh.exec", "termux.run", "shell.exec")
 
         /**
          * Steps that send, open, change or run something on the phone. An outside run may use them only with
@@ -1321,7 +1375,24 @@ class AutomationEngine(
                     "ui.tap_text",
                     "shell.exec",
                     "tool.call",
+                    // Which rule runs must not come from the event either.
+                    "flow.run_rule",
                 )
+
+        /** Log lines left free for the note of what was not kept and for the line that says how the run ended. */
+        private const val RESERVED_LINES = 2
+
+        /** The keys of each action's JSON fields. */
+        private val JSON_KEYS: Map<String, Set<String>> by lazy {
+            AutomationCatalog.actions.associate { def ->
+                def.type to
+                    def.fields
+                        .filter { it.kind == FieldKind.JSON }
+                        .map { it.key }
+                        .toSet()
+            }
+        }
+
         private val MASKED_DIGITS = Regex("""\b\d{4,8}\b""")
 
         /** How many notifications "Act on a notification" looks through; the tool's own limit. */
@@ -1390,14 +1461,14 @@ class AutomationEngine(
         private val LOG_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss:SSS")
 
         const val SETTING_PREFIX = "setting."
+
+        /** How long the `automation.run` tool waits for a run; a run itself has no time limit. */
         const val MAX_RUN_MS = 30 * 60_000L
         const val MAX_LINES = 300
-        const val MAX_RUN_LINES = 20_000
 
         // Shorter values would hide ordinary words in the log.
         const val MIN_MASKED_CHARS = 4
         const val MAX_VARIABLE_CHARS = 500
-        private val SECRET_WORDS = listOf("token", "password", "secret", "key", "header", "auth")
         const val MAX_LOOPS = 1000
         const val MAX_DEPTH = 5
         const val MAX_NOTE = 200

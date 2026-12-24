@@ -989,7 +989,12 @@ internal object Triggers {
                         choiceField(
                             "outcome",
                             "When it",
-                            listOf(Choice("any", "Finishes"), Choice("ok", "Succeeds"), Choice("failed", "Fails")),
+                            listOf(
+                                Choice("any", "Finishes"),
+                                Choice("ok", "Succeeds"),
+                                Choice("failed", "Fails"),
+                                Choice("stopped", "Is stopped"),
+                            ),
                         ),
                     ),
                 source = Source.POCKETPILOT,

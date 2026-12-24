@@ -1977,4 +1977,156 @@ class AutomationEngineTest {
             val titles = host.calls.filter { it.first == "notify.post" }.map { (it.second["title"] as JsonPrimitive).content }
             assertEquals(listOf("[5] (0) []", "[] (1) [nope]", "[] () [Shell commands are off]"), titles)
         }
+
+    private fun FakeHost.argumentsOf(tool: String): JsonObject = calls.last { it.first == tool }.second
+
+    private fun JsonObject.text(key: String): String = (this[key] as JsonPrimitive).content
+
+    @Test
+    fun `a variable in a shell command is quoted unless the owner chose otherwise`() =
+        runTest {
+            val host = FakeHost()
+            val text = mapOf("text" to "hi; reboot")
+            engine(this, host).run(rule(listOf(ActionStep("shell.exec", mapOf("command" to "echo {trigger.text}")))), "Test", text)
+            assertEquals("echo 'hi; reboot'", host.argumentsOf("shell.exec").text("command"))
+
+            val raw = ActionStep("shell.exec", mapOf("command" to "echo {trigger.text}", "quote" to "no"))
+            engine(this, host).run(rule(listOf(raw)), "Test", text)
+            assertEquals("echo hi; reboot", host.argumentsOf("shell.exec").text("command"))
+        }
+
+    @Test
+    fun `a value filled into tool arguments cannot add an argument`() =
+        runTest {
+            val host = FakeHost()
+            val call =
+                ActionStep(
+                    "tool.call",
+                    mapOf("tool" to "ui.tap", "arguments" to """{"text": "{trigger.text}", "count": {trigger.count}}"""),
+                )
+            engine(this, host).run(rule(listOf(call)), "Test", mapOf("text" to "x\",\"element\":\"5", "count" to "3"))
+            val arguments = host.argumentsOf("ui.tap")
+            assertEquals(setOf("text", "count"), arguments.keys)
+            assertEquals("x\",\"element\":\"5", arguments.text("text"))
+            assertEquals("3", arguments["count"].toString())
+
+            // Outside a string, a value that is not one JSON value goes in as a string.
+            engine(this, host).run(rule(listOf(call)), "Test", mapOf("text" to "x", "count" to "1, \"element\": 5"))
+            assertEquals(setOf("text", "count"), host.argumentsOf("ui.tap").keys)
+            assertEquals("1, \"element\": 5", host.argumentsOf("ui.tap").text("count"))
+        }
+
+    @Test
+    fun `a value with line breaks stays in its own extra`() =
+        runTest {
+            val host = FakeHost()
+            val broadcast =
+                ActionStep("app.send_broadcast", mapOf("action" to "com.example.GO", "extras" to "a={trigger.text}\nb=fixed"))
+            engine(this, host).run(rule(listOf(broadcast)), "Test", mapOf("text" to "hi\nevil=1"))
+            val extras = host.argumentsOf("app.send_broadcast")["extras"] as JsonObject
+            assertEquals(setOf("a", "b"), extras.keys)
+            assertEquals("hi\nevil=1", extras.text("a"))
+
+            val json = ActionStep("app.send_broadcast", mapOf("action" to "com.example.GO", "extras" to """{"a": "{trigger.text}"}"""))
+            engine(this, host).run(rule(listOf(json)), "Test", mapOf("text" to "x\",\"b\":\"y"))
+            assertEquals(setOf("a"), (host.argumentsOf("app.send_broadcast")["extras"] as JsonObject).keys)
+        }
+
+    @Test
+    fun `a bare word filled outside a string goes into JSON as a string`() =
+        runTest {
+            for (word in listOf("never", "nope", "tx", "5abc", "05", " true")) {
+                assertEquals("""{"a": "$word"}""", Placeholders.fillJson("""{"a": {v}}""") { word })
+            }
+            for (raw in listOf("5", "-1.5e3", "true", "false", "null", "\"s\"", "[1]", """{"b":1}""")) {
+                assertEquals("""{"a": $raw}""", Placeholders.fillJson("""{"a": {v}}""") { raw })
+            }
+        }
+
+    @Test
+    fun `an extras key can be a variable`() =
+        runTest {
+            val host = FakeHost()
+            val broadcast =
+                ActionStep("app.send_broadcast", mapOf("action" to "com.example.GO", "extras" to "{trigger.name}={trigger.text}"))
+            engine(this, host).run(rule(listOf(broadcast)), "Test", mapOf("name" to "who", "text" to "me"))
+            val extras = host.argumentsOf("app.send_broadcast")["extras"] as JsonObject
+            assertEquals(setOf("who"), extras.keys)
+            assertEquals("me", extras.text("who"))
+
+            val bad = engine(this, host).run(rule(listOf(broadcast)), "Test", mapOf("name" to "a b", "text" to "me"))
+            assertEquals(RunOutcome.FAILED, bad.outcome)
+        }
+
+    @Test
+    fun `a stopped rule tells the rules that follow it it was stopped, once it no longer counts as running`() =
+        runTest {
+            val host = FakeHost()
+            val store = RuleStore(MemoryPersistence(), clock)
+            store.upsert(rule(listOf(ActionStep("flow.wait", mapOf("seconds" to "60")))).copy(id = "first"))
+
+            fun follower(
+                id: String,
+                outcome: String,
+            ) = rule(listOf(ActionStep("var.set", mapOf("name" to id, "value" to "1", "scope" to "global"))))
+                .copy(
+                    id = id,
+                    triggers = listOf(TriggerSpec("rule.finished", mapOf("rule" to "first", "outcome" to outcome))),
+                    constraints = ConstraintGroup.of(ConstraintSpec("rule.running", mapOf("rule" to "first", "state" to "no"))),
+                )
+            store.upsert(follower("onStopped", "stopped"))
+            store.upsert(follower("onFailed", "failed"))
+            val engine = engine(this, host, store)
+
+            engine.start(store.rule("first")!!, "Test")
+            testScheduler.advanceTimeBy(1_000)
+            engine.stop("first")
+            advanceUntilIdle()
+
+            assertEquals(
+                RunOutcome.STOPPED,
+                store.data.value.runs
+                    .first { it.ruleId == "first" }
+                    .outcome,
+            )
+            assertEquals("1", store.data.value.variables["onStopped"])
+            assertEquals(null, store.data.value.variables["onFailed"])
+        }
+
+    @Test
+    fun `a condition this build does not know fails every group that holds it`() =
+        runTest {
+            val unknown = ConstraintNode.Check(ConstraintSpec("no.such.condition"))
+            val set = ConstraintNode.Check(ConstraintSpec("variable.compare", mapOf("name" to "x", "op" to "set")))
+            val step = ActionStep("var.set", mapOf("name" to "x", "value" to "1"))
+            val engine = engine(this, FakeHost())
+            for (mode in listOf(GroupMode.ALL, GroupMode.ANY, GroupMode.NONE)) {
+                val group = ConstraintGroup(mode, listOf(set, unknown))
+                val nested = ConstraintGroup(GroupMode.NONE, listOf(ConstraintNode.Group(group)))
+                for (constraints in listOf(group, nested)) {
+                    val rule = rule(listOf(step)).copy(variables = mapOf("x" to "1"), constraints = constraints)
+                    assertFalse(engine.check(rule, constraints), "$mode")
+                }
+            }
+        }
+
+    @Test
+    fun `an outside run cannot choose which rule runs`() =
+        runTest {
+            val step = ActionStep("flow.run_rule", mapOf("rule" to "{trigger.rule}"))
+            val record = engine(this, FakeHost()).run(rule(listOf(step)), "Test", mapOf("rule" to "r2"), fromOutside = true)
+            assertEquals(RunOutcome.FAILED, record.outcome)
+            assertTrue(record.lines.any { "cannot choose" in it }, record.lines.joinToString("\n"))
+        }
+
+    @Test
+    fun `a long run keeps the summary of its first step and stays within the saved lines`() =
+        runTest {
+            val set = ActionStep("var.set", mapOf("name" to "x", "value" to "1"))
+            val loop = ActionStep("flow.repeat", mapOf("count" to "500"), children = listOf(set))
+            val record = engine(this, FakeHost()).run(rule(listOf(loop)), "Test")
+            assertTrue(record.lines.size <= AutomationEngine.MAX_LINES, "${record.lines.size}")
+            assertTrue(record.lines.any { " 1. " in it }, record.lines.first())
+            assertTrue(record.lines.last().contains("more lines were not kept"), record.lines.last())
+        }
 }

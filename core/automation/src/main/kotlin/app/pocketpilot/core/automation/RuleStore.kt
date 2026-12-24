@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
@@ -157,7 +159,9 @@ class RuleStore(
     private fun sameButLastRun(
         before: List<Rule>,
         next: List<Rule>,
-    ): Boolean = before.size == next.size && before.indices.all { i -> before[i].copy(lastRun = null) == next[i].copy(lastRun = null) }
+    ): Boolean =
+        before.size == next.size &&
+            before.indices.all { i -> before[i].copy(lastRun = null) == next[i].copy(lastRun = null) }
 
     /**
      * Adds [rule], or replaces the rule with its id. The stored rule's last run and pin stay: the builder holds the
@@ -261,28 +265,24 @@ class RuleStore(
         record: RunRecord,
         day: String = "",
     ) = update { data ->
-        data.copy(
-            runs = keptRuns(listOf(record) + data.runs),
-            rules =
-                data.rules.map {
-                    if (it.id != record.ruleId || record.outcome == RunOutcome.SKIPPED) {
-                        it
-                    } else {
-                        it.copy(
-                            lastRun =
-                                RunSummary(
-                                    record.endedAtMillis,
-                                    record.outcome,
-                                    record.lines.size,
-                                    record.lines.lastOrNull(),
-                                    startedAtMillis = record.startedAtMillis,
-                                    day = day,
-                                    runsThatDay = 1 + (it.lastRun?.takeIf { last -> last.day == day }?.runsThatDay ?: 0),
-                                ),
-                        )
-                    }
-                },
-        )
+        // Only the rule that ran changes, and the other rules stay the same objects, so they are not protected again.
+        val ran = record.outcome != RunOutcome.SKIPPED && data.rules.any { it.id == record.ruleId }
+
+        fun withRun(rule: Rule): Rule {
+            val summary =
+                RunSummary(
+                    record.endedAtMillis,
+                    record.outcome,
+                    record.lines.size,
+                    record.lines.lastOrNull(),
+                    startedAtMillis = record.startedAtMillis,
+                    day = day,
+                    runsThatDay = 1 + (rule.lastRun?.takeIf { last -> last.day == day }?.runsThatDay ?: 0),
+                )
+            return rule.copy(lastRun = summary)
+        }
+        val rules = if (ran) data.rules.map { if (it.id == record.ruleId) withRun(it) else it } else data.rules
+        data.copy(runs = keptRuns(listOf(record) + data.runs), rules = rules)
     }
 
     fun addAgentSpend(
@@ -318,10 +318,19 @@ class RuleStore(
     ): AutomationData {
         val store = secrets ?: return data
         val rules =
-            if (opened != null && data.rules === opened.rules) {
-                before.rules
-            } else {
-                protectRules(store, data.rules)
+            when {
+                opened == null -> {
+                    protectRules(store, data.rules)
+                }
+
+                data.rules === opened.rules -> {
+                    before.rules
+                }
+
+                else -> {
+                    // Each rule left as it was opened reuses its protected copy; [open] keeps the two lists in step.
+                    reusing(data.rules, opened.rules, before.rules) { protectRule(store, it) }
+                }
             }
         val variables =
             data.variables.mapValues { (name, value) ->
@@ -329,39 +338,62 @@ class RuleStore(
             }
         val runs = data.runs.map { run -> run.copy(variables = run.variables.filterKeys { !isSecretVariable(it) }) }
         val result = data.copy(rules = rules, variables = variables, runs = runs)
-        // References live only in rules and variables, so nothing can have been dropped while both are the same.
+        // References live only in rules and variables, so only the rules that changed and the variables can have
+        // dropped one. Every rule is looked through only when one of theirs may be gone.
         if (result.rules !== before.rules || result.variables != before.variables) {
-            val kept = referencesIn(result)
-            referencesIn(before).filterNot { it in kept }.forEach { name ->
-                store.remove(name)
-                secretValues.remove(name)
+            var removed = emptyList<Rule>()
+            var added = emptyList<Rule>()
+            if (result.rules !== before.rules) {
+                val after = identitySet(result.rules)
+                val earlier = identitySet(before.rules)
+                removed = before.rules.filterNot { it in after }
+                added = result.rules.filterNot { it in earlier }
+            }
+            val gone = references(removed, before.variables) - references(added, result.variables)
+            if (gone.isNotEmpty()) {
+                val kept = referencesIn(result)
+                gone.filterNot { it in kept }.forEach { name ->
+                    store.remove(name)
+                    secretValues.remove(name)
+                }
             }
         }
         return result
     }
 
+    private fun identitySet(rules: List<Rule>): Set<Rule> =
+        Collections.newSetFromMap(IdentityHashMap<Rule, Boolean>()).apply { addAll(rules) }
+
+    /** [rules] mapped by [convert], except that a rule that is one of [from] takes its counterpart in [to]. */
+    private fun reusing(
+        rules: List<Rule>,
+        from: List<Rule>,
+        to: List<Rule>,
+        convert: (Rule) -> Rule,
+    ): List<Rule> {
+        val reused = IdentityHashMap<Rule, Rule>()
+        from.zip(to).forEach { (rule, counterpart) -> reused[rule] = counterpart }
+        return rules.map { reused[it] ?: convert(it) }
+    }
+
     private fun protectRules(
         store: RuleSecrets,
         rules: List<Rule>,
-    ): List<Rule> =
-        rules.map { rule ->
-            rule
-                .mapCredentials { path, key, value ->
-                    protectValue(store, "rule_${rule.id}_${path}_$key".secretKey(), value)
-                }.copy(
-                    variables =
-                        rule.variables.mapValues { (name, value) ->
-                            if (isSecretVariable(
-                                    name,
-                                )
-                            ) {
-                                protectValue(store, "rule_${rule.id}_var_${name.hex()}".secretKey(), value)
-                            } else {
-                                value
-                            }
-                        },
-                )
-        }
+    ): List<Rule> = rules.map { protectRule(store, it) }
+
+    private fun protectRule(
+        store: RuleSecrets,
+        rule: Rule,
+    ): Rule =
+        rule
+            .mapCredentials { path, key, value ->
+                protectValue(store, "rule_${rule.id}_${path}_$key".secretKey(), value)
+            }.copy(
+                variables =
+                    rule.variables.mapValues { (name, value) ->
+                        if (isSecretVariable(name)) protectValue(store, "rule_${rule.id}_var_${name.hex()}".secretKey(), value) else value
+                    },
+            )
 
     private fun protectValue(
         store: RuleSecrets,
@@ -397,23 +429,37 @@ class RuleStore(
             // A missing secret is not cached, so one written later by another path is still read.
             return store.get(name)?.also { secretValues[name] = it }.orEmpty()
         }
+
+        fun openRule(rule: Rule): Rule =
+            rule
+                .mapCredentials { _, _, value -> resolve(value) }
+                .copy(variables = rule.variables.mapValues { (_, value) -> resolve(value) })
         return data.copy(
             rules =
-                if (opened != null && data.rules === before?.rules) {
-                    opened.rules
-                } else {
-                    data.rules.map { rule ->
-                        rule
-                            .mapCredentials { _, _, value -> resolve(value) }
-                            .copy(variables = rule.variables.mapValues { (_, value) -> resolve(value) })
+                when {
+                    opened == null || before == null -> {
+                        data.rules.map(::openRule)
+                    }
+
+                    data.rules === before.rules -> {
+                        opened.rules
+                    }
+
+                    else -> {
+                        reusing(data.rules, before.rules, opened.rules, ::openRule)
                     }
                 },
             variables = data.variables.mapValues { (_, value) -> resolve(value) },
         )
     }
 
-    private fun referencesIn(data: AutomationData): Set<String> =
-        (data.rules.flatMap { rule -> rule.paramValues() + rule.variables.values } + data.variables.values)
+    private fun referencesIn(data: AutomationData): Set<String> = references(data.rules, data.variables)
+
+    private fun references(
+        rules: List<Rule>,
+        variables: Map<String, String>,
+    ): Set<String> =
+        (rules.flatMap { rule -> rule.paramValues() + rule.variables.values } + variables.values)
             .filter { it.startsWith(SECRET_REF) }
             .map { it.removePrefix(SECRET_REF) }
             .toSet()

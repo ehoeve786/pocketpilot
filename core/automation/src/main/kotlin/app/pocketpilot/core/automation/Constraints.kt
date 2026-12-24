@@ -1,5 +1,6 @@
 package app.pocketpilot.core.automation
 
+import kotlinx.coroutines.CancellationException
 import java.time.LocalTime
 
 /** The constraints this build can check. Most read phone state through [CheckScope.state]. */
@@ -459,7 +460,7 @@ internal object Constraints {
             time >= from || time < to
         }
 
-    fun compare(
+    suspend fun compare(
         actual: String?,
         op: String,
         expected: String,
@@ -471,8 +472,21 @@ internal object Constraints {
             "contains" -> actual?.contains(expected, ignoreCase = true) == true
             "greater" -> numbers(actual, expected)?.let { (a, b) -> a > b } ?: false
             "less" -> numbers(actual, expected)?.let { (a, b) -> a < b } ?: false
-            "matches" -> actual != null && runCatching { SafeRegex.matches(expected, actual) }.getOrDefault(false)
+            "matches" -> actual != null && matchesSafely(expected, actual)
             else -> actual == expected
+        }
+
+    /** False for a pattern that is not valid or takes too long; a stop still ends the run. */
+    private suspend fun matchesSafely(
+        pattern: String,
+        text: String,
+    ): Boolean =
+        try {
+            SafeRegex.matches(pattern, text)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
         }
 
     private fun numbers(
