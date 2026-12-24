@@ -1,27 +1,27 @@
 package app.pocketpilot.onboarding
 
 import android.content.Context
-import android.os.SystemClock
-import android.provider.Settings
 import android.util.Log
 import app.pocketpilot.capability.accessibility.A11yBridge
 import app.pocketpilot.capability.accessibility.PocketPilotA11yService
+import app.pocketpilot.capability.shizuku.ShizukuConnection
 import app.pocketpilot.capability.shizuku.ShizukuShellRunner
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The one place that writes PocketPilot's own entry in `enabled_accessibility_services` through the privileged
- * shell, for the setup button and for [A11yRecovery]. A mutex keeps the two from interleaving. A rebind removes the
- * service, waits a second and adds it back; whatever happens, it then reads the list and, if the service is missing,
- * puts back the list it started from with the service in it.
+ * The owner's "Turn on Accessibility" button. When PocketPilot's service is not listed in
+ * `enabled_accessibility_services` it is appended through the privileged shell. When it is listed but not connected
+ * (kept after a force-stop), the privileged service's `restoreAccessibility` re-reads the list and the manager's
+ * enabled set itself and writes the list once with the service moved to the other end; this then waits up to 10 s
+ * for the connection. False (MainActivity opens Accessibility settings) when the shell or privileged service is down,
+ * a command failed, or the service is still not connected.
  */
 @Singleton
 class A11yRebinder
@@ -29,61 +29,32 @@ class A11yRebinder
     constructor(
         @ApplicationContext private val context: Context,
         private val shell: ShizukuShellRunner,
+        private val connection: ShizukuConnection,
     ) {
         private val packageName = context.packageName
         private val className = PocketPilotA11yService::class.java.name
         private val mutex = Mutex()
 
-        /** The owner's button: adds the service when it is not listed, else rebinds it. False when the shell is down or it failed. */
+        /** Restores a listed service or adds an unlisted one; true when connected or added. */
         suspend fun turnOn(): Boolean =
             mutex.withLock {
-                when {
-                    A11yBridge.connected.value -> true
-                    !shell.available.value -> false
-                    listed() -> rebindLocked()
-                    else -> runStep(A11yServiceList.addCommand(packageName, className), ADD_TIMEOUT_MS)
+                if (A11yBridge.connected.value) return@withLock true
+                if (connection.a11yListed()) {
+                    Log.i(TAG, "Accessibility listed but not connected; asking the privileged service to restore it")
+                    if (!connection.restoreAccessibility()) return@withLock false
+                    val connected = withTimeoutOrNull(CONNECT_WAIT_MS) { A11yBridge.connected.first { it } } ?: false
+                    if (!connected) Log.w(TAG, "Still not connected after ${CONNECT_WAIT_MS / 1000} s; opening Accessibility settings")
+                    connected
+                } else {
+                    if (!shell.available.value) return@withLock false
+                    runStep(A11yServiceList.addCommand(packageName, className))
                 }
             }
-
-        /**
-         * The automatic path: rebinds only when the service is listed but not connected, both checked under the lock
-         * right before the command. False when nothing ran.
-         */
-        suspend fun rebindIfListedAndUnbound(): Boolean =
-            mutex.withLock {
-                if (A11yBridge.connected.value || !shell.available.value || !listed()) return@withLock false
-                rebindLocked()
-                true
-            }
-
-        fun listed(): Boolean = A11yServiceList.contains(currentList(), packageName, className)
-
-        private suspend fun rebindLocked(): Boolean {
-            val original = currentList()
-            rebindingUntil = Long.MAX_VALUE
-            try {
-                runStep(A11yServiceList.removeCommand(packageName, className), REMOVE_TIMEOUT_MS)
-                delay(PAUSE_MS)
-                return runStep(A11yServiceList.addCommand(packageName, className), ADD_TIMEOUT_MS)
-            } finally {
-                withContext(NonCancellable) {
-                    val restore = A11yServiceList.restoreCommand(original, currentList(), packageName, className)
-                    if (restore != null) {
-                        Log.w(TAG, "Service missing after the rebind; restoring the list")
-                        runStep(restore, REMOVE_TIMEOUT_MS)
-                    }
-                }
-                rebindingUntil = SystemClock.elapsedRealtime() + QUIET_AFTER_MS
-            }
-        }
 
         /** Runs one command; true when it exited with 0 in time. Failures are logged, never thrown. */
-        private suspend fun runStep(
-            command: String,
-            timeoutMs: Long,
-        ): Boolean =
+        private suspend fun runStep(command: String): Boolean =
             try {
-                val result = shell.run(command, timeoutMs)
+                val result = shell.run(command, TIMEOUT_MS)
                 val ok = result.exitCode == 0 && !result.timedOut
                 if (!ok) Log.w(TAG, "Command exited ${result.exitCode}, timed out: ${result.timedOut}: ${result.stderr.take(200)}")
                 ok
@@ -94,19 +65,9 @@ class A11yRebinder
                 false
             }
 
-        private fun currentList(): String? =
-            Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-
-        companion object {
-            private const val TAG = "A11yRebinder"
-            private const val REMOVE_TIMEOUT_MS = 10_000L
-            private const val ADD_TIMEOUT_MS = 30_000L
-            private const val PAUSE_MS = 1_000L
-            private const val QUIET_AFTER_MS = 2_000L
-
-            @Volatile private var rebindingUntil = 0L
-
-            /** True while a rebind runs and for about 2 s after, when changes to PocketPilot's own entry are its own. */
-            fun rebinding(now: Long = SystemClock.elapsedRealtime()): Boolean = now < rebindingUntil
+        private companion object {
+            const val TAG = "A11yRebinder"
+            const val TIMEOUT_MS = 30_000L
+            const val CONNECT_WAIT_MS = 10_000L
         }
     }

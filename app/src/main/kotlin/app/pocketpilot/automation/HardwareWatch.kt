@@ -12,7 +12,6 @@ import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import app.pocketpilot.core.automation.TriggerEvent
-import app.pocketpilot.onboarding.A11yRebinder
 import app.pocketpilot.onboarding.A11yServiceList
 
 /**
@@ -129,9 +128,8 @@ class HardwareWatch(
             emit(state("autorotate.changed", nowRotation))
         }
         val before = accessibility.orEmpty()
-        val listed = accessibilityPackages()
-        // PocketPilot's own rebind removes and re-adds its service; that is not the owner turning it off and on.
-        val now = if (A11yRebinder.rebinding()) A11yServiceList.keepPackage(before, listed, context.packageName) else listed
+        // Sets of packages: PocketPilot's own reorder of the list (see A11yRebinder) changes nothing here.
+        val now = accessibilityPackages()
         accessibility = now
         (now - before).forEach { emit(accessibilityEvent(it, true)) }
         (before - now).forEach { emit(accessibilityEvent(it, false)) }
@@ -141,11 +139,7 @@ class HardwareWatch(
 
     /** The packages of the enabled accessibility services, from the "package/service:package/service" list. */
     private fun accessibilityPackages(): Set<String> =
-        A11yServiceList
-            .entries(Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES))
-            .map { it.substringBefore('/') }
-            .filter { it.isNotEmpty() }
-            .toSet()
+        A11yServiceList.packages(Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES))
 
     private fun startPhotos() {
         if (photos != null) return

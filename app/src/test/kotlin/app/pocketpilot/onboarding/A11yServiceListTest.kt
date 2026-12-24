@@ -1,52 +1,16 @@
 package app.pocketpilot.onboarding
 
+import app.pocketpilot.capability.accessibility.PocketPilotA11yService
+import app.pocketpilot.capability.shizuku.AccessibilityList
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class A11yServiceListTest {
     private val pkg = "app.pocketpilot.oss"
     private val cls = "app.pocketpilot.capability.accessibility.PocketPilotA11yService"
     private val full = "$pkg/$cls"
-
-    @Test
-    fun entriesSkipNullAndBlanks() {
-        assertEquals(emptyList(), A11yServiceList.entries(null))
-        assertEquals(emptyList(), A11yServiceList.entries("null"))
-        assertEquals(listOf("a/.A", "b/b.B"), A11yServiceList.entries("a/.A::b/b.B:"))
-    }
-
-    @Test
-    fun containsMatchesFullAndShortForms() {
-        assertTrue(A11yServiceList.contains("x/.X:$full", pkg, cls))
-        assertTrue(A11yServiceList.contains("com.example/.a11y.Service", "com.example", "com.example.a11y.Service"))
-        // The class is not in the application id's package, so a short form names another class.
-        assertFalse(A11yServiceList.contains("$pkg/.capability.accessibility.PocketPilotA11yService", pkg, cls))
-        assertFalse(A11yServiceList.contains("x/.X", pkg, cls))
-        assertFalse(A11yServiceList.contains(null, pkg, cls))
-        assertFalse(A11yServiceList.contains("$full.Other", pkg, cls))
-    }
-
-    @Test
-    fun removeKeepsTheOtherServicesInOrder() {
-        assertEquals(listOf("put x/.X:y/.Y"), run("x/.X:$full:y/.Y", A11yServiceList.removeCommand(pkg, cls)))
-    }
-
-    @Test
-    fun removeTakesOutTheShortForm() {
-        val command = A11yServiceList.removeCommand("com.example", "com.example.a11y.Service")
-        assertEquals(listOf("put x/.X"), run("com.example/.a11y.Service:x/.X", command))
-    }
-
-    @Test
-    fun removeWithNoOtherServicesDeletes() {
-        for (current in listOf(full, "null", "")) {
-            assertEquals(listOf("delete"), run(current, A11yServiceList.removeCommand(pkg, cls)), current)
-        }
-    }
 
     @Test
     fun addAppendsTheService() {
@@ -65,44 +29,17 @@ class A11yServiceListTest {
     }
 
     @Test
-    fun removeThenAddRebinds() {
-        val remove = A11yServiceList.removeCommand(pkg, cls)
-        val add = A11yServiceList.addCommand(pkg, cls)
-        assertEquals(listOf("put x/.X:y/.Y", "put x/.X:y/.Y:$full", "enabled 1"), run("x/.X:$full:y/.Y", "$remove\n$add"))
+    fun aReorderLeavesThePackagesHardwareWatchComparesUnchanged() {
+        val list = "x/.X:$full:y/y.Y"
+        val written = AccessibilityList.moved(list, full)!!
+        assertTrue(written != list)
+        assertEquals(setOf("x", pkg, "y"), A11yServiceList.packages(list))
+        assertEquals(A11yServiceList.packages(list), A11yServiceList.packages(written))
     }
 
     @Test
-    fun restoreOnlyWhenTheServiceIsMissing() {
-        assertNull(A11yServiceList.restoreCommand("x/.X:$full", "x/.X:$full", pkg, cls))
-        assertNull(A11yServiceList.restoreCommand("x/.X:$full", "$full", pkg, cls))
-        // Removed and not added back: the original list returns, once.
-        assertEquals(
-            "settings put secure enabled_accessibility_services 'x/.X:$full:y/.Y'",
-            A11yServiceList.restoreCommand("x/.X:$full:y/.Y", "x/.X:y/.Y", pkg, cls),
-        )
-        assertEquals(
-            "settings put secure enabled_accessibility_services '$full'",
-            A11yServiceList.restoreCommand(full, null, pkg, cls),
-        )
-        // An original list without the service (changed under us) gets it appended.
-        assertEquals(
-            "settings put secure enabled_accessibility_services 'x/.X:$full'",
-            A11yServiceList.restoreCommand("x/.X", "null", pkg, cls),
-        )
-    }
-
-    @Test
-    fun restoreCommandPutsTheList() {
-        val restore = A11yServiceList.restoreCommand("x/.X:$full", "x/.X", pkg, cls)!!
-        assertEquals(listOf("put x/.X:$full"), run("x/.X", restore))
-    }
-
-    @Test
-    fun keepPackageHidesOwnChangesOnly() {
-        val before = setOf("x", pkg)
-        assertEquals(setOf("x", "y", pkg), A11yServiceList.keepPackage(before, setOf("x", "y"), pkg))
-        assertEquals(setOf("x"), A11yServiceList.keepPackage(setOf("x"), setOf("x", pkg), pkg))
-        assertEquals(setOf(pkg), A11yServiceList.keepPackage(before, setOf(pkg), pkg))
+    fun privilegedProcessNamesTheSameServiceClass() {
+        assertEquals(PocketPilotA11yService::class.java.name, AccessibilityList.SERVICE_CLASS)
     }
 
     /** Runs the command in sh with `settings` and `sleep` stubbed, returning the writes it made in order. */

@@ -77,6 +77,11 @@ interface IPocketPilotPrivileged {
 
     void stopLog(int id) = 27;
 
+    // After a force-stop: when enabled_accessibility_services lists component (PocketPilot's own service, for the
+    // caller's user) but dumpsys accessibility's "Enabled services" does not, writes the setting once with it moved to
+    // the other end, re-checks after 5 s, and writes at most twice. Returns at once; the work runs on a service thread.
+    oneway void restoreAccessibility(String component) = 28;
+
     // Required by Shizuku to stop the service.
     void destroy() = 16777114;
 }

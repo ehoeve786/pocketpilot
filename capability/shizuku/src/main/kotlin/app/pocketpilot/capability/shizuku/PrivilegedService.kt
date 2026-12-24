@@ -6,6 +6,7 @@ import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.system.Os
 import android.system.OsConstants
+import android.util.Log
 import app.pocketpilot.capability.api.apps.AppAdminArgs
 import app.pocketpilot.capability.api.apps.IntentArgs
 import app.pocketpilot.capability.api.settings.SettingKey
@@ -381,6 +382,83 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
         synchronized(followLock) { follow?.takeIf { it.first == id }?.second?.destroy() }
     }
 
+    /** True while a [restoreAccessibility] runs, so a second call does not start another. */
+    private val restoring = AtomicBoolean(false)
+
+    override fun restoreAccessibility(component: String) {
+        val pkg = component.substringBefore('/')
+        // Only PocketPilot's own service; a oneway call cannot report an error, so a bad one is logged and dropped.
+        if (!PACKAGE.matches(pkg) || component != "$pkg/${AccessibilityList.SERVICE_CLASS}") {
+            Log.w(A11Y_TAG, "restoreAccessibility: not PocketPilot's service: ${component.take(MAX_ERROR)}")
+            return
+        }
+        val userId = Binder.getCallingUid() / PER_USER_RANGE
+        if (!restoring.compareAndSet(false, true)) {
+            Log.i(A11Y_TAG, "restoreAccessibility: already running")
+            return
+        }
+        Log.i(A11Y_TAG, "restoreAccessibility called for user $userId")
+        thread(name = "pp-a11y-restore") {
+            try {
+                var writes = 0
+                while (a11yRestoreStep(component, userId, writes)) {
+                    writes++
+                    Thread.sleep(A11Y_RECHECK_MS)
+                }
+            } catch (e: Exception) {
+                // An uncaught exception would end this process.
+                Log.w(A11Y_TAG, "restoreAccessibility failed", e)
+            } finally {
+                restoring.set(false)
+            }
+        }
+    }
+
+    /**
+     * One check-and-write for [component] of [userId]: reads the manager's enabled set, then the setting, and when
+     * the setting lists the service but the manager does not, writes the setting with the service moved right after
+     * reading it, so the write carries the current list. True when it wrote; false (reason logged) when it stops.
+     */
+    private fun a11yRestoreStep(
+        component: String,
+        userId: Int,
+        writes: Int,
+    ): Boolean {
+        val enabled = AccessibilityList.enabledInManager(run("dumpsys", "accessibility", max = MAX_DUMP), userId)
+        val setting = run("settings", "--user", "$userId", "get", "secure", A11Y_KEY).trim()
+        when (val plan = AccessibilityList.plan(setting, enabled, component)) {
+            AccessibilityList.Restore.NotListed -> {
+                Log.i(A11Y_TAG, "Not listed in the setting; nothing to do")
+            }
+
+            AccessibilityList.Restore.NoManagerEntry -> {
+                Log.w(A11Y_TAG, "No \"Enabled services\" entry for user $userId in dumpsys accessibility; nothing to do")
+            }
+
+            AccessibilityList.Restore.AlreadyEnabled -> {
+                if (writes == 0) {
+                    Log.i(A11Y_TAG, "Enabled in the manager; if the app still reports it unbound, a reorder does not help: nothing written")
+                } else {
+                    Log.i(A11Y_TAG, "Enabled in the manager after $writes writes")
+                }
+            }
+
+            is AccessibilityList.Restore.Write -> {
+                if (writes >= MAX_A11Y_WRITES) {
+                    Log.w(A11Y_TAG, "Still missing from the manager after $writes writes; giving up")
+                    return false
+                }
+                Log.i(
+                    A11Y_TAG,
+                    "Listed in the setting but not enabled in the manager; reordering (write ${writes + 1} of $MAX_A11Y_WRITES)",
+                )
+                run("settings", "--user", "$userId", "put", "secure", A11Y_KEY, plan.list)
+                return true
+            }
+        }
+        return false
+    }
+
     private fun mutable(packageName: String) {
         AppAdminArgs.checkPackage(packageName)
         AppAdminArgs.checkNotProtected(packageName)
@@ -515,9 +593,14 @@ class PrivilegedService() : IPocketPilotPrivileged.Stub() {
 
     companion object {
         /** The AIDL contract version; bump with every change to IPocketPilotPrivileged. */
-        const val VERSION = 8
+        const val VERSION = 9
 
         private const val COMMAND_TIMEOUT_S = 15L
+        private const val A11Y_TAG = "PocketPilotA11yRestore"
+        private const val A11Y_KEY = "enabled_accessibility_services"
+        private const val A11Y_RECHECK_MS = 5_000L
+        private const val MAX_A11Y_WRITES = 2
+        private const val PER_USER_RANGE = 100_000
         private const val READ_CHUNK = 4096
         private const val MAX_GESTURE_MS = 10_000L
         private const val MAX_KEYS = 256
