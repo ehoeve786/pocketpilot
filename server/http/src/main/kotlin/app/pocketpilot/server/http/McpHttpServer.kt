@@ -109,6 +109,7 @@ class McpHttpServer(
                                 lockout = lockout,
                                 issuer = { call -> call.issuer(chosenRemote) },
                                 clientAddress = { call -> call.clientAddress(chosenRemote) },
+                                clientGroup = { call -> call.clientGroup(chosenRemote) },
                             )
                         }
                     }

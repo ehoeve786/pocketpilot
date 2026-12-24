@@ -41,9 +41,22 @@ class ModelErrorsTest {
     }
 
     @Test
-    fun `a timeout or dropped connection is a network error`() {
-        val error = ModelErrors.network(java.net.SocketTimeoutException("timeout"))
-        assertEquals(ModelErrorCode.NETWORK, error.code)
-        assertTrue(error.retryable)
+    fun `a request timeout is a timeout, a failed connection is a network error`() {
+        assertEquals(ModelErrorCode.TIMEOUT, ModelErrors.network(java.net.SocketTimeoutException("Read timed out")).code)
+        assertEquals(
+            ModelErrorCode.TIMEOUT,
+            ModelErrors.network(java.io.IOException("call failed", java.net.SocketTimeoutException())).code,
+        )
+        assertEquals(ModelErrorCode.NETWORK, ModelErrors.network(java.net.ConnectException("Connection refused")).code)
+        assertEquals(ModelErrorCode.NETWORK, ModelErrors.network(java.net.UnknownHostException("api.example.com")).code)
+        assertEquals(ModelErrorCode.NETWORK, ModelErrors.network(java.net.SocketException("Connection reset")).code)
+        assertEquals(
+            ModelErrorCode.NETWORK,
+            ModelErrors
+                .network(
+                    io.ktor.client.network.sockets
+                        .ConnectTimeoutException("Connect timed out", java.net.SocketTimeoutException()),
+                ).code,
+        )
     }
 }

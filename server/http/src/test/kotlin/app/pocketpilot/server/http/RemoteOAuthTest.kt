@@ -29,6 +29,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -277,6 +278,49 @@ class RemoteOAuthTest {
     }
 
     @Test
+    fun `remote registrations are limited per forwarded address and for all remote clients together`() {
+        fun register(from: String) =
+            request(
+                "POST",
+                "/register",
+                body = """{"client_name":"Claude","redirect_uris":["$redirect"]}""",
+                contentType = "application/json",
+                forwardedFor = from,
+            ).status
+
+        repeat(5) { assertEquals(201, register("198.51.100.1")) }
+        assertEquals(429, register("198.51.100.1"))
+        repeat(5) { assertEquals(201, register("198.51.100.2")) }
+        // Ten remote registrations in the hour fill the shared remote cap, whatever the address.
+        assertEquals(429, register("198.51.100.3"))
+        assertEquals(429, register("2001:db8::1"))
+    }
+
+    @Test
+    fun `forwarded addresses are single literals, IPv6 cut to its 64 bit prefix`() {
+        assertEquals("198.51.100.1", forwardedClient(" 198.51.100.1 "))
+        assertEquals("2001:db8:0:1::/64", forwardedClient("2001:db8:0:1:aaaa::1"))
+        assertEquals(forwardedClient("2001:db8:0:1::2"), forwardedClient("2001:db8:0:1:ffff::9"))
+        assertEquals("198.51.100.1", forwardedClient("::ffff:198.51.100.1"))
+        assertNull(forwardedClient("198.51.100.1, 203.0.113.7"))
+        assertNull(forwardedClient("example.com"))
+        assertNull(forwardedClient("fe80::1%eth0"))
+        assertNull(forwardedClient("[2001:db8::1]"))
+        assertNull(forwardedClient("2001:db8::1::2"))
+        assertNull(forwardedClient("1:2:3:4:5:6:7:8:9"))
+        assertNull(forwardedClient("1:2:3:4:5:6:7"))
+        assertNull(forwardedClient("12345::1"))
+        assertNull(forwardedClient("1.2.3.4::"))
+        assertNull(forwardedClient("256.1.1.1"))
+        // Names that only look like hex or contain colons are refused before any lookup.
+        assertNull(forwardedClient("cafe"))
+        assertNull(forwardedClient("example.com:80"))
+        assertEquals("0:0:0:0::/64", forwardedClient("::"))
+        assertEquals("1:2:3:4::/64", forwardedClient("1:2:3:4:5:6:7:8"))
+        assertEquals("64:ff9b:0:0::/64", forwardedClient("64:ff9b::192.0.2.1"))
+    }
+
+    @Test
     fun `unknown host names are refused on the remote port`() {
         assertEquals(403, request("GET", "/.well-known/oauth-protected-resource", hostHeader = "evil.example").status)
     }
@@ -297,6 +341,7 @@ class RemoteOAuthTest {
         sessionId: String? = null,
         hostHeader: String = host,
         origin: String? = null,
+        forwardedFor: String = "203.0.113.7",
     ): Response =
         Socket("127.0.0.1", remotePort).use { socket ->
             val bytes = body?.toByteArray() ?: ByteArray(0)
@@ -304,7 +349,7 @@ class RemoteOAuthTest {
                 buildString {
                     append("$method $path HTTP/1.1\r\n")
                     append("Host: $hostHeader\r\n")
-                    append("X-Forwarded-For: 203.0.113.7\r\n")
+                    append("X-Forwarded-For: $forwardedFor\r\n")
                     append("Accept: application/json, text/event-stream\r\n")
                     append("Connection: close\r\n")
                     contentType?.let { append("Content-Type: $it\r\n") }

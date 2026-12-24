@@ -139,8 +139,11 @@ class FileRunStore(
         val text = json.encodeToString(RunState.serializer(), run)
         withContext(Dispatchers.IO) {
             synchronized(lock) {
-                writeAtomically(File(dir, "${run.id}.json"), text)
-                files().drop(keep).forEach(File::delete)
+                val file = File(dir, "${run.id}.json")
+                val started = !file.exists()
+                writeAtomically(file, text)
+                // Only a new run adds a file, so the folder is pruned then rather than listed and sorted on every step.
+                if (started) files().drop(keep).forEach(File::delete)
             }
         }
     }

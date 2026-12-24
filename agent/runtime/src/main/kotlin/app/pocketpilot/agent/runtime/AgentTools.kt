@@ -19,8 +19,10 @@ internal class AgentTools(
     specs: List<ToolSpec>,
 ) {
     private val byWire: Map<String, ToolSpec>
-    private val allDefs: List<ToolDef>
-    private val loaded = HashSet<String>()
+    private val defByName: Map<String, ToolDef>
+
+    /** Loaded tool names in the order they were loaded, so a newly loaded tool goes last and the cached prefix stays. */
+    private val loaded = LinkedHashSet<String>()
 
     init {
         val used = HashSet<String>(listOf(LOAD))
@@ -32,7 +34,7 @@ internal class AgentTools(
                 wire to spec
             }
         byWire = pairs.toMap()
-        allDefs = pairs.map { (wire, spec) -> ToolDef(wire, spec.description, portable(spec.inputSchema)) }
+        defByName = pairs.associate { (wire, spec) -> spec.name to ToolDef(wire, spec.description, portable(spec.inputSchema)) }
         val deferred = specs.filter { it.name !in CORE }
         if (deferred.size <=
             MIN_DEFERRED
@@ -43,11 +45,15 @@ internal class AgentTools(
         }
     }
 
-    /** Definitions to send: the loaded tools, in registration order, and [LOAD] while anything is left to load. */
+    /**
+     * Definitions to send: [LOAD] while anything is left to load, then the loaded tools, those loaded from the start in
+     * registration order and later ones after them in the order they were loaded. A newly loaded tool goes last, so the
+     * definitions before it stay the same and providers that cache the prompt's start keep their cache.
+     */
     val defs: List<ToolDef>
         get() =
-            allDefs.filter { byWire.getValue(it.name).name in loaded } +
-                listOfNotNull(loadDef.takeIf { byWire.values.any { it.name !in loaded } })
+            listOfNotNull(loadDef.takeIf { loaded.size < defByName.size }) +
+                loaded.map(defByName::getValue)
 
     /**
      * One line per tool that starts unloaded, "name: title. Arguments: a, b (optional)". It stays the same

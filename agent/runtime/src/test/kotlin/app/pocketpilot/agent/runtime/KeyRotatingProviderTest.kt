@@ -8,11 +8,15 @@ import app.pocketpilot.agent.providers.api.ModelRequest
 import app.pocketpilot.agent.providers.api.StopReason
 import app.pocketpilot.core.common.Clock
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class KeyRotatingProviderTest {
     private class Key(
@@ -48,6 +52,24 @@ class KeyRotatingProviderTest {
         override fun stream(request: ModelRequest): Flow<ModelEvent> {
             calls++
             return flowOf(ModelEvent.Error(code, "refused"))
+        }
+    }
+
+    /** Answers each request with the next of [replies], or throws when that reply is null. */
+    private class Scripted(
+        vararg replies: ModelEvent?,
+    ) : ModelProvider {
+        private val queue = ArrayDeque(replies.toList())
+        var calls = 0
+        override val id = "gemini"
+        override val displayName = "Gemini"
+
+        override suspend fun listModels() = emptyList<ModelInfo>()
+
+        override fun stream(request: ModelRequest): Flow<ModelEvent> {
+            calls++
+            val reply = queue.removeFirst() ?: return flow { throw java.io.IOException("reset") }
+            return if (reply is ModelEvent.Error) flowOf(reply) else flowOf(reply, ModelEvent.Stop(StopReason.END_TURN))
         }
     }
 
@@ -162,6 +184,22 @@ class KeyRotatingProviderTest {
         }
 
     @Test
+    fun isAvailableUntilEveryKeyIsCoolingOrRefused() =
+        runTest {
+            var now = 0L
+            val a = Key("a", limited = true)
+            val refused = Failing("gemini", ModelErrorCode.AUTH)
+            val provider = KeyRotatingProvider(listOf(a, refused), clock = Clock { now })
+            assertTrue(provider.available())
+
+            provider.stream(request).replies()
+            assertFalse(provider.available(), "one key is cooling down and the other is refused")
+
+            now = 1_000
+            assertTrue(provider.available(), "the limited key's cooldown has passed")
+        }
+
+    @Test
     fun whenEveryKeyIsCoolingTheRequestStillGoesOut() =
         runTest {
             val a = Key("a", limited = true)
@@ -232,5 +270,48 @@ class KeyRotatingProviderTest {
                 ModelEvent.Notice("Key 1 is out of quota: Gemini daily request limit (free tier) reached; trying key 2"),
                 events.first(),
             )
+        }
+
+    @Test
+    fun aThrownExceptionIsPassedOnWithoutShuttingTheKeyOut() =
+        runTest {
+            val flaky = Scripted(null, ModelEvent.TextDelta("a"))
+            val spare = Key("b", false)
+            val provider = KeyRotatingProvider(listOf(flaky, spare), clock = Clock { 0L })
+
+            val failed = provider.stream(request).replies()
+            assertEquals(ModelErrorCode.NETWORK, (failed.single() as ModelEvent.Error).code)
+            assertEquals(0, spare.calls)
+
+            assertEquals(ModelEvent.TextDelta("a"), provider.stream(request).replies().first())
+            assertEquals(2, flaky.calls)
+        }
+
+    @Test
+    fun aServerErrorDoesNotClearAKeysRateLimitStreak() =
+        runTest {
+            var now = 0L
+            val limit = ModelEvent.Error(ModelErrorCode.RATE_LIMIT, "429", retryAfterMs = 1_000)
+            val a = Scripted(limit, ModelEvent.Error(ModelErrorCode.SERVER, "500"), limit, ModelEvent.TextDelta("a"))
+            val b = Key("b", false)
+            val provider = KeyRotatingProvider(listOf(a, b), roundRobin = true, clock = Clock { now })
+            provider.stream(request).replies() // a is limited for 1 s, b answers
+            now = 1_000
+            provider.stream(request).replies() // b
+            provider.stream(request).replies() // a fails with a server error, passed on
+            provider.stream(request).replies() // b
+            provider.stream(request).replies() // a is limited again, the second in a row: 2 s, b answers
+            now = 2_500
+            repeat(2) { provider.stream(request).replies() }
+
+            assertEquals(3, a.calls, "a still cools down for the doubled time")
+        }
+
+    @Test
+    fun theCollectorsOwnExceptionIsNotTurnedIntoAnError() =
+        runTest {
+            val provider = KeyRotatingProvider(listOf(Key("a", false), Key("b", false)))
+
+            assertFailsWith<IllegalStateException> { provider.stream(request).collect { error("collector broke") } }
         }
 }

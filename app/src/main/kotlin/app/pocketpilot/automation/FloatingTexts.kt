@@ -16,6 +16,7 @@ import app.pocketpilot.core.automation.Stopwatch
 import app.pocketpilot.core.common.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -180,7 +181,7 @@ class FloatingTexts(
                     }
                     // With the screen off nobody can see it, and a once-a-second timer would wake the phone all night.
                     if (!power.isInteractive) {
-                        awaitScreenOn()
+                        awaitScreen(on = true)
                         continue
                     }
                     // Wakes on the next whole second, so a countdown changes in step with a clock.
@@ -198,9 +199,25 @@ class FloatingTexts(
 
     private fun render(template: String): String = LiveText.render(template, clock.nowMillis(), stopwatches(), ZoneId.systemDefault())
 
-    /** Suspends until the screen turns on. A turn-on that wins the race with registering the receiver is not missed. */
-    private suspend fun awaitScreenOn() {
-        if (power.isInteractive) return
+    /**
+     * Runs [block] each time the screen is on and cancels it when the screen turns off, for a redraw nobody sees
+     * with the screen off. Returns only when cancelled.
+     */
+    internal suspend fun whileScreenOn(block: suspend CoroutineScope.() -> Unit): Nothing {
+        while (true) {
+            awaitScreen(on = true)
+            coroutineScope {
+                val shown = launch(block = block)
+                awaitScreen(on = false)
+                shown.cancel()
+            }
+        }
+    }
+
+    /** Suspends until the screen is [on] (or off). A change that wins the race with registering the receiver is not missed. */
+    private suspend fun awaitScreen(on: Boolean) {
+        if (power.isInteractive == on) return
+        val action = if (on) Intent.ACTION_SCREEN_ON else Intent.ACTION_SCREEN_OFF
         suspendCancellableCoroutine { cont ->
             val receiver =
                 object : BroadcastReceiver() {
@@ -212,14 +229,9 @@ class FloatingTexts(
                         if (cont.isActive) cont.resume(Unit)
                     }
                 }
-            ContextCompat.registerReceiver(
-                appContext,
-                receiver,
-                IntentFilter(Intent.ACTION_SCREEN_ON),
-                ContextCompat.RECEIVER_NOT_EXPORTED,
-            )
+            ContextCompat.registerReceiver(appContext, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
             cont.invokeOnCancellation { runCatching { appContext.unregisterReceiver(receiver) } }
-            if (power.isInteractive) receiver.onReceive(appContext, Intent(Intent.ACTION_SCREEN_ON))
+            if (power.isInteractive == on) receiver.onReceive(appContext, Intent(action))
         }
     }
 

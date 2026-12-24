@@ -14,6 +14,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.InetAddress
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.UUID
 
 /** A server rules can run commands on. Its password, if any, is in the secret store, not here. */
@@ -33,8 +35,23 @@ data class SshServer(
     /** The address the server answered on last, tried when the MAC address is not in the neighbor table. */
     val lastAddress: String = "",
 ) {
+    /**
+     * The saved host key's SHA-256 fingerprint as OpenSSH prints it (`SHA256:...`), or empty when none is saved. The
+     * first connection saves whatever key the server shows, so the owner can check this against `ssh-keygen -lf`.
+     */
+    val hostKeyFingerprint: String by lazy { fingerprintOf(hostKey) }
+
     companion object {
         const val DEFAULT_PORT = 22
+
+        /** The OpenSSH fingerprint of a key written as `type base64`; empty for anything else. */
+        fun fingerprintOf(hostKey: String): String {
+            val blob =
+                runCatching { Base64.getDecoder().decode(hostKey.substringAfter(' ', "")) }.getOrNull()?.takeIf { it.isNotEmpty() }
+                    ?: return ""
+            val digest = MessageDigest.getInstance("SHA-256").digest(blob)
+            return "SHA256:" + Base64.getEncoder().withoutPadding().encodeToString(digest)
+        }
     }
 }
 
@@ -172,8 +189,13 @@ class SshServers(
         val key = if (server.usePassword) "" else privateKey()
         val addresses = addressesOf(server)
         if (addresses.isEmpty()) throw SshFailure(notFound(server))
-        var failure: Exception? = null
+        var unreachable = ""
+        val tried = mutableListOf<String>()
+        // One deadline for the whole call: an address that did not answer uses up its share, not a fresh timeout each.
+        val deadline = System.nanoTime() / NANOS_PER_MILLI + timeoutMs.coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
         for (address in addresses) {
+            val left = timeLeft(deadline, System.nanoTime() / NANOS_PER_MILLI) ?: break
+            tried += address
             val result =
                 try {
                     withContext(Dispatchers.IO) {
@@ -185,22 +207,25 @@ class SshServers(
                             password,
                             server.hostKey,
                             command,
-                            timeoutMs.coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS),
+                            left,
                             sink,
                         )
                     }
                 } catch (e: Exception) {
-                    // A refused sign-in or a changed host key is the same on every address; only a failed dial moves on.
-                    if (!e.isDialFailure()) throw SshFailure("${server.name}: ${e.message}")
-                    failure = e
-                    continue
+                    throw SshFailure("${server.name}: ${e.message}")
                 }
+            // Only a server that did not answer moves on; a refused sign-in or a changed host key is the same on every address.
+            if (triesNextAddress(result.kind)) {
+                unreachable = result.error
+                continue
+            }
+            if (result.kind.isNotEmpty()) throw SshFailure("${server.name}: ${result.error}")
             update(server.id) { saved ->
                 saved.copy(hostKey = saved.hostKey.ifEmpty { result.hostKey }, lastAddress = address)
             }
             return SshOutput(result.exitCode.toInt(), result.stdout, result.stderr, result.timedOut, result.closed)
         }
-        throw SshFailure("${server.name} did not answer on ${addresses.joinToString()}: ${failure?.message}")
+        throw SshFailure("${server.name} did not answer on ${tried.joinToString()}: $unreachable")
     }
 
     /**
@@ -228,8 +253,6 @@ class SshServers(
                     "(Shizuku or PocketPilot's own), and the server connected to the phone's hotspot"
             }
         }
-
-    private fun Exception.isDialFailure(): Boolean = message.orEmpty().startsWith(DIAL_PREFIX)
 
     private suspend fun privateKey(): String =
         keyLock.withLock {
@@ -289,8 +312,23 @@ class SshServers(
         /** The secret store takes names of lower-case letters, digits and underscores only. */
         fun passwordKey(id: String) = "ssh_password_" + id.lowercase().replace(Regex("[^a-z0-9]"), "")
 
-        /** How [Ppnet.sshExec] starts the message of a connection that never reached the server. */
-        const val DIAL_PREFIX = "could not reach"
+        /**
+         * The result kind of a connection that never reached an SSH server: the dial failed, or nothing answered before the
+         * deadline. Go keeps it stable as `SshKindUnreachable` in ssh.go, and tests it. The other kinds,
+         * `host_key_changed` and `auth`, fail on every address.
+         */
+        const val KIND_UNREACHABLE = "unreachable"
+
+        /** Whether a connection that failed with [kind] may still work on the server's next address. */
+        fun triesNextAddress(kind: String): Boolean = kind == KIND_UNREACHABLE
+
+        /** The time an attempt still gets before [deadlineMs], or null when too little is left to try another address. */
+        fun timeLeft(
+            deadlineMs: Long,
+            nowMs: Long,
+        ): Long? = (deadlineMs - nowMs).takeIf { it >= MIN_TIMEOUT_MS }
+
+        private const val NANOS_PER_MILLI = 1_000_000L
         const val MIN_TIMEOUT_MS = 1_000L
         const val MAX_TIMEOUT_MS = 600_000L
     }

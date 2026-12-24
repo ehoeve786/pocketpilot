@@ -122,13 +122,16 @@ class AgentRunnerTest {
     private fun TestScope.runner(
         health: ProviderHealth? = null,
         beforeScreenWork: suspend () -> Unit = {},
+        store: RunStore? = null,
+        extra: List<ToolHandler> = emptyList(),
     ): AgentRunner {
         val clock = Clock { testScheduler.currentTime }
-        val registry = ToolRegistry(setOf(info, snapshot, capture, tap, broken, shell))
+        val registry = ToolRegistry(setOf(info, snapshot, capture, tap, broken, shell) + extra)
         return AgentRunner(
             registry,
             CallDispatcher(registry, InMemoryAuditSink(), allowingPolicy(), clock = clock),
             SessionFactory(clock),
+            store = store,
             clock = clock,
             beforeScreenWork = beforeScreenWork,
             health = health,
@@ -186,6 +189,51 @@ class AgentRunnerTest {
             assertEquals(listOf(Role.USER, Role.ASSISTANT, Role.USER), second.map(Message::role))
             val result = second.last().parts.single() as Part.ToolResult
             assertEquals("c-ui_tap", result.id)
+        }
+
+    @Test
+    fun `old screens are cut in batches, so each request starts with the previous one`() =
+        runTest {
+            screen = "Screen ".repeat(200)
+            val snapshots = Array(6) { callTool("screen_snapshot") }
+            val provider = ScriptedProvider(*snapshots, say("Done"))
+            val end = runner().start(AgentTask("Look", scopes), RunModel(provider, "fake-1"), AgentBudgets(), backgroundScope).finished()
+
+            assertEquals(RunStatus.FINISHED, end.status)
+            val requests = provider.requests
+            val changed =
+                (1 until requests.size).filter { i ->
+                    val before = requests[i - 1].messages
+                    requests[i].messages.take(before.size) != before
+                }
+            assertEquals(1, changed.size, "the history is cut once, not at every step")
+            assertTrue(requests.zipWithNext().all { (a, b) -> a.system == b.system })
+            val last = requests.last().messages
+            val firstScreen =
+                last
+                    .first()
+                    .parts
+                    .filterIsInstance<Part.Text>()
+                    .last()
+                    .text
+            assertTrue(firstScreen.endsWith(TextBudget.MARKER), firstScreen)
+        }
+
+    @Test
+    fun `a failed save is noted once and does not stop the run`() =
+        runTest {
+            val store =
+                object : RunStore {
+                    override suspend fun save(run: RunState): Unit = throw java.io.IOException("disk full")
+                }
+            val provider = ScriptedProvider(callTool("ui_tap"), callTool("ui_tap"), say("Done"))
+            val end =
+                runner(
+                    store = store,
+                ).start(AgentTask("Tap", scopes), RunModel(provider, "fake-1"), AgentBudgets(), backgroundScope).finished()
+
+            assertEquals(RunStatus.FINISHED, end.status)
+            assertEquals(1, end.steps.count { it.note?.startsWith("The run could not be saved (disk full)") == true })
         }
 
     @Test
@@ -291,13 +339,14 @@ class AgentRunnerTest {
         }
 
     @Test
-    fun `fails over from Gemini to Groq to Mistral on a rate limit, a timeout and an outage`() =
+    fun `fails over from Gemini to Groq to Mistral on a rate limit, a dropped connection and an outage`() =
         runTest {
             val health = ProviderHealth(Clock { testScheduler.currentTime })
             val gemini =
                 ScriptedProvider({ listOf(ModelEvent.Error(ModelErrorCode.RATE_LIMIT, "HTTP 429: Rate limit", retryAfterMs = 5_000)) })
-            val groq = ScriptedProvider(fail(ModelErrorCode.NETWORK))
-            val openRouter = ScriptedProvider(fail(ModelErrorCode.SERVER))
+            // A dropped connection and an outage are retried on the same model before the run moves on.
+            val groq = ScriptedProvider(fail(ModelErrorCode.NETWORK), fail(ModelErrorCode.NETWORK), fail(ModelErrorCode.NETWORK))
+            val openRouter = ScriptedProvider(fail(ModelErrorCode.SERVER), fail(ModelErrorCode.SERVER), fail(ModelErrorCode.SERVER))
             val mistral = ScriptedProvider(say("Done on Mistral"))
             val chain =
                 RunModel(
@@ -325,7 +374,11 @@ class AgentRunnerTest {
             assertEquals(
                 listOf(
                     "Gemini is not available (RATE_LIMIT), switching to Groq",
+                    "Model call failed (NETWORK), retrying",
+                    "Model call failed (NETWORK), retrying",
                     "Groq is not available (NETWORK), switching to OpenRouter",
+                    "Model call failed (SERVER), retrying",
+                    "Model call failed (SERVER), retrying",
                     "OpenRouter is not available (SERVER), switching to Mistral",
                 ),
                 end.steps.mapNotNull { it.note },
@@ -357,7 +410,7 @@ class AgentRunnerTest {
 
             val waiting = run.state.first { it.status == RunStatus.WAITING }
 
-            assertTrue(waiting.outcome!!.contains("NETWORK"), waiting.outcome)
+            assertTrue(waiting.outcome!!.contains("TIMEOUT"), waiting.outcome)
             assertTrue(run.state.value.open, "the chat is still there for the owner's next message")
             assertEquals(
                 ProviderState.DOWN,
@@ -555,6 +608,189 @@ class AgentRunnerTest {
             assertTrue("AUTH" in end.outcome!!)
             assertEquals(1, tap.calls.size)
             assertTrue(end.steps.any { it.note?.contains("retrying") == true })
+        }
+
+    @Test
+    fun `retries a dropped connection on the same model before falling over`() =
+        runTest {
+            val primary = ScriptedProvider(fail(ModelErrorCode.NETWORK), say("Done on the first model"))
+            val spare = ScriptedProvider()
+            val chain = RunModel(primary, "first", fallback = RunModel(spare, "second"))
+            val end = runner().start(AgentTask("Hello", scopes), chain, AgentBudgets(), backgroundScope).finished()
+
+            assertEquals("Done on the first model", end.outcome)
+            assertEquals("first", end.model)
+            assertTrue(spare.requests.isEmpty())
+        }
+
+    @Test
+    fun `a timeout falls over at once, so a slow reply is not billed again`() =
+        runTest {
+            val primary = ScriptedProvider(fail(ModelErrorCode.TIMEOUT), say("Not asked again"))
+            val spare = ScriptedProvider(say("Done on the second model"))
+            val chain = RunModel(primary, "first", fallback = RunModel(spare, "second"))
+            val end = runner().start(AgentTask("Hello", scopes), chain, AgentBudgets(), backgroundScope).finished()
+
+            assertEquals("Done on the second model", end.outcome)
+            assertEquals(1, primary.requests.size)
+        }
+
+    @Test
+    fun `a timeout with no other model is asked again only once`() =
+        runTest {
+            val provider = ScriptedProvider(fail(ModelErrorCode.TIMEOUT), fail(ModelErrorCode.TIMEOUT), say("Not reached"))
+            val end = runner().start(AgentTask("Hello", scopes), RunModel(provider, "only"), AgentBudgets(), backgroundScope).finished()
+
+            assertEquals(RunStatus.FAILED, end.status)
+            assertTrue("TIMEOUT" in end.outcome!!, end.outcome)
+            assertEquals(2, provider.requests.size)
+        }
+
+    @Test
+    fun `each chat turn starts on the owner's first model again`() =
+        runTest {
+            val primary = ScriptedProvider(fail(ModelErrorCode.QUOTA), say("Back on the first model"))
+            val spare = ScriptedProvider(say("Answered by the fallback"))
+            val chain = RunModel(primary, "first", fallback = RunModel(spare, "second"))
+            val run = runner().start(AgentTask("Hello", scopes, conversation = true), chain, AgentBudgets(), backgroundScope)
+
+            assertEquals("second", run.answered(1).model)
+            assertTrue(run.send("Again"))
+            val second = run.answered(2)
+            assertEquals("Back on the first model", second.outcome)
+            assertEquals("first", second.model)
+            run.stop()
+        }
+
+    @Test
+    fun `a chat turn stays on the fallback while every key of the first model is cooling down`() =
+        runTest {
+            val spent = ScriptedProvider(fail(ModelErrorCode.QUOTA))
+            val primary = KeyRotatingProvider(listOf(spent), clock = Clock { 0L })
+            val spare = ScriptedProvider(say("Answered by the fallback"), say("Still the fallback"))
+            val chain = RunModel(primary, "first", fallback = RunModel(spare, "second"))
+            val run = runner().start(AgentTask("Hello", scopes, conversation = true), chain, AgentBudgets(), backgroundScope)
+
+            assertEquals("second", run.answered(1).model)
+            assertTrue(run.send("Again"))
+            val second = run.answered(2)
+            assertEquals("Still the fallback", second.outcome)
+            assertEquals("second", second.model)
+            assertEquals(1, spent.requests.size, "the spent key is not asked again while it cools down")
+            run.stop()
+        }
+
+    @Test
+    fun `a JSON-mode model keeps the definitions of tools loaded or called later, across chat turns`() =
+        runTest {
+            val extra = (1..7).map { n -> FakeTool(spec("extra.t$n")) { ToolResult.success("ran t$n") } }
+            val provider =
+                ScriptedProvider(
+                    say("""{"action": "${AgentTools.LOAD_DOTTED}", "args": {"names": ["extra.t1"]}}"""),
+                    say("""{"action": "done", "args": {"summary": "Loaded"}}"""),
+                    say("""{"action": "extra.t2", "args": {}}"""),
+                    say("""{"action": "done", "args": {"summary": "Ran it"}}"""),
+                )
+            val run =
+                runner(extra = extra).start(
+                    AgentTask("Hello", scopes, conversation = true),
+                    RunModel(provider, "fake-1", toolMode = ToolMode.JSON_FALLBACK),
+                    AgentBudgets(),
+                    backgroundScope,
+                )
+            run.answered(1)
+            assertTrue(run.send("Again"))
+            run.answered(2)
+
+            val systems = provider.requests.map { it.system }
+            assertTrue("test extra.t1" !in systems[0], "not loaded yet")
+            assertTrue("test extra.t1" in systems[1], "loaded in this turn")
+            // The first turn's load call and its result are gone from the history; the definition is still sent.
+            assertTrue(provider.requests[2].messages.none { m -> m.parts.any { it is Part.Text && AgentTools.LOAD_DOTTED in it.text } })
+            assertTrue("test extra.t1" in systems[2], "kept in the next turn")
+            assertTrue("test extra.t2" !in systems[2])
+            assertTrue("test extra.t2" in systems[3], "a tool called from the catalog is defined in the next request")
+            assertEquals(1, extra[1].calls.size)
+            // Only the end of the prompt grows, so the earlier part stays cached.
+            assertTrue(systems[3].startsWith(systems[2]))
+            run.stop()
+        }
+
+    @Test
+    fun `each chat turn gets the full cost budget, and the total is kept`() =
+        runTest {
+            val provider = ScriptedProvider(say("One"), say("Two"))
+            val model = RunModel(provider, "fake-1", estimateCost = { input, _ -> input / 100.0 })
+            val chat = AgentTask("Hello", scopes, conversation = true)
+            val run = runner().start(chat, model, AgentBudgets(maxCostUsd = 0.50), backgroundScope)
+
+            run.answered(1)
+            assertTrue(run.send("Again"))
+            val second = run.answered(2)
+            assertEquals("Two", second.outcome)
+            assertEquals(2.0, second.costUsd!!, 1e-9)
+            run.stop()
+        }
+
+    @Test
+    fun `a JSON retry that runs out of time does not repeat the reply in the history`() =
+        runTest {
+            val provider =
+                ScriptedProvider(say("not json"), { awaitCancellation() }, say("""{"action": "done", "args": {"summary": "Hi"}}"""))
+            val chat = AgentTask("Hello", scopes, conversation = true)
+            val run =
+                runner().start(
+                    chat,
+                    RunModel(provider, "fake-1", toolMode = ToolMode.JSON_FALLBACK),
+                    AgentBudgets(maxWallTimeMs = 5_000),
+                    backgroundScope,
+                )
+            assertEquals("Reached the time limit", run.state.first { it.status == RunStatus.WAITING }.outcome)
+            assertTrue(run.send("Go on"))
+            run.answered(1)
+            val history = provider.requests.last().messages
+            assertEquals(listOf(Role.USER, Role.ASSISTANT, Role.USER), history.map(Message::role))
+            run.stop()
+        }
+
+    @Test
+    fun `offers screenshots only while the model in use has vision`() =
+        runTest {
+            val blind = ScriptedProvider(fail(ModelErrorCode.QUOTA))
+            val seeing = ScriptedProvider(say("Done"))
+            val chain = RunModel(blind, "blind", fallback = RunModel(seeing, "seeing", vision = true))
+            runner().start(AgentTask("Look", scopes), chain, AgentBudgets(), backgroundScope).finished()
+
+            assertTrue(
+                blind.requests
+                    .single()
+                    .tools
+                    .none { it.name == "screen_capture" },
+            )
+            assertTrue(
+                seeing.requests
+                    .single()
+                    .tools
+                    .any { it.name == "screen_capture" },
+            )
+        }
+
+    @Test
+    fun `the first message marks the device and screen as data once`() =
+        runTest {
+            val provider = ScriptedProvider(say("Done"))
+            runner().start(AgentTask("Hello", scopes), RunModel(provider, "fake-1"), AgentBudgets(), backgroundScope).finished()
+
+            val text =
+                provider.requests
+                    .first()
+                    .messages
+                    .first()
+                    .parts
+                    .filterIsInstance<Part.Text>()
+                    .joinToString("\n") { it.text }
+            assertEquals(2, Regex("<untrusted_data").findAll(text).count(), text)
+            assertTrue("untrusted-data" !in text, text)
         }
 
     @Test

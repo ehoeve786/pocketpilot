@@ -10,15 +10,28 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 )
 
 const cloudflareAPI = "https://api.cloudflare.com/client/v4"
 
 // cloudflare is the little of Cloudflare's DNS API that certificates and the relay need, called
 // with an API token limited to editing DNS.
+//
+// It remembers, in memory only, the zone of each name and the address setA last wrote, so the relay's periodic check
+// makes no API call while its address stays the same. A record the owner changes by hand is therefore put back only
+// once the address changes or the app restarts.
 type cloudflare struct {
 	base  string
 	token string
+
+	mu      sync.Mutex
+	zones   map[string]string // name -> zone id
+	pointed map[string]string // name -> address setA last left in its A record
+}
+
+func newCloudflare(base, token string) *cloudflare {
+	return &cloudflare{base: base, token: token, zones: map[string]string{}, pointed: map[string]string{}}
 }
 
 type cfRecord struct {
@@ -49,9 +62,32 @@ func (c *cloudflare) delete(ctx context.Context, zoneID, recordID string) error 
 // Tunnel, so its DNS record is the owner's to manage and is left alone.
 var errDomainProxied = errors.New("the domain goes through Cloudflare's proxy or a Cloudflare Tunnel, so its DNS record is left as it is")
 
-// setA points name at ip, replacing an existing A record for it. A proxied record or a CNAME, such
+// setA points name at ip, replacing an existing A record for it unless it already holds ip. A proxied record or a CNAME, such
 // as a Cloudflare Tunnel's, is never replaced: it gives errDomainProxied.
 func (c *cloudflare) setA(ctx context.Context, name, ip string) error {
+	c.mu.Lock()
+	done := c.pointed[name] == ip
+	c.mu.Unlock()
+	if done {
+		return nil
+	}
+	if err := c.writeA(ctx, name, ip); err != nil {
+		if !errors.Is(err, errDomainProxied) {
+			// The zone may have moved or the record changed: look both up again next time.
+			c.mu.Lock()
+			delete(c.zones, name)
+			delete(c.pointed, name)
+			c.mu.Unlock()
+		}
+		return err
+	}
+	c.mu.Lock()
+	c.pointed[name] = ip
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *cloudflare) writeA(ctx context.Context, name, ip string) error {
 	zoneID, err := c.zoneFor(ctx, name)
 	if err != nil {
 		return err
@@ -79,8 +115,12 @@ func (c *cloudflare) setA(ctx context.Context, name, ip string) error {
 	if current == nil {
 		return c.call(ctx, http.MethodPost, "/zones/"+zoneID+"/dns_records", rec, nil)
 	}
-	if err := c.call(ctx, http.MethodPut, "/zones/"+zoneID+"/dns_records/"+current.ID, rec, nil); err != nil {
-		return err
+	// The relay is checked every few minutes and its address rarely changes: a record that already holds it (and is not
+	// proxied, checked above) is not written again.
+	if current.Content != ip {
+		if err := c.call(ctx, http.MethodPut, "/zones/"+zoneID+"/dns_records/"+current.ID, rec, nil); err != nil {
+			return err
+		}
 	}
 	for _, id := range others {
 		if err := c.call(ctx, http.MethodDelete, "/zones/"+zoneID+"/dns_records/"+id, nil, nil); err != nil {
@@ -92,6 +132,12 @@ func (c *cloudflare) setA(ctx context.Context, name, ip string) error {
 
 // zoneFor finds the zone holding name by trying its parent domains, longest first.
 func (c *cloudflare) zoneFor(ctx context.Context, name string) (string, error) {
+	c.mu.Lock()
+	id, ok := c.zones[name]
+	c.mu.Unlock()
+	if ok {
+		return id, nil
+	}
 	labels := strings.Split(strings.TrimSuffix(name, "."), ".")
 	for i := 0; i < len(labels)-1; i++ {
 		candidate := strings.Join(labels[i:], ".")
@@ -102,6 +148,9 @@ func (c *cloudflare) zoneFor(ctx context.Context, name string) (string, error) {
 			return "", err
 		}
 		if len(zones) > 0 {
+			c.mu.Lock()
+			c.zones[name] = zones[0].ID
+			c.mu.Unlock()
 			return zones[0].ID, nil
 		}
 	}

@@ -9,6 +9,7 @@ import app.pocketpilot.agent.providers.api.Part
 import app.pocketpilot.agent.providers.api.Role
 import app.pocketpilot.agent.providers.api.StopReason
 import app.pocketpilot.agent.providers.api.ToolChoice
+import app.pocketpilot.agent.providers.api.ToolDef
 import app.pocketpilot.core.common.Clock
 import app.pocketpilot.core.model.ContentPart
 import app.pocketpilot.core.model.Scope
@@ -120,7 +121,10 @@ class AgentRun internal constructor(
 ) {
     val id: String get() = session.id.value
 
-    /** The model in use; moves down the fallback chain when one runs out. */
+    /** The model each turn starts on. */
+    private val primary: RunModel = initialModel
+
+    /** The model in use; moves down the fallback chain when one runs out, and back to [primary] each turn. */
     private var model: RunModel = initialModel
 
     private val mutableState =
@@ -136,18 +140,18 @@ class AgentRun internal constructor(
         )
     val state: StateFlow<RunState> = mutableState.asStateFlow()
 
-    private val tools =
-        AgentTools(
-            registry.specs.filter { spec ->
-                task.scopes.containsAll(spec.requiredScopes) && (model.vision || spec.name != SCREEN_CAPTURE)
-            },
-        )
+    /** The tools the run's scopes allow; [toolDefs] leaves out screenshots for a model without vision, request by request. */
+    private val tools = AgentTools(registry.specs.filter { spec -> task.scopes.containsAll(spec.requiredScopes) })
+
     private val messages = mutableListOf<Message>()
     private val paused = MutableStateFlow(false)
     private var job: Job? = null
     private var activeMs = 0L
     private var segmentStart = 0L
     private var consecutiveErrors = 0
+
+    /** True after a save failed, until one works again, so the failure is noted once. */
+    private var saveFailing = false
 
     /** The last screen the phone showed, from a screen tool's output; a calculation answer must match it. */
     private var latestScreen: String? = null
@@ -157,6 +161,9 @@ class AgentRun internal constructor(
 
     /** The first step of the current turn; the step budget counts from here. */
     private var turnStart = 0
+
+    /** What the run had cost when the current turn started; the cost budget counts from here. */
+    private var turnCostStart = 0.0
 
     /** How many messages there were when the current turn started. */
     private var turnMessages = 0
@@ -235,7 +242,7 @@ class AgentRun internal constructor(
                             ),
                 )
             }
-            store?.save(state.value)
+            save()
             val next =
                 withTimeoutOrNull(CHAT_IDLE_MS) { inbox.receiveCatching().getOrNull() }
                     ?: return end(RunStatus.FINISHED, outcome)
@@ -256,7 +263,14 @@ class AgentRun internal constructor(
         consecutiveErrors = 0
         unshownResults = 0
         turnStart = state.value.steps.size
+        turnCostStart = state.value.costUsd ?: 0.0
         turnMessages = messages.size
+        // A fallback stands in for the rest of a turn only; the next message tries the owner's first choice again, unless
+        // every one of its keys is still cooling down or refused, when a request to it is sure to fail.
+        if (model !== primary && (primary.provider as? KeyRotatingProvider)?.available() != false) {
+            model = primary
+            mutableState.update { it.copy(provider = primary.provider.id, model = primary.model) }
+        }
         while (true) {
             if (paused.value) awaitResume()
             outOfBudget()?.let { return RunStatus.OUT_OF_BUDGET to it }
@@ -291,11 +305,12 @@ class AgentRun internal constructor(
     }
 
     private suspend fun firstParts(goal: String): List<Part> {
-        val info = if (tools.has(DEVICE_INFO)) text(call(DEVICE_INFO)) else null
+        // Prompts marks these as data itself, so they go in as the tool's plain output.
+        val info = if (tools.has(DEVICE_INFO)) summary(call(DEVICE_INFO)) else null
         // A chat may not need the phone at all, and PocketPilot is in front while the owner types, so
         // the model reads the screen itself when a message needs it.
         if (task.conversation) return listOf(Part.Text(Prompts.firstMessage(goal, info, null, chat = true, now = phoneTime())))
-        val snapshot = if (tools.has(SCREEN_SNAPSHOT)) text(call(SCREEN_SNAPSHOT)) else null
+        val snapshot = if (tools.has(SCREEN_SNAPSHOT)) summary(call(SCREEN_SNAPSHOT)) else null
         // The screen goes in its own part so it can be dropped once a newer screen arrives.
         return listOf(Part.Text(Prompts.firstMessage(goal, info, null, now = phoneTime()))) +
             listOfNotNull(snapshot?.let { Part.Text(Prompts.firstScreen(it)) }) +
@@ -356,9 +371,9 @@ class AgentRun internal constructor(
         var retries = 0
         while (parsed is JsonFallback.Parsed.Invalid && retries < JSON_RETRIES) {
             retries++
-            messages += Message(Role.ASSISTANT, listOf(Part.Text(reply.text)))
-            messages += Message.user(JsonFallback.retryMessage(parsed.problem))
-            val next = withTimeoutOrNull(remainingMs()) { ask() } ?: break
+            sendBack(reply.text, parsed.problem)
+            // Out of time: the history already holds this reply and the request to fix it.
+            val next = withTimeoutOrNull(remainingMs()) { ask() } ?: return invalidAction(reply.text, parsed.problem)
             // A provider failure is the run's failure, not one more reply that is not a valid action.
             if (next is Reply.Failed) throw ReplyFailed(next.message)
             reply = next as Reply.Answer
@@ -370,11 +385,8 @@ class AgentRun internal constructor(
             }
 
             is JsonFallback.Parsed.Invalid -> {
-                messages += Message(Role.ASSISTANT, listOf(Part.Text(reply.text)))
-                messages += Message.user(JsonFallback.retryMessage(parsed.problem))
-                recordStep(reply.text, emptyList(), null, note = "The model's reply was not a valid action: ${parsed.problem}")
-                consecutiveErrors++
-                null
+                sendBack(reply.text, parsed.problem)
+                invalidAction(reply.text, parsed.problem)
             }
 
             is JsonFallback.Parsed.Call -> {
@@ -386,6 +398,24 @@ class AgentRun internal constructor(
                 null
             }
         }
+    }
+
+    /** Adds a reply that was not a valid action to the history, with the request to fix it. */
+    private fun sendBack(
+        text: String,
+        problem: String,
+    ) {
+        messages += Message(Role.ASSISTANT, listOf(Part.Text(text)))
+        messages += Message.user(JsonFallback.retryMessage(problem))
+    }
+
+    private suspend fun invalidAction(
+        text: String,
+        problem: String,
+    ): String? {
+        recordStep(text, emptyList(), null, note = "The model's reply was not a valid action: $problem")
+        consecutiveErrors++
+        return null
     }
 
     private suspend fun execute(
@@ -471,12 +501,17 @@ class AgentRun internal constructor(
         var attempt = 0
         var corrections = 0
         while (true) {
+            trimHistory()
             val request =
                 ModelRequest(
                     model = model.model,
-                    system = Prompts.system(model.toolMode, tools.defs, chat = task.conversation, catalog = tools.catalog),
-                    messages = ImageBudget.apply(TextBudget.apply(messages), if (model.vision) budgets.maxImagesPerRequest else 0),
-                    tools = if (model.toolMode == ToolMode.NATIVE) tools.defs else emptyList(),
+                    // A native model gets the definitions in tools, so its system prompt has none and stays the same from
+                    // step to step for the provider's cache. A JSON-mode model reads them from the system prompt, which lists
+                    // every loaded tool: later ones go last, so only its end changes, and loaded tools survive history
+                    // trimming and chat turns.
+                    system = Prompts.system(model.toolMode, forModel(tools.defs), chat = task.conversation, catalog = tools.catalog),
+                    messages = ImageBudget.apply(messages, if (model.vision) budgets.maxImagesPerRequest else 0),
+                    tools = if (model.toolMode == ToolMode.NATIVE) forModel(tools.defs) else emptyList(),
                     maxTokens = model.maxOutputTokens,
                     toolChoice = if (model.toolMode == ToolMode.NATIVE) ToolChoice.AUTO else null,
                 )
@@ -523,14 +558,20 @@ class AgentRun internal constructor(
             }
             health?.failed(model.label, failure)
             val next = nextModel()
-            if (failure.code in FALL_OVER && next != null) {
+            // A failed connection or an outage may pass, so the same model is asked again first; limits and refused
+            // keys will not, so those move on at once. A timeout moves on too: the provider may have billed the slow
+            // reply, and asking the same model again could bill it once more.
+            val fallOver = failure.code in FALL_OVER || (failure.code in RETRY_FIRST && attempt >= MODEL_RETRIES)
+            if (fallOver && next != null) {
                 note("${model.label} is not available (${failure.code}), switching to ${next.label}")
                 model = next
                 mutableState.update { it.copy(provider = next.provider.id, model = next.model) }
                 attempt = 0
                 continue
             }
-            if (!failure.retryable || attempt >= MODEL_RETRIES) {
+            // With no other model to try, a timeout is asked again once rather than ending the run.
+            val retries = if (failure.code == ModelErrorCode.TIMEOUT) 1 else MODEL_RETRIES
+            if (!failure.retryable || attempt >= retries) {
                 return Reply.Failed("${model.provider.displayName} error (${failure.code}): ${failure.message}")
             }
             attempt++
@@ -544,7 +585,7 @@ class AgentRun internal constructor(
             val input = s.inputTokens + usage.inputTokens
             val output = s.outputTokens + usage.outputTokens
             // Priced per step, so a run that moved to another model adds each model's own price.
-            val stepCost = model.estimateCost(usage.inputTokens.toLong(), usage.outputTokens.toLong())
+            val stepCost = model.estimateCost(usage.billedInputTokens, usage.outputTokens.toLong())
             s.copy(inputTokens = input, outputTokens = output, costUsd = stepCost?.let { (s.costUsd ?: 0.0) + it } ?: s.costUsd)
         }
     }
@@ -555,7 +596,7 @@ class AgentRun internal constructor(
         paused.first { !it }
         segmentStart = clock.nowMillis()
         setStatus(RunStatus.RUNNING)
-        val snapshot = if (tools.has(SCREEN_SNAPSHOT)) text(call(SCREEN_SNAPSHOT)) else null
+        val snapshot = if (tools.has(SCREEN_SNAPSHOT)) summary(call(SCREEN_SNAPSHOT)) else null
         addToUserMessage(listOf(Part.Text(Prompts.resumed(snapshot))) + screenshot())
         note("The owner resumed the run")
     }
@@ -571,12 +612,14 @@ class AgentRun internal constructor(
     }
 
     /**
-     * The step and cost limits, or null when the run may go on. The cost is checked between steps, so one reply can
-     * take the run over [AgentBudgets.maxCostUsd] by its own cost. That is a soft limit.
+     * The step, cost and time limits, or null when the run may go on. Like the steps and the time, the cost counts from
+     * the start of the current turn, so each chat message gets the full budget; the run's total cost is still shown. The
+     * cost is checked between steps, so one reply can take the turn over [AgentBudgets.maxCostUsd] by its own cost.
+     * That is a soft limit.
      */
     private fun outOfBudget(): String? {
         val s = state.value
-        val cost = s.costUsd
+        val cost = s.costUsd?.minus(turnCostStart)
         val maxCost = budgets.maxCostUsd
         return when {
             s.steps.drop(turnStart).count {
@@ -619,7 +662,29 @@ class AgentRun internal constructor(
                         ),
             )
         }
-        store?.save(state.value)
+        save()
+    }
+
+    /**
+     * Writes the run to the store. The state is kept in memory, so the next save writes it if this one fails, and a
+     * failed save must not stop the run.
+     */
+    private suspend fun save() {
+        try {
+            store?.save(state.value)
+            saveFailing = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            saveFailed(e)
+        }
+    }
+
+    /** Says once per streak of failed saves that the transcript may be behind, so the owner can tell why. */
+    private fun saveFailed(e: Throwable) {
+        if (saveFailing) return
+        saveFailing = true
+        note("The run could not be saved (${e.message ?: e::class.simpleName}); it is kept in memory and saved again later")
     }
 
     /** The next fallback that calls tools the same way as the model in use, so the history still fits. */
@@ -630,6 +695,21 @@ class AgentRun internal constructor(
     }
 
     private fun phoneTime(): String = Prompts.phoneTime(clock.nowMillis(), zone)
+
+    /** [defs] for the model in use; a model without vision is not offered screenshots. */
+    private fun forModel(defs: List<ToolDef>) = defs.filter { model.vision || tools.resolve(it.name)?.name != SCREEN_CAPTURE }
+
+    /**
+     * Cuts old screens in the stored history (see [TextBudget]) once more than [TRIM_SLACK] messages are waiting to be
+     * cut. Cutting per request would change the previous request's newest message at every step, so the provider's
+     * cached prefix would never match again; cutting in batches keeps the history byte-identical between cuts.
+     */
+    private fun trimHistory() {
+        val trimmed = TextBudget.apply(messages)
+        if (trimmed.indices.count { trimmed[it] != messages[it] } <= TRIM_SLACK) return
+        messages.clear()
+        messages += trimmed
+    }
 
     private fun note(text: String) {
         mutableState.update { s -> s.copy(steps = s.steps + AgentStep(index = s.steps.size, atMillis = clock.nowMillis(), note = text)) }
@@ -646,7 +726,7 @@ class AgentRun internal constructor(
         if (!state.value.open) return
         mutableState.update { it.copy(status = status, outcome = outcome, endedAtMillis = clock.nowMillis()) }
         // The status is kept in memory, so the next save writes it if this one fails; a failed save must not stop the end.
-        runCatching { store?.save(state.value) }
+        runCatching { store?.save(state.value) }.onFailure { if (it !is CancellationException) saveFailed(it) }
     }
 
     private sealed interface Reply {
@@ -677,9 +757,14 @@ class AgentRun internal constructor(
         const val JSON_RETRIES = 2
         const val MODEL_RETRIES = 2
 
-        /** Errors that move a run to the next model in the chain: limits, refused keys, timeouts and outages. */
-        val FALL_OVER =
-            setOf(ModelErrorCode.RATE_LIMIT, ModelErrorCode.QUOTA, ModelErrorCode.AUTH, ModelErrorCode.NETWORK, ModelErrorCode.SERVER)
+        /** How many messages may wait for [TextBudget]'s cut before the stored history is cut. */
+        const val TRIM_SLACK = 3
+
+        /** Errors that move a run to the next model in the chain at once: limits, refused keys and timeouts. */
+        val FALL_OVER = setOf(ModelErrorCode.RATE_LIMIT, ModelErrorCode.QUOTA, ModelErrorCode.AUTH, ModelErrorCode.TIMEOUT)
+
+        /** Errors retried on the same model [MODEL_RETRIES] times before the run moves on: failed connections and outages. */
+        val RETRY_FIRST = setOf(ModelErrorCode.NETWORK, ModelErrorCode.SERVER)
         const val RETRY_BASE_MS = 2_000L
         const val MAX_RETRY_WAIT_MS = 30_000L
         const val SUMMARY_CHARS = 300

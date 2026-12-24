@@ -24,7 +24,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -144,14 +143,14 @@ class McpSessionBindingTest {
     fun `bindings reject a mismatched identity and ignore an unknown id`() {
         val bindings = McpSessionBindings()
         bindings.bind("s1", "oauth:a")
-        assertEquals(true, bindings.allows("s1", "oauth:a"))
-        assertEquals(false, bindings.allows("s1", "oauth:b"))
-        assertEquals(false, bindings.allows("s1", "local"))
-        assertNull(bindings.allows("missing", "local"))
+        assertTrue(bindings.allows("s1", "oauth:a"))
+        assertFalse(bindings.allows("s1", "oauth:b"))
+        assertFalse(bindings.allows("s1", "local"))
+        assertFalse(bindings.allows("missing", "local"))
         bindings.bind("s1", "local")
-        assertEquals(true, bindings.allows("s1", "oauth:a"))
+        assertTrue(bindings.allows("s1", "oauth:a"))
         bindings.unbind("s1")
-        assertNull(bindings.allows("s1", "oauth:a"))
+        assertFalse(bindings.allows("s1", "oauth:a"))
     }
 
     @Test
@@ -213,14 +212,38 @@ class McpSessionBindingTest {
     }
 
     @Test
+    fun `a session whose binding was dropped is refused for every token`() {
+        val session = initialize(local)
+        // As when the capacity drops a binding that is still in use.
+        bindings.unbind(session)
+        val call = """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"device.info","arguments":{}}}"""
+        assertEquals(404, post(call, session, oauthToken()).statusCode())
+        assertEquals(404, post(call, session, local).statusCode())
+        assertTrue(audit.recent.value.none { it.tool == "device.info" })
+    }
+
+    @Test
     fun `bindings keep at most their capacity and drop the oldest`() {
         val small = McpSessionBindings(capacity = 2)
         small.bind("a", "local")
         small.bind("b", "local")
         small.bind("c", "local")
         assertEquals(2, small.size())
-        assertNull(small.allows("a", "local"))
-        assertEquals(true, small.allows("c", "local"))
+        assertFalse(small.allows("a", "local"))
+        assertTrue(small.allows("c", "local"))
+    }
+
+    @Test
+    fun `a binding in use is kept and the least recently used one is dropped`() {
+        val small = McpSessionBindings(capacity = 2)
+        small.bind("a", "local")
+        small.bind("b", "local")
+        // Using "a" makes "b" the least recently used.
+        assertTrue(small.allows("a", "local"))
+        small.bind("c", "local")
+        assertTrue(small.allows("a", "local"))
+        assertFalse(small.allows("b", "local"))
+        assertTrue(small.allows("c", "local"))
     }
 
     private fun initialize(bearer: String): String {
