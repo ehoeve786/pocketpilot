@@ -2,6 +2,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     `kotlin-dsl`
+    alias(libs.plugins.ktlint)
 }
 
 group = "app.pocketpilot.buildlogic"
@@ -15,6 +16,11 @@ kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_17
     }
+}
+
+// The convention plugins follow the same style as the modules they configure.
+ktlint {
+    version.set(libs.versions.ktlint)
 }
 
 dependencies {

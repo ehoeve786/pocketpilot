@@ -1,0 +1,98 @@
+name: Pull request pre-release cleanup
+
+# CI publishes a pull request's signed APK on a pre-release tagged pr-N. Closing a pull request without merging removes
+# that pre-release and its tag at once. A merged one stays, since the owner installs the APK from it after the merge;
+# the weekly run removes it once the pull request has been closed for 7 days.
+# The concurrency group pr-release-N is shared with ci.yml's release job, so a delete never races a publish.
+on:
+  pull_request:
+    types: [closed]
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    name: Delete the unmerged pull request's pre-release
+    # Only pull requests from this repository get a pre-release. Dependabot's token is read-only.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: pr-release-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - name: Delete the pre-release and its tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: pr-${{ github.event.pull_request.number }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release delete "$TAG" --cleanup-tag --yes
+          else
+            echo "No pre-release $TAG"
+          fi
+
+  find:
+    name: Find old pre-releases
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      numbers: ${{ steps.find.outputs.numbers }}
+    steps:
+      - name: List pre-releases of pull requests closed over 7 days ago
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tags=$(gh api --paginate "repos/$GH_REPO/releases" \
+            --jq '.[] | select(.prerelease and (.tag_name | test("^pr-[0-9]+$"))) | .tag_name')
+          numbers=()
+          for tag in $tags; do
+            old=$(gh api "repos/$GH_REPO/pulls/${tag#pr-}" \
+              --jq '.state == "closed" and (.closed_at | fromdate) < now - 7 * 86400')
+            if [ "$old" = true ]; then numbers+=("${tag#pr-}"); fi
+          done
+          echo "numbers=[$(IFS=,; echo "${numbers[*]}")]" >> "$GITHUB_OUTPUT"
+
+  sweep:
+    name: Delete pre-release pr-${{ matrix.number }}
+    needs: find
+    if: needs.find.outputs.numbers != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        number: ${{ fromJSON(needs.find.outputs.numbers) }}
+    concurrency:
+      group: pr-release-${{ matrix.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Delete the pre-release and its tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ matrix.number }}
+        run: |
+          # The pull request may have been reopened since the list was made.
+          state=$(gh api "repos/$GH_REPO/pulls/$PR" --jq .state)
+          if [ "$state" = closed ]; then gh release delete "pr-$PR" --cleanup-tag --yes; fi

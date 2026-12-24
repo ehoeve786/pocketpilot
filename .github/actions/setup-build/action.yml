@@ -15,29 +15,71 @@ runs:
         distribution: temurin
         java-version: 21
 
-    # network/gonet builds its Go networking library with gomobile and the runner's Android NDK.
+    # network/gonet builds its Go networking library with gomobile and the pinned Android NDK.
     - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
       with:
         go-version-file: network/gonet/go/go.mod
         cache-dependency-path: network/gonet/go/go.sum
 
+    # The NDK and CMake versions live in libs.versions.toml with every other version. ANDROID_HOME is the
+    # runner's own variable, which expressions cannot read, so the SDK paths are worked out here too.
+    - name: Read the pinned tool versions
+      id: versions
+      shell: bash
+      run: |
+        version() { sed -n "s/^$1 = \"\(.*\)\"/\1/p" gradle/libs.versions.toml; }
+        {
+          echo "ndk-path=$ANDROID_HOME/ndk/$(version ndk)"
+          echo "cmake-path=$ANDROID_HOME/cmake/$(version cmake)"
+          echo "ndk=$(version ndk)"
+          echo "cmake=$(version cmake)"
+        } >> "$GITHUB_OUTPUT"
+        # gomobile compiles with the same pinned NDK as the native code, not whichever NDK the runner image ships.
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$(version ndk)" >> "$GITHUB_ENV"
+
     - name: Install gomobile
       shell: bash
+      # The version is go.mod's golang.org/x/mobile, so the tools and the bound module move together.
       run: |
-        go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20260908204917-8b95e45f8d3e
-        go install golang.org/x/mobile/cmd/gobind@v0.0.0-20260908204917-8b95e45f8d3e
-        echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+        GOMOBILE_VERSION=$(awk '$1=="require"{$1="";$0=$0} $1=="golang.org/x/mobile"{print $2}' network/gonet/go/go.mod)
+        test -n "$GOMOBILE_VERSION" || { echo "::error::golang.org/x/mobile is not in go.mod"; exit 1; }
+        go install "golang.org/x/mobile/cmd/gomobile@$GOMOBILE_VERSION"
+        go install "golang.org/x/mobile/cmd/gobind@$GOMOBILE_VERSION"
 
     # capability/shizuku builds native code with the NDK and CMake pinned in libs.versions.toml; Gradle cannot
-    # download SDK packages whose licences are not accepted, so they are installed here.
-    - name: Install the pinned NDK and CMake
+    # download SDK packages whose licences are not accepted, so they are accepted on every run and the packages
+    # are installed here unless the runner image or the cache already has them.
+    - name: Look for the pinned NDK and CMake on the runner
+      id: sdk
       shell: bash
+      env:
+        NDK_PATH: ${{ steps.versions.outputs.ndk-path }}
+        CMAKE_PATH: ${{ steps.versions.outputs.cmake-path }}
       run: |
-        ndk=$(sed -n 's/^ndk = "\(.*\)"/\1/p' gradle/libs.versions.toml)
-        cmake=$(sed -n 's/^cmake = "\(.*\)"/\1/p' gradle/libs.versions.toml)
+        if [ -d "$NDK_PATH" ] && [ -d "$CMAKE_PATH" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
+
+    - name: Cache the pinned NDK and CMake
+      id: sdk-cache
+      if: steps.sdk.outputs.present != 'true'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: |
+          ${{ steps.versions.outputs.ndk-path }}
+          ${{ steps.versions.outputs.cmake-path }}
+        key: android-sdk-${{ runner.os }}-ndk-${{ steps.versions.outputs.ndk }}-cmake-${{ steps.versions.outputs.cmake }}
+
+    - name: Accept the SDK licences and install what is missing
+      shell: bash
+      env:
+        NDK_VERSION: ${{ steps.versions.outputs.ndk }}
+        CMAKE_VERSION: ${{ steps.versions.outputs.cmake }}
+        INSTALLED: ${{ steps.sdk.outputs.present == 'true' || steps.sdk-cache.outputs.cache-hit == 'true' }}
+      run: |
         sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
         yes | "$sdkmanager" --licenses > /dev/null || true
-        "$sdkmanager" --install "ndk;$ndk" "cmake;$cmake" > /dev/null
+        if [ "$INSTALLED" != true ]; then
+          "$sdkmanager" --install "ndk;$NDK_VERSION" "cmake;$CMAKE_VERSION" > /dev/null
+        fi
 
     - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       with:

@@ -38,7 +38,8 @@ val gomobileBind =
             "bind",
             "-target=android/arm64,android/amd64",
             "-androidapi",
-            "30",
+            // The convention plugin's min SDK, so the Go library never targets a different API level.
+            checkNotNull(android.defaultConfig.minSdk).toString(),
             "-javapkg",
             "app.pocketpilot.network.gonet.gen",
             "-trimpath",

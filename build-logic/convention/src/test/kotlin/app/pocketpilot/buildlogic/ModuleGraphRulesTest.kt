@@ -2,6 +2,7 @@ package app.pocketpilot.buildlogic
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class ModuleGraphRulesTest {
@@ -68,4 +69,64 @@ class ModuleGraphRulesTest {
     fun `nothing depends on the app`() {
         assertTrue(violations(":feature:home" to ":app").isNotEmpty())
     }
+
+    @Test
+    fun `capability api depends only on the pure kotlin modules`() {
+        assertEquals(emptyList(), violations(":capability:api" to ":core:model", ":capability:api" to ":core:common"))
+        assertTrue(violations(":capability:api" to ":core:policy").single().contains("capability/api may depend only"))
+        assertTrue(violations(":capability:api" to ":capability:shizuku").isNotEmpty())
+    }
+
+    @Test
+    fun `plugin requests are read from the plugins block`() {
+        val script =
+            """
+            plugins {
+                alias(libs.plugins.pocketpilot.android.library)
+                id("com.android.library")
+                kotlin("jvm")
+            }
+
+            dependencies {
+                implementation(kotlin("stdlib"))
+            }
+            """.trimIndent()
+        val catalog = mapOf("pocketpilot.android.library" to "pocketpilot.android.library")
+        val ids = ModuleGraphRules.requestedPlugins(script) { alias -> catalog[alias] }
+        assertEquals(setOf("pocketpilot.android.library", "com.android.library", "org.jetbrains.kotlin.jvm"), ids)
+    }
+
+    @Test
+    fun `an unknown plugin alias fails`() {
+        val script = "plugins {\n    alias(libs.plugins.ksp)\n}"
+        assertFailsWith<IllegalArgumentException> { ModuleGraphRules.requestedPlugins(script) { null } }
+    }
+
+    @Test
+    fun `modules apply convention plugins, not AGP or Kotlin directly`() {
+        assertEquals(
+            emptyList(),
+            pluginViolations(
+                mapOf(
+                    ":core:model" to setOf("pocketpilot.jvm.library", "pocketpilot.kotlin.serialization"),
+                    ":feature:home" to setOf("pocketpilot.android.library.compose"),
+                ),
+            ),
+        )
+        assertTrue(pluginViolations(mapOf(":feature:home" to emptySet())).single().contains("convention plugin"))
+        assertTrue(
+            pluginViolations(mapOf(":feature:home" to setOf("pocketpilot.android.library", "com.android.library")))
+                .single()
+                .contains("directly"),
+        )
+        assertTrue(
+            pluginViolations(mapOf(":core:common" to setOf("pocketpilot.android.library")))
+                .single()
+                .contains("pocketpilot.jvm.library"),
+        )
+        assertTrue(pluginViolations(mapOf(":core:policy" to setOf("org.jetbrains.kotlin.jvm"))).size == 2)
+    }
+
+    private fun pluginViolations(modulePlugins: Map<String, Set<String>>) =
+        ModuleGraphRules.pluginViolations(modulePlugins, "pocketpilot.jvm.library")
 }

@@ -26,6 +26,19 @@ val patchedVersions =
         "org.jdom:jdom2" to "2.0.6.1",
     )
 
+// Compares versions by their leading numbers ("4.1.137.Final" -> 4, 1, 137), a missing part counting as 0. Qualifiers
+// (Final, -jre) are ignored: the same numbers with another qualifier compare equal, so they are left alone.
+fun compareVersions(a: String, b: String): Int {
+    fun parts(version: String) = version.split('.', '-').map(String::toIntOrNull).takeWhile { it != null }.filterNotNull()
+    val (left, right) = parts(a) to parts(b)
+    for (i in 0 until maxOf(left.size, right.size)) {
+        val diff = left.getOrElse(i) { 0 }.compareTo(right.getOrElse(i) { 0 })
+        if (diff != 0) return diff
+    }
+    return 0
+}
+
+// The patched version, but only to raise one that is older: a newer request (a direct bump, or a transitive one) wins.
 fun patchedVersion(group: String, name: String, version: String?): String? {
     val target =
         when {
@@ -34,7 +47,7 @@ fun patchedVersion(group: String, name: String, version: String?): String? {
             group == "org.jetbrains.kotlin" && name.startsWith("kotlin-gradle-plugin") -> catalogKotlin
             else -> patchedVersions["$group:$name"]
         }
-    return target?.takeUnless { it == version }
+    return target?.takeIf { version == null || compareVersions(version, it) < 0 }
 }
 
 val patchConfiguration: org.gradle.api.artifacts.Configuration.() -> Unit = {

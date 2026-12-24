@@ -7,6 +7,11 @@ plugins {
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.ksp) apply false
-    alias(libs.plugins.ktlint) apply false
+    alias(libs.plugins.ktlint)
     alias(libs.plugins.pocketpilot.module.graph)
+}
+
+// The root build and settings scripts; each module's own scripts are checked by its convention plugin.
+ktlint {
+    version.set(libs.versions.ktlint)
 }
