@@ -218,11 +218,12 @@ class SafFileStore(
                 )
         val rootDoc = DocumentsContract.buildDocumentUriUsingTree(root.uri, DocumentsContract.getTreeDocumentId(root.uri))
         var doc = Doc(rootDoc, root.uri, root.name, folder = true, size = null, modified = null)
-        for (name in segments.drop(1)) {
+        for (i in 1 until segments.size) {
+            val name = segments[i]
             doc = children(doc).firstOrNull { it.name == name }
                 ?: throw ToolException(
                     ToolErrorCode.ELEMENT_NOT_FOUND,
-                    "Nothing named $name in ${segments.takeWhile { it != name }.joinToString("/")}",
+                    "Nothing named $name in ${segments.take(i).joinToString("/")}",
                 )
         }
         return doc

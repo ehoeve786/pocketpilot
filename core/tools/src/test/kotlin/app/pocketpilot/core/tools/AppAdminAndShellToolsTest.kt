@@ -388,12 +388,17 @@ class AppAdminAndShellToolsTest {
             assertTrue(asked.isEmpty())
         }
 
+    /** Wake lock lines that push a whole checkin dump past the shell's output limit, before the cpu lines. */
+    private val checkinFiller = (1..3000).joinToString("") { "9,${10000 + it},l,wl,SyncLoopWakeLock,0,f,0,1234,p,5,0,w,0\n" }
+
     /** A phone with 8 cores, 20 minutes on battery unless [onBatteryMs] says otherwise. */
     private fun batteryReader(
         drainLine: String,
         cpuLines: String = "",
         top: String = "",
         onBatteryMs: Long = 1_200_000,
+        powerSummary: String = "",
+        reads: MutableList<Pair<List<String>, String>> = mutableListOf(),
     ): SystemReader =
         object : SystemReader {
             override val backendId = "fake"
@@ -403,16 +408,59 @@ class AppAdminAndShellToolsTest {
                 argv: List<String>,
                 filter: String,
                 timeoutMs: Long,
-            ): ShellResult =
-                when {
-                    argv[0] == "nproc" -> ShellResult(0, "8\n", "")
-                    argv[0] == "top" -> ShellResult(0, if (argv.contains("10234")) top else "", "")
-                    filter == ",l,cpu," -> ShellResult(0, cpuLines, "")
-                    filter == ",l,bt," -> ShellResult(0, "9,0,l,bt,0,$onBatteryMs,1000000,$onBatteryMs,1000000,1796508296840,789832\n", "")
-                    argv[0] != "dumpsys" -> ShellResult(0, "package:com.example.game uid:10234\npackage:android uid:1000\n", "")
-                    filter == "drain" -> ShellResult(0, "     WiFi Battery drain: 4.76mAh\n$drainLine\n", "")
-                    else -> ShellResult(0, "    UID u0a234: 600.0 fg: 50.0\n    UID 1000: 300.0\n    UID u0a5: 100.0\n", "")
+            ): ShellResult {
+                reads += argv to filter
+                return when {
+                    argv[0] == "nproc" -> {
+                        ShellResult(0, "8\n", "")
+                    }
+
+                    argv[0] == "top" -> {
+                        ShellResult(0, if (argv.contains("10234")) top else "", "")
+                    }
+
+                    "--checkin" in argv -> {
+                        // Like the privileged service: lines are filtered, then the output is cut to its limit.
+                        val dump =
+                            "9,0,l,bt,0,$onBatteryMs,1000000,$onBatteryMs,1000000,1796508296840,789832\n$powerSummary" +
+                                checkinFiller + cpuLines
+                        val kept = dump.lineSequence().filter { it.contains(filter, ignoreCase = true) }.joinToString("\n")
+                        ShellResult(0, kept.take(maxShellOutput), "")
+                    }
+
+                    argv[0] != "dumpsys" -> {
+                        ShellResult(0, "package:com.example.game uid:10234\npackage:android uid:1000\n", "")
+                    }
+
+                    filter == "drain" -> {
+                        ShellResult(0, "     WiFi Battery drain: 4.76mAh\n$drainLine\n", "")
+                    }
+
+                    else -> {
+                        ShellResult(0, "    UID u0a234: 600.0 fg: 50.0\n    UID 1000: 300.0\n    UID u0a5: 100.0\n", "")
+                    }
                 }
+            }
+        }
+
+    private val maxShellOutput = 60_000
+
+    @Test
+    fun `battery usage reads narrow checkin lines past a large dump and takes the drain from the power summary`() =
+        runTest {
+            val reads = mutableListOf<Pair<List<String>, String>>()
+            val reader =
+                batteryReader(
+                    "    Capacity: 5000, Computed drain: 1000, actual drain: 100",
+                    cpuLines = "9,10234,l,cpu,6000000,4000000,0\n",
+                    powerSummary = "9,0,l,pws,5000,1000,940,960\n",
+                    reads = reads,
+                )
+            val text = dispatcher(BatteryUsageTool(reader)).dispatch(session, "device.battery_usage", args("top" to 2)).text()
+            assertTrue(text.startsWith("Battery use since the last full charge: the battery drained about 950 mAh"), text)
+            assertTrue(text.contains("but Android counts 166 min of CPU for it"), "the cpu line after a large dump is read: $text")
+            val dumps = reads.filter { it.first[0] == "dumpsys" }
+            assertEquals(listOf(",l,bt,", ",l,cpu,", ",l,pws,", "uid"), dumps.map { it.second }.sorted(), dumps.toString())
         }
 
     @Test

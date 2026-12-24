@@ -61,6 +61,7 @@ import app.pocketpilot.core.policy.PolicyEngine
 import app.pocketpilot.network.ssh.SshFailure
 import app.pocketpilot.network.ssh.SshServers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -111,7 +112,12 @@ class AndroidAutomationHost(
     private val clock: Clock = Clock.System,
 ) : AutomationHost {
     private val ids = UlidGenerator(clock)
-    private var tts: TextToSpeech? = null
+
+    /** Set only while [speechLock] is held. */
+    @Volatile private var tts: TextToSpeech? = null
+
+    /** The utterance a speak step waits for, so [release] can end the wait instead of leaving it to time out. */
+    @Volatile private var pendingUtterance: CompletableDeferred<Boolean>? = null
 
     /** One speech at a time: a second speak step waits for the first, so each one gets its own listener and finishes. */
     private val speechLock = Mutex()
@@ -562,27 +568,32 @@ class AndroidAutomationHost(
         engine: TextToSpeech,
         id: String,
         start: () -> Int,
-    ): Boolean =
-        withTimeoutOrNull(SPEAK_TIMEOUT_MS) {
-            suspendCancellableCoroutine<Boolean> { done ->
-                engine.setOnUtteranceProgressListener(
-                    object : UtteranceProgressListener() {
-                        override fun onStart(utteranceId: String?) = Unit
+    ): Boolean {
+        val done = CompletableDeferred<Boolean>()
+        pendingUtterance = done
+        try {
+            engine.setOnUtteranceProgressListener(
+                object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) = Unit
 
-                        override fun onDone(utteranceId: String?) {
-                            if (utteranceId == id && done.isActive) done.resume(true)
-                        }
+                    override fun onDone(utteranceId: String?) {
+                        if (utteranceId == id) done.complete(true)
+                    }
 
-                        @Deprecated("Deprecated in Java")
-                        override fun onError(utteranceId: String?) {
-                            if (utteranceId == id && done.isActive) done.resume(false)
-                        }
-                    },
-                )
-                if (start() != TextToSpeech.SUCCESS && done.isActive) done.resume(false)
-                done.invokeOnCancellation { engine.stop() }
-            }
-        } ?: false
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        if (utteranceId == id) done.complete(false)
+                    }
+                },
+            )
+            if (start() != TextToSpeech.SUCCESS) done.complete(false)
+            return withTimeoutOrNull(SPEAK_TIMEOUT_MS) { done.await() } ?: false
+        } finally {
+            // Timed out or cancelled: the speech stops with the step.
+            if (done.complete(false)) engine.stop()
+            pendingUtterance = null
+        }
+    }
 
     /** The audio usage that plays speech through the stream the rule's Play through setting names. */
     private fun speechUsage(stream: String): Int =
@@ -746,8 +757,18 @@ class AndroidAutomationHost(
 
     /** Frees text-to-speech when automations turn off. */
     fun release() {
-        tts?.shutdown()
-        tts = null
+        // A step waiting for its utterance ends now, rather than when its wait times out.
+        pendingUtterance?.complete(false)
+        // Only the engine running now: a rule turned on again before this runs may have started a newer one.
+        val old = tts
+        if (old != null) {
+            speechScope.launch {
+                speechLock.withLock {
+                    old.shutdown()
+                    if (tts === old) tts = null
+                }
+            }
+        }
         // No rule is on to hide them, so floating texts go too, and with them the once-a-second redraw of their timers.
         floatingTexts.handle(mapOf("mode" to "hide_all"))
     }

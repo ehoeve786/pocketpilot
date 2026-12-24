@@ -35,6 +35,8 @@ class ApprovalActivity : ComponentActivity() {
         enableEdgeToEdge()
         // An approval must not be captured by a screenshot, the recents preview or a screen recording.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // Another app's overlay must not cover or mimic the buttons the owner approves with.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) window.setHideOverlayWindows(true)
         // A glass card over whatever was on screen: the app behind is blurred where Android allows it, else dimmed.
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)

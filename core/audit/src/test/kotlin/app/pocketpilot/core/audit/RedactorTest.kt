@@ -58,6 +58,71 @@ class RedactorTest {
     }
 
     @Test
+    fun `a command is kept with its inline tokens masked`() {
+        val redacted =
+            redactor.redact(
+                buildJsonObject {
+                    put(
+                        "command",
+                        "curl -H 'Authorization: Bearer sk-live-1234567' https://api.example.com --token=abc123",
+                    )
+                },
+                "shell.exec",
+            )
+        val command = redacted.getValue("command").jsonPrimitive.content
+        assertTrue(command.startsWith("curl -H"), command)
+        assertTrue(command.contains("https://api.example.com"), command)
+        assertFalse(command.contains("sk-live-1234567") || command.contains("abc123"), command)
+    }
+
+    @Test
+    fun `a command in a rule sent as JSON text is masked too`() {
+        val rule = """{"actions":[{"type":"ssh.exec","params":{"command":"deploy --api-key=hunter2hunter2"}}]}"""
+        val redacted = redactor.redact(buildJsonObject { put("rule", rule) }, "automation.propose").toString()
+        assertTrue(redacted.contains("deploy"), redacted)
+        assertFalse(redacted.contains("hunter2hunter2"), redacted)
+    }
+
+    @Test
+    fun `codes, pins and passcodes are summarised wherever they are nested`() {
+        val args =
+            buildJsonObject {
+                putJsonObject("action") {
+                    putJsonObject("fields") {
+                        put("code", "1234")
+                        put("PIN", "0000")
+                        put("alarmPasscode", "9876")
+                        put("brightness_pct", 40)
+                    }
+                }
+            }
+        val fields =
+            redactor
+                .redact(args, "automation.propose")
+                .getValue("action")
+                .jsonObject
+                .getValue("fields")
+                .jsonObject
+        assertTrue(Redactor.isRedacted(fields.getValue("code")))
+        assertTrue(Redactor.isRedacted(fields.getValue("PIN")))
+        assertTrue(Redactor.isRedacted(fields.getValue("alarmPasscode")))
+        assertEquals(JsonPrimitive(40), fields["brightness_pct"])
+    }
+
+    @Test
+    fun `data is shown only for tools where it is harmless`() {
+        val intent = redactor.redact(buildJsonObject { put("data", "geo:0,0?q=coffee") }, "app.start_activity")
+        assertEquals(JsonPrimitive("geo:0,0?q=coffee"), intent["data"])
+        val broadcast = redactor.redact(buildJsonObject { put("data", "content://x") }, "app.send_broadcast")
+        assertEquals(JsonPrimitive("content://x"), broadcast["data"])
+        val alarm = redactor.redact(buildJsonObject { putJsonObject("data") { put("code", "1234") } }, "home.control")
+        assertTrue(Redactor.isRedacted(alarm.getValue("data")), "home.control data can hold an alarm code")
+        val secure = redactor.redact(buildJsonObject { putJsonObject("data") { put("code", "1234") } }, "home.control_secure")
+        assertTrue(Redactor.isRedacted(secure.getValue("data")))
+        assertTrue(Redactor.isRedacted(redactor.redact(buildJsonObject { put("data", "x") }).getValue("data")))
+    }
+
+    @Test
     fun `in-memory sink keeps the newest events up to capacity`() =
         runBlocking {
             val sink = InMemoryAuditSink(capacity = 2)

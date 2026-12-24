@@ -326,9 +326,12 @@ object A11yBridge {
     ): Boolean {
         // Content changes have to be arriving before the quiet wait starts, or a screen that is still moving looks idle.
         noteScreenUse(timeoutMs + A11yListen.ACTIVE_HOLD_MS)
+        // Quiet counts from this call at the earliest: content changes were not delivered before it, so a still
+        // screen just tapped would otherwise look settled at once.
+        val callStart = SystemClock.uptimeMillis()
         return withTimeoutOrNull(timeoutMs) {
             while (true) {
-                val quietFor = SystemClock.uptimeMillis() - lastChangeAt
+                val quietFor = SystemClock.uptimeMillis() - maxOf(lastChangeAt, callStart)
                 if (quietFor >= quietMs) break
                 delay(quietMs - quietFor)
             }
@@ -340,13 +343,18 @@ object A11yBridge {
         timeoutMs: Long,
         quietMs: Long,
     ): Boolean {
-        noteScreenUse(timeoutMs + A11yListen.ACTIVE_HOLD_MS)
-        val start = changes.value
         val deadline = SystemClock.uptimeMillis() + timeoutMs
-        withTimeoutOrNull(timeoutMs) { changes.first { it > start } } ?: return false
+        if (!awaitAnyChange(timeoutMs)) return false
         // The quiet wait comes out of the same budget, so the whole call takes at most timeoutMs.
         awaitIdle(quietMs, (deadline - SystemClock.uptimeMillis()).coerceAtLeast(1))
         return true
+    }
+
+    /** Waits for any screen event after this call, without waiting for the screen to settle. */
+    internal suspend fun awaitAnyChange(timeoutMs: Long): Boolean {
+        noteScreenUse(timeoutMs + A11yListen.ACTIVE_HOLD_MS)
+        val start = changes.value
+        return withTimeoutOrNull(timeoutMs) { changes.first { it > start } } != null
     }
 
     private val main = Handler(Looper.getMainLooper())

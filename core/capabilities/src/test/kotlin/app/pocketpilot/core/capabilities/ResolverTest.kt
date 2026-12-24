@@ -39,7 +39,7 @@ class ResolverTest {
         var texts = emptySet<String>()
         var textReads = 0
         private val cache = SnapshotCache<Unit>()
-        private var count = 0
+        var count = 0
 
         override suspend fun snapshot(options: SnapshotOptions): Snapshot {
             val snapshot =
@@ -77,6 +77,7 @@ class ResolverTest {
     private class Input(
         override val backendId: String,
         on: Boolean,
+        override val checksFocusedPassword: Boolean = false,
     ) : InputController {
         override val available = MutableStateFlow(on)
         val calls = mutableListOf<String>()
@@ -129,7 +130,7 @@ class ResolverTest {
 
     private val a11yReader = Reader("accessibility", on = true)
     private val shizukuReader = Reader("shizuku", on = true)
-    private val a11yInput = Input("accessibility", on = true)
+    private val a11yInput = Input("accessibility", on = true, checksFocusedPassword = true)
     private val shizukuInput = Input("shizuku", on = true)
 
     private fun TestScope.resolvers(): Pair<ResolvingScreenReader, ResolvingInputController> {
@@ -217,6 +218,20 @@ class ResolverTest {
             shizukuInput.available.value = false
             input.typeText("hi", Target.OnElement("e1"), submit = false)
             assertEquals(listOf("tap AtPoint(x=20, y=30)", "type hi null"), a11yInput.calls)
+        }
+
+    @Test
+    fun `the focused field is read for a password only when the typing backend does not check it`() =
+        runTest {
+            val (_, input) = resolvers()
+            input.typeText("hi", null, submit = false)
+            input.pressKey(Key.ENTER)
+            assertEquals(2, a11yReader.count)
+            shizukuInput.available.value = false
+            input.typeText("hi", null, submit = false)
+            input.pressKey(Key.DEL)
+            assertEquals(2, a11yReader.count)
+            assertEquals(listOf("type hi null", "key DEL"), a11yInput.calls)
         }
 
     @Test

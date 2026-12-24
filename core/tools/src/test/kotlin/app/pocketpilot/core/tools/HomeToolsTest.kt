@@ -185,6 +185,23 @@ class HomeToolsTest {
         }
 
     @Test
+    fun `the owner approves the entity the call acts on, as it acts on it`() =
+        runTest {
+            val result =
+                dispatcher.dispatch(
+                    session,
+                    "home.control_secure",
+                    buildJsonObject {
+                        put("service", " lock.unlock ")
+                        put("entity", " Lock.Front_Door ")
+                    },
+                )
+            assertFalse(result.isError)
+            assertEquals("lock.unlock on Front Door (lock.front_door)", confirmations.single().detail)
+            assertEquals("lock.front_door", home.calls.single().second)
+        }
+
+    @Test
     fun `an unknown entity says how to find the right one`() =
         runTest {
             val result =

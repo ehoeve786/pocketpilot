@@ -400,11 +400,12 @@ class TriggerSources(
                     intent: Intent,
                 ) {
                     val action = intent.action ?: return
-                    // Any app can send these, so one action fires its rules at most once per interval.
+                    // Any app can send these: extras that cannot be unparcelled are ignored rather than crashing the app.
+                    val extras = intent.safeExtras().getOrElse { return }
+                    // One action fires its rules at most once per interval.
                     val now = SystemClock.elapsedRealtime()
                     if (lastActionFire[action]?.let { now - it < WATCH_ACTION_INTERVAL_MS } == true) return
                     lastActionFire[action] = now
-                    val extras = intent.extras
                     val data =
                         extras
                             ?.keySet()
@@ -663,7 +664,7 @@ class TriggerSources(
                             emit(state("gps.changed", on))
                         }
                         val locationOn = context.getSystemService(LocationManager::class.java).isLocationEnabled
-                        if (locationOn && lastLocationOn == false && watchedPlaces.isNotEmpty()) places.watch(watchedPlaces)
+                        if (locationOn && lastLocationOn == false && watchedPlaces.isNotEmpty()) places.watch(watchedPlaces, readd = true)
                         lastLocationOn = locationOn
                     }
 

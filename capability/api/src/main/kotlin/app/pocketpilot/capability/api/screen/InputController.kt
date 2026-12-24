@@ -28,6 +28,9 @@ enum class Key { BACK, HOME, ENTER, DEL, TAB }
  * snapshot or element is no longer known, and CAPABILITY_UNAVAILABLE when the backend is off.
  */
 interface InputController : CapabilityBackend {
+    /** True when this backend refuses typing, Enter and Delete into a focused password field itself. */
+    val checksFocusedPassword: Boolean get() = false
+
     suspend fun tap(target: Target)
 
     suspend fun longPress(
