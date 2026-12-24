@@ -97,7 +97,7 @@ func (t *Tunnel) Start(config string) error {
 	t.httpSrv = newProxyServer(t.targetPort, t.logs, nil)
 	srv := t.httpSrv
 	// Bounded before TLS, so a connection that never finishes its handshake counts too.
-	tlsLn := tls.NewListener(limitConns(ln, maxConnections), t.certs.tlsConfig())
+	tlsLn := tls.NewListener(limitTunnelConns(ln), t.certs.tlsConfig())
 	go func() {
 		if err := srv.Serve(tlsLn); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
 			t.setError(fmt.Sprintf("HTTPS listener stopped: %v", err))
@@ -262,4 +262,11 @@ func PublicKeyOfConfig(config string) (string, error) {
 		return "", err
 	}
 	return PublicKey(base64.StdEncoding.EncodeToString(cfg.PrivateKey))
+}
+
+// limitTunnelConns bounds the tunnel's HTTPS listener by the total only, with no cap per source: the server peer is
+// a relay that masquerades its clients, so every client arrives from the same inner address, and a per-source cap
+// would be one cap for all of them.
+func limitTunnelConns(ln net.Listener) net.Listener {
+	return limitConns(ln, maxConnections, maxConnections, maxFunnelConnections)
 }

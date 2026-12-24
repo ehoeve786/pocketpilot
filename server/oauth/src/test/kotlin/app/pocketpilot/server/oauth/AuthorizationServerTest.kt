@@ -485,4 +485,153 @@ class AuthorizationServerTest {
         assertEquals(listOf(fresh.id), server.clients.value.map(ClientSummary::id))
         assertFalse(abandoned.id in server.clients.value.map(ClientSummary::id))
     }
+
+    @Test
+    fun `a failed save leaves the state as it was`() {
+        var failing = false
+        val flaky =
+            object : OAuthStore {
+                val inner = InMemoryOAuthStore()
+
+                override fun load() = inner.load()
+
+                override fun save(state: OAuthState) {
+                    if (failing) error("disk full")
+                    inner.save(state)
+                }
+            }
+        val server = AuthorizationServer(flaky, Clock { now })
+        val kept = server.register("Claude", listOf(redirect))
+        failing = true
+        assertFailsWith<IllegalStateException> { server.register("Claude", listOf(redirect)) }
+        failing = false
+        // The client whose save failed is not kept in memory either, so the next save does not write it.
+        server.register("Claude", listOf(redirect))
+        assertEquals(2, flaky.load().clients.size)
+        assertTrue(kept.id in flaky.load().clients.map(OAuthClient::id))
+    }
+
+    @Test
+    fun `an exchange may leave out the redirect uri only if the authorization request did`() {
+        val client = server.register("Claude", listOf(redirect))
+
+        fun codeFor(params: Map<String, String>): String {
+            val id = server.beginAuthorization(params)
+            pairWithPhoneCode(id)
+            server.approve(id, setOf(Scope.SCREEN_READ))
+            return assertIs<AuthorizationStatus.Redirect>(server.authorizationStatus(id)).url.substringAfter("code=").substringBefore('&')
+        }
+        val base =
+            mapOf(
+                "response_type" to "code",
+                "client_id" to client.id,
+                "code_challenge" to challenge(),
+                "code_challenge_method" to "S256",
+            )
+
+        fun exchangeWithout(code: String) =
+            server.token(mapOf("grant_type" to "authorization_code", "code" to code, "client_id" to client.id, "code_verifier" to verifier))
+
+        assertNotNull(server.authenticate(exchangeWithout(codeFor(base)).accessToken))
+        assertNotNull(server.authenticate(exchange(client.id, codeFor(base)).accessToken))
+        val named = assertFailsWith<OAuthException> { exchangeWithout(codeFor(base + ("redirect_uri" to redirect))) }
+        assertEquals("invalid_grant", named.code)
+    }
+
+    @Test
+    fun `a used refresh token still revokes the grant on reuse until it expires`() {
+        val client = server.register("Claude", listOf(redirect))
+        val first = exchange(client.id, authorize(client.id))
+        val second = server.token(mapOf("grant_type" to "refresh_token", "refresh_token" to first.refreshToken))
+        // Weeks of hourly refreshes later, the first token is still known as used.
+        now += 20 * 24 * 60 * 60 * 1000L
+        val third = server.token(mapOf("grant_type" to "refresh_token", "refresh_token" to second.refreshToken))
+        val reuse =
+            assertFailsWith<OAuthException> {
+                server.token(mapOf("grant_type" to "refresh_token", "refresh_token" to first.refreshToken))
+            }
+        assertEquals("invalid_grant", reuse.code)
+        assertNull(server.authenticate(third.accessToken))
+    }
+
+    @Test
+    fun `used refresh tokens go once they expire`() {
+        val client = server.register("Claude", listOf(redirect))
+        val first = exchange(client.id, authorize(client.id))
+        val second = server.token(mapOf("grant_type" to "refresh_token", "refresh_token" to first.refreshToken))
+        now += AuthorizationServer.REFRESH_LIFETIME_MS - 1
+        val third = server.token(mapOf("grant_type" to "refresh_token", "refresh_token" to second.refreshToken))
+        now += 2
+        server.token(mapOf("grant_type" to "refresh_token", "refresh_token" to third.refreshToken))
+        val hashes = store.load().tokens.map(TokenRecord::hash)
+        assertFalse(AuthorizationServer.sha256(first.refreshToken) in hashes)
+        assertFalse(AuthorizationServer.sha256(second.refreshToken) in hashes)
+        // Used, but not yet expired.
+        assertTrue(AuthorizationServer.sha256(third.refreshToken) in hashes)
+    }
+
+    @Test
+    fun `a revocation takes effect in memory even when its save fails`() {
+        var failing = false
+        val flaky =
+            object : OAuthStore {
+                val inner = InMemoryOAuthStore()
+
+                override fun load() = inner.load()
+
+                override fun save(state: OAuthState) {
+                    if (failing) error("disk full")
+                    inner.save(state)
+                }
+            }
+        val server = AuthorizationServer(flaky, Clock { now })
+
+        // Different names, so approving one does not replace the others as an earlier copy of the same connection.
+        fun signIn(name: String): TokenResponse {
+            val client = server.register(name, listOf(redirect))
+            val id =
+                server.beginAuthorization(
+                    mapOf(
+                        "response_type" to "code",
+                        "client_id" to client.id,
+                        "redirect_uri" to redirect,
+                        "code_challenge" to challenge(),
+                        "code_challenge_method" to "S256",
+                    ),
+                )
+            server.pair(
+                id,
+                server.pending.value
+                    .first { it.id == id }
+                    .pairingCode,
+            )
+            server.approve(id, setOf(Scope.SCREEN_READ))
+            val code =
+                assertIs<AuthorizationStatus.Redirect>(
+                    server.authorizationStatus(id),
+                ).url.substringAfter("code=").substringBefore('&')
+            return server.token(
+                mapOf(
+                    "grant_type" to "authorization_code",
+                    "code" to code,
+                    "client_id" to client.id,
+                    "redirect_uri" to redirect,
+                    "code_verifier" to verifier,
+                ),
+            )
+        }
+        val byToken = signIn("one")
+        val byClient = signIn("two")
+        val byAll = signIn("three")
+        failing = true
+        assertFailsWith<IllegalStateException> { server.revokeToken(byToken.refreshToken) }
+        assertNull(server.authenticate(byToken.accessToken))
+        val clientId = assertNotNull(server.authenticate(byClient.accessToken)).clientId
+        assertFailsWith<IllegalStateException> { server.revokeClient(clientId) }
+        assertNull(server.authenticate(byClient.accessToken))
+        assertNotNull(server.authenticate(byAll.accessToken))
+        assertFailsWith<IllegalStateException> { server.revokeAll() }
+        assertNull(server.authenticate(byAll.accessToken))
+        assertTrue(server.clients.value.isEmpty())
+    }
 }

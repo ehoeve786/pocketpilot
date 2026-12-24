@@ -28,7 +28,7 @@ private fun SshServer.line(): String =
         if (port != SshServer.DEFAULT_PORT) append(":$port")
         if (mac.isNotEmpty()) append(", MAC $mac")
         append(if (usePassword) ", password" else ", PocketPilot's key")
-        if (hostKey.isEmpty()) append(", host key not saved yet")
+        append(if (hostKey.isEmpty()) ", host key not saved yet" else ", host key $hostKeyFingerprint")
     }
 
 /** `ssh.servers`: the SSH servers rules can use, and the public key PocketPilot signs in with. */

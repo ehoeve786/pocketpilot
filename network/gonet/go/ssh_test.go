@@ -3,6 +3,8 @@ package ppnet
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/rsa"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"net"
@@ -16,7 +18,7 @@ import (
 
 // testServer runs an SSH server on 127.0.0.1 that accepts clientKey or the password "secret", answers each exec
 // with "ran: <command>" on stdout, "warn" on stderr and exit status 3, and sleeps for the command "sleep".
-func testServer(t *testing.T, clientKey ssh.PublicKey) (port int, hostKey ssh.Signer) {
+func testServer(t *testing.T, clientKey ssh.PublicKey, extraHostKeys ...ssh.Signer) (port int, hostKey ssh.Signer) {
 	t.Helper()
 	_, hostPriv, _ := ed25519.GenerateKey(rand.Reader)
 	hostKey, _ = ssh.NewSignerFromKey(hostPriv)
@@ -35,6 +37,9 @@ func testServer(t *testing.T, clientKey ssh.PublicKey) (port int, hostKey ssh.Si
 		},
 	}
 	config.AddHostKey(hostKey)
+	for _, k := range extraHostKeys {
+		config.AddHostKey(k)
+	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -131,9 +136,9 @@ func TestSshExecRefusesAChangedHostKey(t *testing.T) {
 	line, _ := SshPublicKey(private)
 	clientKey, _, _, _, _ := ssh.ParseAuthorizedKey([]byte(line))
 	port, _ := testServer(t, clientKey)
-	_, err := SshExec("127.0.0.1", port, "comma", private, "", "ssh-ed25519 AAAAother", "uptime", 5000, nil)
-	if err == nil || !strings.Contains(err.Error(), "key changed") {
-		t.Fatalf("expected a changed-key error, got %v", err)
+	result, err := SshExec("127.0.0.1", port, "comma", private, "", "ssh-ed25519 AAAAother", "uptime", 5000, nil)
+	if err != nil || result.Kind != SshKindHostKeyChanged || !strings.Contains(result.Error, "key changed") {
+		t.Fatalf("expected a changed-key result, got %+v, %v", result, err)
 	}
 }
 
@@ -143,8 +148,8 @@ func TestSshExecWithAPassword(t *testing.T) {
 	if err != nil || result.Stdout != "ran: ls" {
 		t.Fatalf("result %+v, %v", result, err)
 	}
-	if _, err := SshExec("127.0.0.1", port, "pi", "", "wrong", "", "ls", 5000, nil); err == nil {
-		t.Fatal("a wrong password signed in")
+	if refused, err := SshExec("127.0.0.1", port, "pi", "", "wrong", "", "ls", 5000, nil); err != nil || refused.Kind != SshKindAuth {
+		t.Fatalf("a wrong password gave %+v, %v", refused, err)
 	}
 }
 
@@ -202,5 +207,95 @@ func TestSshExecKeepsOutputWhenTheConnectionDrops(t *testing.T) {
 	}
 	if !result.Closed || result.ExitCode != -1 || result.Stdout != "rebooting" {
 		t.Fatalf("result %+v", result)
+	}
+}
+
+func pinned(key ssh.PublicKey) string {
+	return key.Type() + " " + base64.StdEncoding.EncodeToString(key.Marshal())
+}
+
+func TestSshExecAsksForThePinnedKeyType(t *testing.T) {
+	rsaPriv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsaKey, _ := ssh.NewSignerFromKey(rsaPriv)
+	port, edKey := testServer(t, nil, rsaKey)
+	for _, key := range []ssh.PublicKey{edKey.PublicKey(), rsaKey.PublicKey()} {
+		result, err := SshExec("127.0.0.1", port, "pi", "", "secret", pinned(key), "ls", 5000, nil)
+		if err != nil {
+			t.Fatalf("pinned %s: %v", key.Type(), err)
+		}
+		if result.HostKey != pinned(key) {
+			t.Fatalf("pinned %s, the server showed %s", key.Type(), result.HostKey)
+		}
+	}
+	// A server that no longer has a key of the pinned type has changed its key.
+	changed, err := SshExec("127.0.0.1", port, "pi", "", "secret", "ecdsa-sha2-nistp256 AAAAother", "ls", 5000, nil)
+	if err != nil || changed.Kind != SshKindHostKeyChanged || !strings.Contains(changed.Error, "key changed") {
+		t.Fatalf("expected a changed-key result, got %+v, %v", changed, err)
+	}
+}
+
+func TestSshExecMarksUnreachableServers(t *testing.T) {
+	// Nothing listens: the dial fails.
+	closed, _ := net.Listen("tcp", "127.0.0.1:0")
+	closedPort := closed.Addr().(*net.TCPAddr).Port
+	closed.Close()
+	// Something accepts but never speaks SSH: the deadline passes in the handshake.
+	silent, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer silent.Close()
+	go func() {
+		for {
+			c, err := silent.Accept()
+			if err != nil {
+				return
+			}
+			defer c.Close()
+		}
+	}()
+	for _, port := range []int{closedPort, silent.Addr().(*net.TCPAddr).Port} {
+		result, err := SshExec("127.0.0.1", port, "pi", "", "secret", "", "ls", 1000, nil)
+		if err != nil || result.Kind != SshKindUnreachable || !strings.HasPrefix(result.Error, "could not reach ") {
+			t.Fatalf("port %d: %+v, %v", port, result, err)
+		}
+	}
+	// A refused sign-in is not a failed dial: other addresses would refuse it too.
+	port, _ := testServer(t, nil)
+	refused, err := SshExec("127.0.0.1", port, "pi", "", "wrong", "", "ls", 5000, nil)
+	if err != nil || refused.Kind != SshKindAuth || !strings.HasPrefix(refused.Error, "could not sign in") {
+		t.Fatalf("a refused sign-in gave %+v, %v", refused, err)
+	}
+}
+
+func TestSshExecGivesUpOnASilentServerAtTheHandshakeDeadline(t *testing.T) {
+	saved := sshHandshakeTimeout
+	sshHandshakeTimeout = 300 * time.Millisecond
+	defer func() { sshHandshakeTimeout = saved }()
+	silent, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer silent.Close()
+	go func() {
+		for {
+			c, err := silent.Accept()
+			if err != nil {
+				return
+			}
+			defer c.Close()
+		}
+	}()
+	start := time.Now()
+	// The command may take a minute, but a server that never speaks SSH is given up on at the handshake deadline.
+	result, err := SshExec("127.0.0.1", silent.Addr().(*net.TCPAddr).Port, "pi", "", "secret", "", "ls", 60_000, nil)
+	if err != nil || result.Kind != SshKindUnreachable {
+		t.Fatalf("%+v, %v", result, err)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("took %s, not the handshake deadline", elapsed)
+	}
+	// A server that answers still runs a command longer than the handshake deadline.
+	port, _ := testServer(t, nil)
+	ran, err := SshExec("127.0.0.1", port, "pi", "", "secret", "", "sleep", 60_000, nil)
+	if err != nil || ran.Kind != "" || ran.TimedOut {
+		t.Fatalf("a slow command gave %+v, %v", ran, err)
 	}
 }

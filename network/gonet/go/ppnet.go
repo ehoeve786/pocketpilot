@@ -39,7 +39,7 @@ type Node struct {
 	public    bool
 	lastError string
 	logs      *ring
-	// lastRequest is the Unix time in seconds of the last request through the node, or 0.
+	// lastRequest is the Unix time in seconds of the last served MCP request through the node (see logRequests), or 0.
 	lastRequest atomic.Int64
 }
 
@@ -212,7 +212,7 @@ type status struct {
 	// FunnelProblem names the tailnet setting Funnel still needs, or is empty when Funnel is allowed.
 	FunnelProblem string `json:"funnelProblem,omitempty"`
 	Error         string `json:"error,omitempty"`
-	// LastRequestUnix is when the last request came through the node, in Unix seconds, or 0.
+	// LastRequestUnix is when the last served MCP request came through the node, in Unix seconds, or 0.
 	LastRequestUnix int64 `json:"lastRequestUnix"`
 }
 
@@ -326,7 +326,7 @@ func (n *Node) serveLocked(ln net.Listener) {
 	n.listener = ln
 	n.httpSrv = httpSrv
 	go func() {
-		if err := httpSrv.Serve(limitConns(ln, maxConnections)); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
+		if err := httpSrv.Serve(limitConns(ln, maxConnections, maxConnectionsPerSource, maxFunnelConnections)); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
 			n.setError(fmt.Sprintf("HTTPS listener stopped: %v", err))
 		}
 	}()

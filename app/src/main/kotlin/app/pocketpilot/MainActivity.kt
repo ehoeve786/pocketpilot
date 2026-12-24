@@ -537,7 +537,7 @@ class MainActivity : ComponentActivity() {
             val sshServerItems =
                 remember(savedSshServers) {
                     savedSshServers.map {
-                        SshServerItem(it.id, it.name, it.host, it.mac, it.port, it.user, it.usePassword, it.hostKey.isNotEmpty())
+                        SshServerItem(it.id, it.name, it.host, it.mac, it.port, it.user, it.usePassword, it.hostKeyFingerprint)
                     }
                 }
             val automationState =
