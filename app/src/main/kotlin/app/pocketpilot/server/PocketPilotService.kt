@@ -13,6 +13,7 @@ import android.net.Network
 import android.os.IBinder
 import android.os.Process
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import app.pocketpilot.MainActivity
@@ -86,21 +87,20 @@ class PocketPilotService : Service() {
             }
             return START_NOT_STICKY
         }
-        ServiceCompat.startForeground(
-            this,
-            NOTIFICATION_ID,
-            notification(getString(R.string.server_stopped)),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-        )
+        showForeground()
         scope.launch {
             server.start()
-            val state = server.serverState.value
-            if (state is ServerState.Running) {
+            if (server.serverState.value is ServerState.Running) {
                 AutoStart.setRunning(this@PocketPilotService, true)
                 tailscale.resume()
                 wireGuard.resume()
-                getSystemService(NotificationManager::class.java)
-                    .notify(NOTIFICATION_ID, notification(getString(R.string.notification_text, state.url)))
+                try {
+                    showForeground()
+                } catch (e: IllegalStateException) {
+                    // Android 12+ can refuse this in the background, after a reboot for example. The service is up already.
+                    Log.w(TAG, "Notification posted directly", e)
+                    getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
+                }
             } else {
                 stopSelf()
             }
@@ -144,7 +144,17 @@ class PocketPilotService : Service() {
         wireGuard.pause()
     }
 
-    private fun notification(text: String): Notification {
+    /**
+     * Shows the notification for the server's state now. A change goes through startForeground too: Android posts that a
+     * moment later, so a notify() right after it could come first and be replaced by the older text.
+     */
+    private fun showForeground() =
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+
+    private fun notification(): Notification {
+        val state = server.serverState.value
+        val text =
+            if (state is ServerState.Running) getString(R.string.notification_text, state.url) else getString(R.string.builtin_starting)
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.notification_channel), NotificationManager.IMPORTANCE_LOW),
@@ -170,6 +180,7 @@ class PocketPilotService : Service() {
     }
 
     companion object {
+        private const val TAG = "PocketPilotService"
         private const val CHANNEL_ID = "server"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "app.pocketpilot.action.STOP_SERVER"

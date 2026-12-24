@@ -432,8 +432,8 @@ class AutomationRuntime(
         }
         if (on) {
             // A start refused in the background is tried again on the next change.
-            AutomationService.start(context)
             AutomationService.update(context, rules.size)
+            AutomationService.start(context)
             sources.use(rules)
             grantWhatRulesNeed(rules)
         }
