@@ -887,8 +887,8 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Adds PocketPilot's Accessibility service to the enabled list through Shizuku, or opens Accessibility settings.
-     * When it is connected nothing is written; when it is listed but not bound (kept after a force-stop), it is removed
-     * and added again so Android binds it.
+     * When it is connected nothing is written; when it is listed but not bound (kept after a force-stop), the
+     * privileged service restores it, and Accessibility settings open if it is still not connected 10 s later.
      */
     private fun turnOnAccessibility() =
         withOwner {

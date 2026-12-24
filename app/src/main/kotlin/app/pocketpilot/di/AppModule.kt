@@ -239,7 +239,8 @@ object AppModule {
     @Singleton
     fun shizukuConnection(
         @ApplicationContext context: Context,
-    ): ShizukuConnection = ShizukuConnection(context)
+        scope: CoroutineScope,
+    ): ShizukuConnection = ShizukuConnection(context, A11yBridge.connected, scope)
 
     @Provides
     @Singleton
