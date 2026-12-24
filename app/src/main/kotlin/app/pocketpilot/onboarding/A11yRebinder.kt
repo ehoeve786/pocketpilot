@@ -16,12 +16,15 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The owner's "Turn on Accessibility" button. When PocketPilot's service is not listed in
- * `enabled_accessibility_services` it is appended through the privileged shell. When it is listed but not connected
- * (kept after a force-stop), the privileged service's `restoreAccessibility` re-reads the list and the manager's
- * enabled set itself and writes the list once with the service moved to the other end; this then waits up to 10 s
- * for the connection. False (MainActivity opens Accessibility settings) when the shell or privileged service is down,
- * a command failed, or the service is still not connected.
+ * The owner's "Turn on Accessibility" button. When a privileged service is attached, it always asks its
+ * `restoreAccessibility` (owner-requested): the service re-reads `enabled_accessibility_services` and adds
+ * PocketPilot's service when it is not listed (no force-stop evidence needed, unlike its automatic restores), or, when
+ * it is listed but not enabled in the manager (kept after a force-stop), writes the list once reordered with the service
+ * first; a restore already running does not drop this request, it runs right after. This then waits up to 10 s
+ * for the connection. With no privileged service attached, the service is put first in the list through the privileged
+ * shell as a fallback.
+ * False (MainActivity opens Accessibility settings) when the shell or privileged service is down, a command failed,
+ * or the service is still not connected.
  */
 @Singleton
 class A11yRebinder
@@ -35,17 +38,18 @@ class A11yRebinder
         private val className = PocketPilotA11yService::class.java.name
         private val mutex = Mutex()
 
-        /** Restores a listed service or adds an unlisted one; true when connected or added. */
+        /** Restores or adds the service; true when connected, or added through the shell fallback. */
         suspend fun turnOn(): Boolean =
             mutex.withLock {
                 if (A11yBridge.connected.value) return@withLock true
-                if (connection.a11yListed()) {
-                    Log.i(TAG, "Accessibility listed but not connected; asking the privileged service to restore it")
+                if (connection.privilegedAttached) {
+                    Log.i(TAG, "Accessibility not connected; asking the privileged service to restore it")
                     if (!connection.restoreAccessibility()) return@withLock false
                     val connected = withTimeoutOrNull(CONNECT_WAIT_MS) { A11yBridge.connected.first { it } } ?: false
                     if (!connected) Log.w(TAG, "Still not connected after ${CONNECT_WAIT_MS / 1000} s; opening Accessibility settings")
                     connected
                 } else {
+                    // Fallback with no privileged service attached: add the service (first) through the shell.
                     if (!shell.available.value) return@withLock false
                     runStep(A11yServiceList.addCommand(packageName, className))
                 }

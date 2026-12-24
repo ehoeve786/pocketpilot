@@ -7,7 +7,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Process
-import android.os.SystemClock
 import android.system.Os
 import android.util.Log
 import java.io.File
@@ -21,13 +20,12 @@ import kotlin.system.exitProcess
  * otherwise keep running the old code; it looks for the APK whenever the app's process ends.
  *
  * After every delivery of the binder (the first one, and each one after the app died from a force-stop or a low-memory
- * kill), it restores PocketPilot's Accessibility service itself, [RESTORE_DELAY_MS] later, by running
- * [PrivilegedService.restoreAccessibilityFor] in-process: Android can keep the service listed but unbound after a
- * force-stop, and on the owner's Samsung the app-side trigger in ShizukuConnection did not fix it. A new delivery
- * replaces a pending run, so redeliveries coalesce into one; the run re-checks and writes at most twice itself. At most
- * [MAX_AUTO_RESTORES] runs per [AUTO_RESTORE_WINDOW_MS] ([RestoreRateLimit]); beyond that they are skipped and logged.
- * A healthy delivery costs one `settings get` (plus one dumpsys while the service is listed). ShizukuConnection still
- * restores when Accessibility drops while a binder is attached, but no longer when this process's binder attaches.
+ * kill), it runs one automatic Accessibility restore itself, [RESTORE_DELAY_MS] later, through
+ * [PrivilegedService.restoreAccessibilityFor] in-process (ownerRequested false): after a force-stop the system can keep
+ * the service listed in `enabled_accessibility_services` but unbound, and the restore reorders it. This process has no
+ * evidence of why the app stopped (stopEvidenceMs 0), so it never adds an unlisted service; the app does that with
+ * its own exit records when the binder attaches (ShizukuConnection). A new delivery replaces a pending run, so
+ * redeliveries coalesce into one. The service rate-limits automatic reorders and runs one restore at a time.
  */
 object PrivilegedMain {
     private const val TAG = "PocketPilotPrivileged"
@@ -37,8 +35,6 @@ object PrivilegedMain {
 
     /** After a delivery, so the restarted app has started before Accessibility is restored. */
     private const val RESTORE_DELAY_MS = 4_000L
-    private const val MAX_AUTO_RESTORES = 5
-    private const val AUTO_RESTORE_WINDOW_MS = 600_000L
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -70,22 +66,10 @@ object PrivilegedMain {
             }
         val component = AccessibilityList.componentOf(packageName)
         val userId = PrivilegedService.userOf(uid)
-        val restoreLimit = RestoreRateLimit(MAX_AUTO_RESTORES, AUTO_RESTORE_WINDOW_MS, SystemClock::elapsedRealtime)
         val restore =
             Runnable {
-                when {
-                    !restoreLimit.take() -> {
-                        Log.w(TAG, "Accessibility restore skipped: $MAX_AUTO_RESTORES runs in the last $AUTO_RESTORE_WINDOW_MS ms")
-                    }
-
-                    service.restoreAccessibilityFor(component, userId) -> {
-                        Log.i(TAG, "Restoring Accessibility after a delivery")
-                    }
-
-                    else -> {
-                        Log.i(TAG, "Accessibility restore already running; it covers this delivery")
-                    }
-                }
+                // No evidence here, so only a reorder; the service logs the run it starts or drops.
+                service.restoreAccessibilityFor(component, userId, ownerRequested = false, stopEvidenceMs = 0L)
             }
         val sender =
             BinderSender(
