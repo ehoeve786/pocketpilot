@@ -309,8 +309,9 @@ private fun waitingPage(
             title = "Enter the code",
             body =
                 "<h1>Enter the code from your phone</h1>" +
-                    "<p>PocketPilot shows the code in a notification on the phone. " +
-                    "Type it here, or tap Copy code there and paste it. No notification? Open PocketPilot on the phone.</p>" +
+                    "<p>Tap the PocketPilot notification on the phone to see the code. " +
+                    "Type it here. On this same phone, tap Copy code on the notification and paste it. " +
+                    "No notification? Open PocketPilot on the phone.</p>" +
                     (if (wrongCode) "<p><strong>That code is not right. Check the phone and try again.</strong></p>" else "") +
                     "<form method=\"post\" action=\"/authorize/pair\">" +
                     "<input type=\"hidden\" name=\"request\" value=\"$id\">" +

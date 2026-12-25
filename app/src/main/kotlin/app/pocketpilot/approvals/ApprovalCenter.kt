@@ -14,6 +14,7 @@ import app.pocketpilot.core.model.Scope
 import app.pocketpilot.core.policy.ConfirmationAnswer
 import app.pocketpilot.core.policy.ConfirmationRequest
 import app.pocketpilot.core.policy.Confirmer
+import app.pocketpilot.core.policy.RateLimiter
 import app.pocketpilot.server.oauth.AuthorizationServer
 import app.pocketpilot.server.oauth.ConsentRequest
 import kotlinx.coroutines.CompletableDeferred
@@ -108,10 +109,19 @@ class ApprovalCenter(
     /** The approvals already brought on screen, so each opens the card once and later changes only redraw it. */
     private val shown = HashSet<String>()
 
-    /** The sign-ins whose code notification is up. */
-    private var codesShown = emptySet<String>()
+    /** The sign-ins whose code notification is up, each with the channel it was posted on. */
+    private var codesShown = emptyMap<String, String>()
+
+    /** Anyone who can reach the sign-in page can start one, so only so many pop up; the rest wait in the shade. */
+    private val codePopUps = RateLimiter(MAX_CODE_POP_UPS)
 
     init {
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, context.getString(R.string.approvals_channel), NotificationManager.IMPORTANCE_HIGH),
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(QUIET_CHANNEL_ID, context.getString(R.string.approvals_quiet_channel), NotificationManager.IMPORTANCE_LOW),
+        )
         scope.launch {
             items.collect { list ->
                 notify(list.firstOrNull { it.codeToEnter == null })
@@ -209,22 +219,24 @@ class ApprovalCenter(
     }
 
     /**
-     * The code a browser is waiting for, as the title, so it can be read and copied without leaving the browser. It has
-     * its own notification, so neither a tool call nor another sign-in hides it. It goes when the sign-in expires, and never shows on the
-     * lock screen; snapshots and screenshots leave it out (see `screenPrivacy` in AppModule).
+     * One notification per sign-in waiting for its code, so neither a tool call nor another sign-in hides it. It names
+     * the app and the site it returns to, never the code: notification history and apps with notification access read
+     * these. "Copy code" copies it without leaving the browser, and a tap opens the protected screen that shows it.
      */
     private fun notifyCodes(requests: List<ConsentRequest>) {
         val now = System.currentTimeMillis()
         val waiting = requests.filter { it.createdAtMillis + AuthorizationServer.PENDING_LIFETIME_MS > now }
-        val ids = waiting.map { it.id }.toSet()
-        (codesShown - ids).forEach { manager.cancel(it, CODE_NOTIFICATION_ID) }
-        codesShown = ids
+        val channels =
+            waiting.associate { it.id to (codesShown[it.id] ?: if (codePopUps.tryAcquire("code")) CHANNEL_ID else QUIET_CHANNEL_ID) }
+        (codesShown.keys - channels.keys).forEach { manager.cancel(it, CODE_NOTIFICATION_ID) }
+        codesShown = channels
         waiting.forEach { request ->
             val notification =
                 builder(
                     request.id,
-                    context.getString(R.string.approvals_code_title, request.pairingCode),
-                    context.getString(R.string.approvals_code_text, shownClientName(request.clientName)),
+                    context.getString(R.string.approvals_consent_text, shownClientName(request.clientName)),
+                    context.getString(R.string.approvals_code_text, request.redirectHost),
+                    channels.getValue(request.id),
                 ).setVisibility(Notification.VISIBILITY_SECRET)
                     // Not to a watch either.
                     .setLocalOnly(true)
@@ -243,10 +255,8 @@ class ApprovalCenter(
         id: String,
         title: String,
         text: String,
+        channel: String = CHANNEL_ID,
     ): Notification.Builder {
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, context.getString(R.string.approvals_channel), NotificationManager.IMPORTANCE_HIGH),
-        )
         val open =
             PendingIntent.getActivity(
                 context,
@@ -258,7 +268,7 @@ class ApprovalCenter(
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         return Notification
-            .Builder(context, CHANNEL_ID)
+            .Builder(context, channel)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentTitle(title)
             .setContentText(text)
@@ -271,15 +281,19 @@ class ApprovalCenter(
             context,
             // One per sign-in, or they would all copy the last code.
             request.id.hashCode(),
-            Intent(context, CopyCodeReceiver::class.java).putExtra(CopyCodeReceiver.EXTRA_CODE, request.pairingCode),
+            Intent(context, CopyCodeReceiver::class.java).putExtra(CopyCodeReceiver.EXTRA_ID, request.id),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
     private companion object {
         const val TAG = "ApprovalCenter"
         const val CHANNEL_ID = "approvals"
+        const val QUIET_CHANNEL_ID = "approvals_quiet"
         const val NOTIFICATION_ID = 2
         const val CODE_NOTIFICATION_ID = 9
         const val CONFIRM_TIMEOUT_MS = 60_000L
+
+        /** In a minute. */
+        const val MAX_CODE_POP_UPS = 4
     }
 }

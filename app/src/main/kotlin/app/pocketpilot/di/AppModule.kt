@@ -197,8 +197,8 @@ object AppModule {
 
     /**
      * Keeps apps on the deny list out of every snapshot and screenshot, including a banking app in split
-     * screen and its notifications in the shade. The codes of waiting sign-ins are left out too, or a connected app could
-     * read one off its notification and finish a sign-in it started itself.
+     * screen and its notifications in the shade. The codes of waiting sign-ins are left out too, wherever
+     * they show, such as the browser the owner types one in: a connected app must not finish a sign-in with one.
      */
     @Provides
     @Singleton
@@ -209,7 +209,10 @@ object AppModule {
         object : ScreenPrivacy {
             override fun hidesPackage(packageName: String) = appPolicy.modeFor(packageName) == AppMode.DENY
 
-            override suspend fun hiddenTexts(): Set<String> = notificationTexts() + oauth.pending.value.map { it.pairingCode }
+            override suspend fun hiddenTexts(): Set<String> = notificationTexts() + pairingCodes()
+
+            /** In lower case too: the sign-in page takes either. */
+            private fun pairingCodes() = oauth.pending.value.flatMap { listOf(it.pairingCode, it.pairingCode.lowercase()) }
 
             private suspend fun notificationTexts(): Set<String> =
                 if (!ListenerNotificationSource.available.value) {
