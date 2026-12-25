@@ -65,7 +65,9 @@ class A11yScreenReader(
                 if (raw.size >= MAX_RAW_NODES) break
             }
             val id = "a${counter.incrementAndGet()}"
-            val built = SnapshotBuilder.build(id, frontPackage, screen, raw, options, privacy::hidesPackage, hiddenTexts)
+            // Read again: a notification that came up during the walk was not known before it.
+            val allHidden = hiddenTexts + privacy.hiddenTexts()
+            val built = SnapshotBuilder.build(id, frontPackage, screen, raw, options, privacy::hidesPackage, allHidden)
             // Only the nodes behind an element are kept. The rest were never handed out, so they go back now.
             val kept = built.sources.mapValues { (_, index) -> nodes[index] }
             (nodes.indices - built.sources.values).forEach { nodes[it].releasePooled() }

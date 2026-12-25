@@ -44,6 +44,50 @@ sealed interface ApprovalItem {
     ) : ApprovalItem
 }
 
+/** The code the browser still has to send for this sign-in, or null. Until then the owner needs the browser uncovered. */
+internal val ApprovalItem.codeToEnter: String?
+    get() = (this as? ApprovalItem.Consent)?.request?.takeIf { !it.paired }?.pairingCode
+
+/**
+ * Tool calls first, since they wait for a minute only, then sign-ins ready to approve, then those waiting for their
+ * code, newest first: the page the owner has open is most likely the last one.
+ */
+internal fun inAnswerOrder(items: List<ApprovalItem>): List<ApprovalItem> {
+    val (waiting, ready) = items.partition { it.codeToEnter != null }
+    return ready.sortedBy { it is ApprovalItem.Consent } + waiting.asReversed()
+}
+
+/**
+ * The card for the approval screen. The one [onScreen] stays until it is gone, or it could turn into another one as the
+ * owner taps a button; only a sign-in that cannot be answered yet makes way for something that can.
+ */
+internal fun cardToShow(
+    items: List<ApprovalItem>,
+    onScreen: String?,
+): ApprovalItem? {
+    val first = items.firstOrNull() ?: return null
+    val current = items.firstOrNull { it.id == onScreen } ?: return first
+    return if (current.codeToEnter != null && first.codeToEnter == null) first else current
+}
+
+/**
+ * The approvals to bring on screen, one key each. A sign-in waiting for its code is left to its notification, and opens
+ * once the browser has sent it. When notifications cannot show ([canNotify] false) it opens at once, or the owner would
+ * never see the code, and again after it.
+ */
+internal fun screensToShow(
+    items: List<ApprovalItem>,
+    canNotify: () -> Boolean,
+): Set<String> =
+    items
+        .mapNotNull {
+            when {
+                it.codeToEnter == null -> it.id
+                canNotify() -> null
+                else -> "${it.id} code"
+            }
+        }.toSet()
+
 /**
  * Collects everything that needs the owner (OAuth consent and tool confirmations), shows a
  * high-priority notification that opens [ApprovalActivity], and hands the answers back.
@@ -53,20 +97,25 @@ class ApprovalCenter(
     private val oauth: AuthorizationServer,
     scope: CoroutineScope,
 ) : Confirmer {
+    private val manager = context.getSystemService(NotificationManager::class.java)
     private val confirmations = MutableStateFlow<List<ApprovalItem.Confirm>>(emptyList())
     private val answers = HashMap<String, CompletableDeferred<Boolean>>()
 
     val items: StateFlow<List<ApprovalItem>> =
-        combine(oauth.pending, confirmations) { consents, confirms -> consents.map(ApprovalItem::Consent) + confirms }
+        combine(oauth.pending, confirmations) { consents, confirms -> inAnswerOrder(consents.map(ApprovalItem::Consent) + confirms) }
             .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** The approvals already brought on screen, so each opens the card once and later changes only redraw it. */
     private val shown = HashSet<String>()
 
+    /** The sign-ins whose code notification is up. */
+    private var codesShown = emptySet<String>()
+
     init {
         scope.launch {
             items.collect { list ->
-                notify(list)
+                notify(list.firstOrNull { it.codeToEnter == null })
+                notifyCodes(list.filter { it.codeToEnter != null }.map { (it as ApprovalItem.Consent).request })
                 popUp(list)
             }
         }
@@ -78,7 +127,7 @@ class ApprovalCenter(
      * showing; otherwise the start is dropped and the notification stays the way in.
      */
     private fun popUp(list: List<ApprovalItem>) {
-        val ids = list.map { it.id }.toSet()
+        val ids = screensToShow(list, ::canNotify)
         shown.retainAll(ids)
         if (ids.none { it !in shown }) return
         shown += ids
@@ -130,23 +179,18 @@ class ApprovalCenter(
         synchronized(answers) { answers[id] }?.complete(allow)
     }
 
-    private fun notify(items: List<ApprovalItem>) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        val first = items.firstOrNull()
+    /** Whether the approvals notification pops up. When the owner blocked or silenced it, the screen opens instead. */
+    fun canNotify(): Boolean =
+        manager.areNotificationsEnabled() &&
+            (manager.getNotificationChannel(CHANNEL_ID)?.importance ?: NotificationManager.IMPORTANCE_HIGH) >=
+            NotificationManager.IMPORTANCE_HIGH
+
+    /** The notification for what can be answered now. */
+    private fun notify(first: ApprovalItem?) {
         if (first == null) {
             manager.cancel(NOTIFICATION_ID)
             return
         }
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, context.getString(R.string.approvals_channel), NotificationManager.IMPORTANCE_HIGH),
-        )
-        val open =
-            PendingIntent.getActivity(
-                context,
-                0,
-                Intent(context, ApprovalActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
         val text =
             when (first) {
                 is ApprovalItem.Consent -> {
@@ -161,23 +205,81 @@ class ApprovalCenter(
                     )
                 }
             }
-        val notification =
-            Notification
-                .Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_lock_lock)
-                .setContentTitle(context.getString(R.string.approvals_title))
-                .setContentText(text)
-                .setCategory(Notification.CATEGORY_STATUS)
-                .setContentIntent(open)
-                .setAutoCancel(true)
-                .build()
-        manager.notify(NOTIFICATION_ID, notification)
+        manager.notify(NOTIFICATION_ID, builder(first.id, context.getString(R.string.approvals_title), text).setAutoCancel(true).build())
     }
+
+    /**
+     * The code a browser is waiting for, as the title, so it can be read and copied without leaving the browser. It has
+     * its own notification, so neither a tool call nor another sign-in hides it. It goes when the sign-in expires, and never shows on the
+     * lock screen; snapshots and screenshots leave it out (see `screenPrivacy` in AppModule).
+     */
+    private fun notifyCodes(requests: List<ConsentRequest>) {
+        val now = System.currentTimeMillis()
+        val waiting = requests.filter { it.createdAtMillis + AuthorizationServer.PENDING_LIFETIME_MS > now }
+        val ids = waiting.map { it.id }.toSet()
+        (codesShown - ids).forEach { manager.cancel(it, CODE_NOTIFICATION_ID) }
+        codesShown = ids
+        waiting.forEach { request ->
+            val notification =
+                builder(
+                    request.id,
+                    context.getString(R.string.approvals_code_title, request.pairingCode),
+                    context.getString(R.string.approvals_code_text, shownClientName(request.clientName)),
+                ).setVisibility(Notification.VISIBILITY_SECRET)
+                    // Not to a watch either.
+                    .setLocalOnly(true)
+                    .setTimeoutAfter(request.createdAtMillis + AuthorizationServer.PENDING_LIFETIME_MS - now)
+                    // Other approvals coming and going post this again; it must not pop up each time.
+                    .setOnlyAlertOnce(true)
+                    .addAction(
+                        Notification.Action.Builder(null, context.getString(R.string.approvals_copy_code), copyCode(request)).build(),
+                    ).build()
+            manager.notify(request.id, CODE_NOTIFICATION_ID, notification)
+        }
+    }
+
+    /** An approvals notification that opens the approval with [id]. */
+    private fun builder(
+        id: String,
+        title: String,
+        text: String,
+    ): Notification.Builder {
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, context.getString(R.string.approvals_channel), NotificationManager.IMPORTANCE_HIGH),
+        )
+        val open =
+            PendingIntent.getActivity(
+                context,
+                // One per approval, or they would all open the last one.
+                id.hashCode(),
+                Intent(context, ApprovalActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(ApprovalActivity.EXTRA_ID, id),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        return Notification
+            .Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setContentIntent(open)
+    }
+
+    private fun copyCode(request: ConsentRequest): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            // One per sign-in, or they would all copy the last code.
+            request.id.hashCode(),
+            Intent(context, CopyCodeReceiver::class.java).putExtra(CopyCodeReceiver.EXTRA_CODE, request.pairingCode),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
 
     private companion object {
         const val TAG = "ApprovalCenter"
         const val CHANNEL_ID = "approvals"
         const val NOTIFICATION_ID = 2
+        const val CODE_NOTIFICATION_ID = 9
         const val CONFIRM_TIMEOUT_MS = 60_000L
     }
 }

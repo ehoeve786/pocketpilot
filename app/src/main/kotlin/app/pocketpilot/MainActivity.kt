@@ -837,7 +837,7 @@ class MainActivity : ComponentActivity() {
     private fun approve(item: ApprovalItem) {
         when (item) {
             is ApprovalItem.Consent -> {
-                startActivity(Intent(this, ApprovalActivity::class.java))
+                startActivity(Intent(this, ApprovalActivity::class.java).putExtra(ApprovalActivity.EXTRA_ID, item.id))
             }
 
             is ApprovalItem.Confirm -> {

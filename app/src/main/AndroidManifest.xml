@@ -151,6 +151,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".approvals.CopyCodeReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".control.ControlStopReceiver"
             android:exported="false" />
 
