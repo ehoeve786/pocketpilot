@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
 class AuthorizationServerTest {
     private var now = 1_000_000L
     private val store = InMemoryOAuthStore()
-    private val server = AuthorizationServer(store, Clock { now })
+    private var server = AuthorizationServer(store, Clock { now })
     private val redirect = "https://claude.ai/api/mcp/auth_callback"
     private val verifier = "a-code-verifier-that-is-long-enough-for-pkce-0123456789"
 
@@ -474,6 +474,95 @@ class AuthorizationServerTest {
         val second = server.register("Claude", listOf(redirect))
         authorize(second.id, resource = "https://phone.example.ts.net/mcp/")
         assertEquals(listOf(second.id), server.clients.value.map(ClientSummary::id))
+    }
+
+    @Test
+    fun `approving the same client again replaces what it was allowed before`() {
+        val client = server.register("Claude", listOf(redirect))
+        val wide =
+            exchange(client.id, authorize(client.id, setOf(Scope.SCREEN_READ, Scope.UI_INTERACT), "https://phone.example.ts.net/mcp"))
+        // Another address does not keep the old grant: the client chooses what it names.
+        val narrow = exchange(client.id, authorize(client.id, setOf(Scope.SCREEN_READ), "https://other.example/mcp"))
+        assertNull(server.authenticate(wide.accessToken))
+        assertFailsWith<OAuthException> {
+            server.token(mapOf("grant_type" to "refresh_token", "refresh_token" to wide.refreshToken))
+        }
+        assertEquals(setOf(Scope.SCREEN_READ), assertNotNull(server.authenticate(narrow.accessToken)).scopes)
+        assertEquals(
+            setOf(Scope.SCREEN_READ),
+            server.clients.value
+                .single()
+                .scopes,
+        )
+        assertNull(AuthorizationServer(store, Clock { now }).authenticate(wide.accessToken))
+    }
+
+    @Test
+    fun `a new approval ends the earlier access even when it cannot be saved`() {
+        var failing = false
+        val inner = InMemoryOAuthStore()
+        val flaky =
+            object : OAuthStore {
+                override fun load() = inner.load()
+
+                override fun save(state: OAuthState) {
+                    if (failing) error("disk full")
+                    inner.save(state)
+                }
+            }
+        server = AuthorizationServer(flaky, Clock { now })
+        val client = server.register("Claude", listOf(redirect))
+        val wide = exchange(client.id, authorize(client.id, setOf(Scope.SCREEN_READ, Scope.UI_INTERACT)))
+        val id = beginFor(client.id)
+        pairWithPhoneCode(id)
+        failing = true
+        assertFailsWith<IllegalStateException> { server.approve(id, setOf(Scope.SCREEN_READ)) }
+        assertNull(server.authenticate(wide.accessToken))
+    }
+
+    @Test
+    fun `earlier grants saved next to a newer one are dropped on start`() {
+        val twice = OAuthClient("ppc_twice", "Unverified: Claude", listOf(redirect), now)
+        val once = OAuthClient("ppc_once", "Unverified: Grok", listOf(redirect), now)
+        val saved =
+            OAuthState(
+                clients = listOf(twice, once),
+                grants =
+                    listOf(
+                        Grant("g_wide", twice.id, setOf("screen:read", "ui:interact"), now),
+                        Grant("g_once", once.id, setOf("screen:read"), now),
+                        Grant("g_narrow", twice.id, setOf("screen:read"), now),
+                    ),
+                tokens =
+                    listOf(
+                        TokenRecord("h_wide", "g_wide", TokenKind.REFRESH, now + 1000),
+                        TokenRecord("h_narrow", "g_narrow", TokenKind.REFRESH, now + 1000),
+                    ),
+            )
+        val store = InMemoryOAuthStore(saved)
+        AuthorizationServer(store, Clock { now })
+        assertEquals(listOf("g_once", "g_narrow"), store.load().grants.map(Grant::id))
+        assertEquals(listOf("h_narrow"), store.load().tokens.map(TokenRecord::hash))
+        assertEquals(saved.clients, store.load().clients)
+    }
+
+    @Test
+    fun `a code from before a new approval is refused`() {
+        val client = server.register("Claude", listOf(redirect))
+        val old = authorize(client.id, setOf(Scope.SCREEN_READ, Scope.UI_INTERACT))
+        val new = authorize(client.id)
+        assertEquals("invalid_grant", assertFailsWith<OAuthException> { exchange(client.id, old) }.code)
+        assertNotNull(server.authenticate(exchange(client.id, new).accessToken))
+    }
+
+    @Test
+    fun `an approval leaves other clients and a declined sign-in leaves the grant`() {
+        val claude = server.register("Claude", listOf(redirect))
+        val tokens = exchange(claude.id, authorize(claude.id))
+        val other = server.register("ChatGPT", listOf(redirect))
+        authorize(other.id)
+        server.deny(beginFor(claude.id))
+        assertNotNull(server.authenticate(tokens.accessToken))
     }
 
     @Test

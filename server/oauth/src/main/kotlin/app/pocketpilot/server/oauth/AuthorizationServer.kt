@@ -96,6 +96,27 @@ class AuthorizationServer(
 
     init {
         dropRemovedRelayGrants()
+        dropSupersededGrants()
+    }
+
+    /**
+     * Until 2026-12-25 approving a client again kept its earlier grants. Only the newest of a client's grants stays (they
+     * are kept in the order given), even if the client never fetched tokens for it: the owner's last answer counts, and
+     * the client signs in again. As for any revocation, this holds in memory even when the save fails.
+     */
+    private fun dropSupersededGrants() {
+        val newest =
+            state.grants
+                // Still here if dropping them could not be saved; they must not win over a phone grant.
+                .filterNot { REMOVED_RELAY_SCOPE in it.scopes }
+                .associateBy(Grant::clientId)
+                .values
+                .map(Grant::id)
+                .toSet()
+        if (newest.size == state.grants.size) return
+        runCatching {
+            revoke { s -> s.withoutGrants { it.id !in newest } }
+        }
     }
 
     /**
@@ -277,7 +298,10 @@ class AuthorizationServer(
     @Synchronized
     fun isPaired(requestId: String): Boolean = waiting[requestId]?.request?.paired == true
 
-    /** The owner approved [requestId] with [scopes]. */
+    /**
+     * The owner approved [requestId] with [scopes]. This replaces whatever the same client was allowed before, for any
+     * address (the client chooses the address it names), so approving fewer scopes takes the others away.
+     */
     @Synchronized
     fun approve(
         requestId: String,
@@ -297,6 +321,8 @@ class AuthorizationServer(
                 createdAtMillis = now,
                 resource = pendingAuth.resource,
             )
+        // First, so that when saving fails the earlier access has ended while the app runs, and no new access was given.
+        endGrants(grant.clientId)
         update { it.copy(grants = it.grants + grant) }
         replaceOlderConnections(grant)
         val code = "ppac_" + randomToken(TOKEN_BYTES)
@@ -413,19 +439,7 @@ class AuthorizationServer(
     /** Revokes every grant of [clientId] and forgets the client, from the Clients screen. */
     @Synchronized
     fun revokeClient(clientId: String) {
-        val grantIds =
-            state.grants
-                .filter { it.clientId == clientId }
-                .map(Grant::id)
-                .toSet()
-        revoke { s ->
-            s.copy(
-                clients = s.clients.filterNot { it.id == clientId },
-                grants = s.grants.filterNot { it.id in grantIds },
-                tokens = s.tokens.filterNot { it.grantId in grantIds },
-            )
-        }
-        codes.values.removeAll { it.clientId == clientId }
+        endGrants(clientId) { s -> s.copy(clients = s.clients.filterNot { it.id == clientId }) }
     }
 
     /** The kill switch: every client loses access at once. */
@@ -443,8 +457,21 @@ class AuthorizationServer(
         state.tokens.firstOrNull { it.hash == hash }?.let { revokeGrant(it.grantId) }
     }
 
-    private fun revokeGrant(grantId: String) {
-        revoke { s -> s.copy(grants = s.grants.filterNot { it.id == grantId }, tokens = s.tokens.filterNot { it.grantId == grantId }) }
+    private fun revokeGrant(grantId: String) = revoke { s -> s.withoutGrants { it.id == grantId } }
+
+    /** Ends every grant of [clientId] with its tokens and codes not exchanged yet, and applies [andThen] in the same save. */
+    private fun endGrants(
+        clientId: String,
+        andThen: (OAuthState) -> OAuthState = { it },
+    ) {
+        codes.values.removeAll { it.clientId == clientId }
+        revoke { s -> andThen(s.withoutGrants { it.clientId == clientId }) }
+    }
+
+    /** This state without the grants that match [ended], and without their tokens. */
+    private fun OAuthState.withoutGrants(ended: (Grant) -> Boolean): OAuthState {
+        val ids = grants.filter(ended).map(Grant::id).toSet()
+        return copy(grants = grants.filterNot { it.id in ids }, tokens = tokens.filterNot { it.grantId in ids })
     }
 
     // Internals
