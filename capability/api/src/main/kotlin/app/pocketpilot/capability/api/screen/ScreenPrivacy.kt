@@ -7,7 +7,7 @@ package app.pocketpilot.capability.api.screen
 interface ScreenPrivacy {
     fun hidesPackage(packageName: String): Boolean
 
-    /** Titles and texts of notifications from hidden apps, removed wherever they show on screen. */
+    /** Titles and texts of notifications from hidden apps, and other secrets such as sign-in codes, removed wherever they show on screen. */
     suspend fun hiddenTexts(): Set<String>
 
     companion object {
