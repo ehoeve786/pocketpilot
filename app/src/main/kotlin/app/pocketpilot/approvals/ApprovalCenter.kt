@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.util.Log
+import android.widget.Toast
 import app.pocketpilot.R
 import app.pocketpilot.automation.shownClientName
 import app.pocketpilot.core.model.Scope
@@ -104,7 +106,7 @@ class ApprovalCenter(
         }
     }
 
-    /** The owner's answer to a consent request; null scopes means Deny. */
+    /** The owner's answer to a consent request, on the main thread; null scopes means Deny. An approval that cannot be saved stays open. */
     fun answerConsent(
         id: String,
         scopes: Set<String>?,
@@ -112,7 +114,12 @@ class ApprovalCenter(
         if (scopes == null) {
             oauth.deny(id)
         } else {
-            oauth.approve(id, scopes.mapNotNull { runCatching { Scope(it) }.getOrNull() }.toSet())
+            try {
+                oauth.approve(id, scopes.mapNotNull { runCatching { Scope(it) }.getOrNull() }.toSet())
+            } catch (e: Exception) {
+                Log.e(TAG, "Approval not saved", e)
+                Toast.makeText(context, R.string.approvals_not_saved, Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -168,6 +175,7 @@ class ApprovalCenter(
     }
 
     private companion object {
+        const val TAG = "ApprovalCenter"
         const val CHANNEL_ID = "approvals"
         const val NOTIFICATION_ID = 2
         const val CONFIRM_TIMEOUT_MS = 60_000L

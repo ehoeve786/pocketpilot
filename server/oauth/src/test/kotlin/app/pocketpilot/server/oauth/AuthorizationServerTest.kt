@@ -499,25 +499,20 @@ class AuthorizationServerTest {
 
     @Test
     fun `a new approval ends the earlier access even when it cannot be saved`() {
-        var failing = false
-        val inner = InMemoryOAuthStore()
-        val flaky =
-            object : OAuthStore {
-                override fun load() = inner.load()
-
-                override fun save(state: OAuthState) {
-                    if (failing) error("disk full")
-                    inner.save(state)
-                }
-            }
+        val flaky = FlakyStore()
         server = AuthorizationServer(flaky, Clock { now })
         val client = server.register("Claude", listOf(redirect))
         val wide = exchange(client.id, authorize(client.id, setOf(Scope.SCREEN_READ, Scope.UI_INTERACT)))
         val id = beginFor(client.id)
         pairWithPhoneCode(id)
-        failing = true
+        flaky.full = true
         assertFailsWith<IllegalStateException> { server.approve(id, setOf(Scope.SCREEN_READ)) }
         assertNull(server.authenticate(wide.accessToken))
+        assertNull(AuthorizationServer(flaky, Clock { now }).authenticate(wide.accessToken))
+        // With room again the same request can be approved.
+        flaky.full = false
+        server.approve(id, setOf(Scope.SCREEN_READ))
+        assertIs<AuthorizationStatus.Redirect>(server.authorizationStatus(id))
     }
 
     @Test
@@ -609,23 +604,12 @@ class AuthorizationServerTest {
 
     @Test
     fun `a failed save leaves the state as it was`() {
-        var failing = false
-        val flaky =
-            object : OAuthStore {
-                val inner = InMemoryOAuthStore()
-
-                override fun load() = inner.load()
-
-                override fun save(state: OAuthState) {
-                    if (failing) error("disk full")
-                    inner.save(state)
-                }
-            }
+        val flaky = FlakyStore()
         val server = AuthorizationServer(flaky, Clock { now })
         val kept = server.register("Claude", listOf(redirect))
-        failing = true
+        flaky.full = true
         assertFailsWith<IllegalStateException> { server.register("Claude", listOf(redirect)) }
-        failing = false
+        flaky.full = false
         // The client whose save failed is not kept in memory either, so the next save does not write it.
         server.register("Claude", listOf(redirect))
         assertEquals(2, flaky.load().clients.size)
@@ -692,19 +676,8 @@ class AuthorizationServerTest {
     }
 
     @Test
-    fun `a revocation takes effect in memory even when its save fails`() {
-        var failing = false
-        val flaky =
-            object : OAuthStore {
-                val inner = InMemoryOAuthStore()
-
-                override fun load() = inner.load()
-
-                override fun save(state: OAuthState) {
-                    if (failing) error("disk full")
-                    inner.save(state)
-                }
-            }
+    fun `a revocation holds, also after a restart, when it cannot be saved`() {
+        val flaky = FlakyStore()
         val server = AuthorizationServer(flaky, Clock { now })
 
         // Different names, so approving one does not replace the others as an earlier copy of the same connection.
@@ -744,15 +717,101 @@ class AuthorizationServerTest {
         val byToken = signIn("one")
         val byClient = signIn("two")
         val byAll = signIn("three")
-        failing = true
-        assertFailsWith<IllegalStateException> { server.revokeToken(byToken.refreshToken) }
+        flaky.full = true
+        server.revokeToken(byToken.refreshToken)
         assertNull(server.authenticate(byToken.accessToken))
         val clientId = assertNotNull(server.authenticate(byClient.accessToken)).clientId
-        assertFailsWith<IllegalStateException> { server.revokeClient(clientId) }
+        server.revokeClient(clientId)
         assertNull(server.authenticate(byClient.accessToken))
         assertNotNull(server.authenticate(byAll.accessToken))
-        assertFailsWith<IllegalStateException> { server.revokeAll() }
+        // Nothing of it comes back after a restart, and the next save that works writes what is left.
+        assertTrue(AuthorizationServer(flaky, Clock { now }).clients.value.isEmpty())
+        flaky.full = false
+        server.register("four", listOf(redirect))
+        assertNotNull(AuthorizationServer(flaky, Clock { now }).authenticate(byAll.accessToken))
+        flaky.full = true
+        server.revokeAll()
         assertNull(server.authenticate(byAll.accessToken))
         assertTrue(server.clients.value.isEmpty())
+        assertTrue(AuthorizationServer(flaky, Clock { now }).clients.value.isEmpty())
+    }
+
+    @Test
+    fun `a new app's approval that cannot be saved leaves the other apps signed in after a restart`() {
+        val flaky = FlakyStore()
+        server = AuthorizationServer(flaky, Clock { now })
+        val claude = server.register("Claude", listOf(redirect))
+        val tokens = exchange(claude.id, authorize(claude.id))
+        val id = beginFor(server.register("Other", listOf(redirect)).id)
+        pairWithPhoneCode(id)
+        flaky.full = true
+        assertFailsWith<IllegalStateException> { server.approve(id, setOf(Scope.SCREEN_READ)) }
+        assertNotNull(AuthorizationServer(flaky, Clock { now }).authenticate(tokens.accessToken))
+    }
+
+    @Test
+    fun `the kill switch clears a saved state that could not be read at the start`() {
+        val client = server.register("Claude", listOf(redirect))
+        val tokens = exchange(client.id, authorize(client.id))
+        val unreadable =
+            object : OAuthStore by store {
+                override fun load() = OAuthState()
+            }
+        AuthorizationServer(unreadable, Clock { now }).revokeAll()
+        assertNull(AuthorizationServer(store, Clock { now }).authenticate(tokens.accessToken))
+    }
+
+    @Test
+    fun `a revocation that can be neither saved nor deleted ends access and says so`() {
+        val flaky = FlakyStore()
+        server = AuthorizationServer(flaky, Clock { now })
+        val client = server.register("Claude", listOf(redirect))
+        val tokens = exchange(client.id, authorize(client.id))
+        flaky.full = true
+        flaky.locked = true
+        assertFailsWith<IllegalStateException> { server.revokeAll() }
+        assertNull(server.authenticate(tokens.accessToken))
+        // Trying again says so again while it still fails, and then removes what was saved.
+        assertFailsWith<IllegalStateException> { server.revokeAll() }
+        flaky.locked = false
+        server.revokeAll()
+        assertNull(AuthorizationServer(flaky, Clock { now }).authenticate(tokens.accessToken))
+    }
+
+    @Test
+    fun `when deleting makes room, the other apps stay signed in after a restart`() {
+        val flaky = FlakyStore()
+        server = AuthorizationServer(flaky, Clock { now })
+        val kept = server.register("Claude", listOf(redirect))
+        val keptTokens = exchange(kept.id, authorize(kept.id))
+        val removed = server.register("Other", listOf(redirect))
+        val removedTokens = exchange(removed.id, authorize(removed.id))
+        flaky.full = true
+        flaky.clearMakesRoom = true
+        server.revokeClient(removed.id)
+        val restarted = AuthorizationServer(flaky, Clock { now })
+        assertNotNull(restarted.authenticate(keptTokens.accessToken))
+        assertNull(restarted.authenticate(removedTokens.accessToken))
+    }
+
+    /** A store whose saves fail while [full], and whose deletes fail while [locked]. */
+    private class FlakyStore : OAuthStore {
+        var full = false
+        var locked = false
+        var clearMakesRoom = false
+        private val inner = InMemoryOAuthStore()
+
+        override fun load() = inner.load()
+
+        override fun save(state: OAuthState) {
+            if (full) error("disk full")
+            inner.save(state)
+        }
+
+        override fun clear() {
+            if (locked) error("locked")
+            inner.clear()
+            if (clearMakesRoom) full = false
+        }
     }
 }
