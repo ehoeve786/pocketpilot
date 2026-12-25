@@ -85,6 +85,9 @@ class AuthorizationServer(
     private val random: SecureRandom = SecureRandom(),
 ) {
     private var state: OAuthState = store.load()
+
+    /** Whether the saved state still holds access that was revoked: neither saving nor deleting it worked. */
+    private var savedIsStale = false
     private val codes = HashMap<String, AuthorizationCode>()
     private val waiting = HashMap<String, PendingAuthorization>()
 
@@ -102,7 +105,7 @@ class AuthorizationServer(
     /**
      * Until 2026-12-25 approving a client again kept its earlier grants. Only the newest of a client's grants stays (they
      * are kept in the order given), even if the client never fetched tokens for it: the owner's last answer counts, and
-     * the client signs in again. As for any revocation, this holds in memory even when the save fails.
+     * the client signs in again. This holds in memory even when the save fails.
      */
     private fun dropSupersededGrants() {
         val newest =
@@ -114,9 +117,10 @@ class AuthorizationServer(
                 .map(Grant::id)
                 .toSet()
         if (newest.size == state.grants.size) return
-        runCatching {
-            revoke { s -> s.withoutGrants { it.id !in newest } }
-        }
+        // Not revoke: a cleanup that cannot be saved is tried again at the next start, not worth signing every app out.
+        val next = state.withoutGrants { it.id !in newest }
+        runCatching { store.save(next) }
+        adopt(next)
     }
 
     /**
@@ -321,7 +325,7 @@ class AuthorizationServer(
                 createdAtMillis = now,
                 resource = pendingAuth.resource,
             )
-        // First, so that when saving fails the earlier access has ended while the app runs, and no new access was given.
+        // First, so that when saving fails the earlier access has ended and no new access was given.
         endGrants(grant.clientId)
         update { it.copy(grants = it.grants + grant) }
         replaceOlderConnections(grant)
@@ -445,9 +449,11 @@ class AuthorizationServer(
     /** The kill switch: every client loses access at once. */
     @Synchronized
     fun revokeAll() {
-        revoke { OAuthState() }
         codes.clear()
         waiting.keys.toList().forEach(::deny)
+        // Written even when memory is empty: the saved state may be one that could not be read at the start.
+        savedIsStale = true
+        revoke { OAuthState() }
     }
 
     /** RFC 7009: revoking either token of a grant ends the grant. Unknown tokens are ignored. */
@@ -482,21 +488,30 @@ class AuthorizationServer(
      */
     private fun update(change: (OAuthState) -> OAuthState) {
         val next = change(state)
-        store.save(next)
+        save(next)
         adopt(next)
     }
 
     /**
-     * Adopts a revocation even when its save fails, then rethrows: the revoked access ends now, in memory, and the
-     * owner sees the error. Until a later save succeeds, the revoked grant would come back only at the next start.
+     * Adopts a revocation even when its save fails (full storage), so the revoked access ends now. What was saved before
+     * is then deleted, or the access would come back at the next start, and that may make room to save again. Until a
+     * save succeeds, a restart signs every app out. Throws only when deleting fails too; the next revocation tries again.
      */
     private fun revoke(change: (OAuthState) -> OAuthState) {
         val next = change(state)
-        try {
-            store.save(next)
-        } finally {
-            adopt(next)
-        }
+        // Nothing to take away, such as a new app's first approval, so nothing worth deleting the saved state for.
+        if (next == state && !savedIsStale) return
+        adopt(next)
+        savedIsStale = true
+        val failure = runCatching { save(next) }.exceptionOrNull() ?: return
+        runCatching { store.clear() }.onFailure { throw failure }
+        savedIsStale = false
+        runCatching { save(next) }
+    }
+
+    private fun save(next: OAuthState) {
+        store.save(next)
+        savedIsStale = false
     }
 
     private fun adopt(next: OAuthState) {

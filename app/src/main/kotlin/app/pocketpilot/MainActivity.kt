@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -688,12 +689,13 @@ class MainActivity : ComponentActivity() {
                                 },
                                 logs = tailscale::logs,
                             ),
-                        onRevokeClient = oauth::revokeClient,
+                        onRevokeClient = { id -> endAccess { oauth.revokeClient(id) } },
                         onKillSwitch = {
-                            oauth.revokeAll()
+                            // The networks first: they must close whatever happens after.
                             tailscale.setPublic(false)
                             // A relay makes the phone public, so the kill switch closes WireGuard too.
                             wireGuard.stop()
+                            endAccess(oauth::revokeAll)
                         },
                         ownNetworkCard = {
                             OwnNetworkCard(
@@ -935,6 +937,16 @@ class MainActivity : ComponentActivity() {
             getString(R.string.biometric_setting_subtitle),
             action,
         )
+
+    /** Runs [end], which takes access away at once; if that cannot be made to last past a restart, the owner is told. */
+    private fun endAccess(end: () -> Unit) {
+        try {
+            end()
+        } catch (e: Exception) {
+            Log.e("MainActivity", "Ended access could not be saved", e)
+            Toast.makeText(this, R.string.access_end_not_saved, Toast.LENGTH_LONG).show()
+        }
+    }
 
     /** Turns a network on and makes sure the foreground service that keeps it running is up. */
     private fun startNetwork(start: () -> Unit) {

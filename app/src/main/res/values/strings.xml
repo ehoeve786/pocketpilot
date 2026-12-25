@@ -113,6 +113,8 @@
     <string name="approvals_channel">Approvals</string>
     <string name="prompts_channel">Rule questions</string>
     <string name="prompts_text">A rule is waiting for your answer</string>
+    <string name="approvals_not_saved">Not approved: PocketPilot could not save it. Free up storage, then try again.</string>
+    <string name="access_end_not_saved">Access ended, but PocketPilot could not save that. It may come back after a restart: free up storage, then use Disconnect everything again.</string>
     <string name="approvals_title">PocketPilot needs your approval</string>
     <string name="approvals_consent_text">%1$s wants to connect to this phone</string>
     <string name="approvals_confirm_text">%1$s wants to run %2$s</string>
