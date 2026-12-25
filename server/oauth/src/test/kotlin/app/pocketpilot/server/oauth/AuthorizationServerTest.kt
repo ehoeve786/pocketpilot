@@ -376,6 +376,38 @@ class AuthorizationServerTest {
     }
 
     @Test
+    fun `Gemini's six callbacks register together and name it`() {
+        val hosts = listOf("oauth-redirect", "oauth-redirect-sandbox", "oauth-redirect-test").map { "https://$it.googleusercontent.com" }
+        val six = hosts.flatMap { host -> listOf("r", "a").map { "$host/$it/user_bound_custom-mcp-52daa21ec0e98956d5f21956" } }
+        val gemini = server.register("Claude", six)
+        assertEquals("Gemini", gemini.verifiedApp)
+        val withServerName = "${hosts.first()}/r/user_bound_custom-mcp-52daa21ec0e98956d5f21956-phone_tail1_ts_net"
+        assertEquals("Gemini", server.register("x", listOf(withServerName)).verifiedApp)
+        assertNull(AuthorizationServer.verifiedApp(six + "https://claude.ai/api/mcp/auth_callback"))
+    }
+
+    @Test
+    fun `other projects on Google's sign-in relay are refused`() {
+        val relay = "https://oauth-redirect.googleusercontent.com"
+        val id = "user_bound_custom-mcp-52daa21ec0e98956d5f21956"
+        listOf(
+            "$relay/r/some-project",
+            "$relay/r/user_bound_custom-mcp-",
+            "$relay/r/$id/extra",
+            "$relay/r/x-$id",
+            "$relay/x/$id",
+            "$relay/r/$id?next=https://evil.example",
+            "$relay/r/$id#x",
+            "$relay/r/..%2F$id",
+            "$relay:8443/r/$id",
+            "https://user@oauth-redirect.googleusercontent.com/r/$id",
+            "http://oauth-redirect.googleusercontent.com/r/$id",
+            "https://oauth-redirect.googleusercontent.com.evil.example/r/$id",
+            "https://evil.googleusercontent.com/r/$id",
+        ).forEach { uri -> assertFailsWith<OAuthException>(uri) { server.register("Gemini", listOf(uri)) } }
+    }
+
+    @Test
     fun `the phone cannot approve before the browser sends the code shown on it`() {
         val client = server.register("Claude", listOf(redirect))
         val id = beginFor(client.id)

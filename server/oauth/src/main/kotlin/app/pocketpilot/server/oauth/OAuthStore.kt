@@ -14,7 +14,7 @@ data class OAuthClient(
     val redirectUris: List<String>,
     val createdAtMillis: Long,
     /**
-     * The app its redirect URIs prove it is, such as "Claude" or "Grok", set at registration; null when they prove
+     * The app its redirect URIs prove it is, such as "Claude", "Grok" or "Gemini", set at registration; null when they prove
      * nothing (loopback, or callbacks of more than one app) and for clients registered before this field.
      */
     val verifiedApp: String? = null,

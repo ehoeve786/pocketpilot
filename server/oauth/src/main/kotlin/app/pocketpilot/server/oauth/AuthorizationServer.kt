@@ -155,7 +155,7 @@ class AuthorizationServer(
             if (!isAllowedRedirect(uri)) {
                 throw OAuthException(
                     "invalid_redirect_uri",
-                    "Redirect URIs must be Claude's or Grok's callback, or http on localhost: $uri",
+                    "Redirect URIs must be Claude's, Grok's or Gemini's callback, or http on localhost: $uri",
                 )
             }
         }
@@ -492,7 +492,7 @@ class AuthorizationServer(
 
     /**
      * How the client shows next to its sign-in host, on the consent prompt and the Clients screen. A client whose
-     * redirect URIs are all one known app's callback is that app ("Claude", "Grok"): only that app can receive its
+     * redirect URIs are all one known app's callback is that app ("Claude", "Grok", "Gemini"): only that app can receive its
      * codes, whatever name it chose. Any other client shows its self-chosen name, labelled unverified.
      */
     private fun shownName(client: OAuthClient): String = client.verifiedApp ?: verifiedApp(client.redirectUris) ?: client.name
@@ -591,37 +591,47 @@ class AuthorizationServer(
         private const val MAX_PAIRING_TRIES = 5
         private const val PAIRING_CODE_LENGTH = 6
         private const val PAIRING_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
-        private const val CLAUDE_CALLBACK_PATH = "/api/mcp/auth_callback"
-        private const val GROK_CALLBACK_PATH = "/connectors-oauth-exchange-code"
+
+        /** An app's https sign-in callback: the paths that may receive a code. */
+        private class Callback(
+            val app: String,
+            val path: Regex,
+        )
+
+        private val CLAUDE = Callback("Claude", Regex("/api/mcp/auth_callback"))
+
+        /** Grok (web) sends its callback with a trailing slash, so both forms are allowed. */
+        private val GROK = Callback("Grok", Regex("/connectors-oauth-exchange-code/?"))
 
         /**
-         * The https callbacks that may receive a code, by host. Host and path must match exactly. Grok (web) sends its
-         * callback with a trailing slash, so both forms are listed.
+         * Gemini signs in through Google's OAuth relay, which passes a code on to whichever Google project the path
+         * names. So only the ids of Gemini's custom apps are allowed: 24 hex digits, or an id and the server's name.
          */
+        private val GEMINI = Callback("Gemini", Regex("/[ra]/user_bound_custom-mcp-[A-Za-z0-9_-]{1,128}"))
+
+        /** The https callbacks that may receive a code, by host. Gemini registers its live, sandbox and test hosts together. */
         private val HTTPS_CALLBACKS =
             mapOf(
-                "claude.ai" to setOf(CLAUDE_CALLBACK_PATH),
-                "claude.com" to setOf(CLAUDE_CALLBACK_PATH),
-                "grok.com" to setOf(GROK_CALLBACK_PATH, "$GROK_CALLBACK_PATH/"),
+                "claude.ai" to CLAUDE,
+                "claude.com" to CLAUDE,
+                "grok.com" to GROK,
+                "oauth-redirect.googleusercontent.com" to GEMINI,
+                "oauth-redirect-sandbox.googleusercontent.com" to GEMINI,
+                "oauth-redirect-test.googleusercontent.com" to GEMINI,
             )
 
-        /** The app each host in [HTTPS_CALLBACKS] belongs to, as the phone names it. */
-        private val APP_NAMES =
-            mapOf(
-                "claude.ai" to "Claude",
-                "claude.com" to "Claude",
-                "grok.com" to "Grok",
-            )
+        /** The app whose https callback [uri] is, or null. Nothing but host and path may be there: no port, user or query. */
+        private fun callbackApp(uri: URI): String? {
+            if (uri.scheme != "https" || uri.rawQuery != null || uri.rawFragment != null) return null
+            return HTTPS_CALLBACKS[uri.rawAuthority?.lowercase()]?.takeIf { it.path.matches(uri.rawPath) }?.app
+        }
 
         /** The app every one of [redirectUris] belongs to, by its exact callback; null when they do not all name one app. */
         fun verifiedApp(redirectUris: List<String>): String? =
             redirectUris
                 .map { uri ->
                     val parsed = runCatching { URI(uri) }.getOrNull() ?: return null
-                    if (parsed.scheme != "https" || parsed.fragment != null || parsed.rawQuery != null) return null
-                    val host = parsed.host?.lowercase() ?: return null
-                    if (HTTPS_CALLBACKS[host]?.contains(parsed.path) != true) return null
-                    APP_NAMES[host] ?: return null
+                    callbackApp(parsed) ?: return null
                 }.distinct()
                 .singleOrNull()
 
@@ -663,12 +673,12 @@ class AuthorizationServer(
             return MessageDigest.isEqual(computed.toByteArray(), challenge.toByteArray())
         }
 
-        /** Claude's or Grok's own OAuth callback, or a loopback address for tools on this phone. Nothing else may receive a code. */
+        /** Claude's, Grok's or Gemini's own OAuth callback, or a loopback address for tools on this phone. Nothing else may receive a code. */
         fun isAllowedRedirect(uri: String): Boolean {
             val parsed = runCatching { URI(uri) }.getOrNull() ?: return false
             if (parsed.fragment != null || parsed.host.isNullOrEmpty()) return false
             return when (parsed.scheme) {
-                "https" -> HTTPS_CALLBACKS[parsed.host.lowercase()]?.contains(parsed.path) == true
+                "https" -> callbackApp(parsed) != null
                 "http" -> parsed.host in setOf("localhost", "127.0.0.1", "[::1]", "::1")
                 else -> false
             }
