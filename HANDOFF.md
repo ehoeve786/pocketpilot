@@ -2,7 +2,7 @@
 
 For any agent or model that picks up this repo without the earlier conversations. Read [AGENTS.md](AGENTS.md) (layout, conventions, the per-PR "Recent work" log) and [CLAUDE.md](CLAUDE.md) (hard rules) first. This file is the short state-of-play and to-do list; it links to AGENTS.md instead of repeating it. The PocketPilot Bot work log below is the dated record of that assistant's changes.
 
-**Last updated: 2026-12-17 ≈04:50 Z**, this change (Claude Code subagents and test-after-edit hook), on top of `main` at `89a39fc`.
+**Last updated: 2026-12-25 ≈23:30 Z**, with the change that takes the pairing code out of its notification, on top of `main` at `8d1e4bf`.
 
 Times are UTC (YYYY-MM-DD HH:MM Z). PR times are GitHub's opened and merged times. "≈" marks a time taken from a session log or relayed by the Dispatcher session rather than read from GitHub.
 
@@ -60,6 +60,27 @@ The full write-up of each change is in [AGENTS.md → Recent work](AGENTS.md#rec
 | [#257](https://github.com/ehoeve786/pocketpilot/pull/257) | `78d6a39` | 2026-12-10 17:44 Z → 17:54 Z | **Agent relay removed.** At the owner's request: `server/relay` (`agent.post`, `agent.read`), relay tokens, the `agent:relay` scope and relay-only grants are gone; `RemovedRelayData` deletes the old relay secrets and queue file on start. On the phone as 0.1.655. Details in AGENTS.md. |
 | [#259](https://github.com/ehoeve786/pocketpilot/pull/259) | `82b6cce` | → 2026-12-11 | **CI: no signed APK on Dependabot PRs.** The release job is skipped for `dependabot[bot]`, which gets no secrets. CI only. |
 | [#258](https://github.com/ehoeve786/pocketpilot/pull/258) | `9b26363` | → 2026-12-11 | **Dependabot: `klauspost/compress`** in `network/gonet/go`. Not on the phone yet. |
+| [#260](https://github.com/ehoeve786/pocketpilot/pull/260) | `2931357` | 2026-12-24 16:27 Z → 16:38 Z | **Faster `app.launch`.** Looks up one app by package instead of listing all. |
+| [#261](https://github.com/ehoeve786/pocketpilot/pull/261) | `29123f0` | 2026-12-24 17:12 Z → 17:25 Z | **Review: rule engine.** Shell placeholders are quoted by default; a "stopped" outcome. |
+| [#262](https://github.com/ehoeve786/pocketpilot/pull/262) | `a41f953` | 2026-12-24 17:16 Z → 17:35 Z | **Review: build and CI.** Left `main` red on missing checksums until #272. |
+| [#263](https://github.com/ehoeve786/pocketpilot/pull/263) | `5779877` | 2026-12-24 17:25 Z → 17:35 Z | **Review: privileged process and Shizuku.** |
+| [#264](https://github.com/ehoeve786/pocketpilot/pull/264) | `55503d8` | 2026-12-24 17:30 Z → 18:01 Z | **Review: screen reading and capabilities.** |
+| [#265](https://github.com/ehoeve786/pocketpilot/pull/265) | `3c4da92` | 2026-12-24 17:35 Z → 18:01 Z | **Review: tools, policy, audit.** |
+| [#266](https://github.com/ehoeve786/pocketpilot/pull/266), [#267](https://github.com/ehoeve786/pocketpilot/pull/267), [#268](https://github.com/ehoeve786/pocketpilot/pull/268), [#269](https://github.com/ehoeve786/pocketpilot/pull/269) | `a35d684`, `b2727f4`, `e2f6686`, `e9581a2` | 2026-12-24 17:36 Z → 18:40 Z | **Dependabot.** `x/net`, `tailscale.com`, `x/crypto` in `network/gonet/go`, and GitHub Actions. |
+| [#270](https://github.com/ehoeve786/pocketpilot/pull/270) | `d27e20c` | 2026-12-24 17:52 Z → 18:15 Z | **Review: network proxy, OAuth server, SSH client.** |
+| [#271](https://github.com/ehoeve786/pocketpilot/pull/271) | `63ff97a` | 2026-12-24 17:52 Z → 18:02 Z | **Review: app.** Services, triggers, recomposition, TTS. |
+| [#272](https://github.com/ehoeve786/pocketpilot/pull/272) | `e4f90b3` | 2026-12-24 17:53 Z → 18:01 Z | **Build-logic checksums.** Fixes `main` after #262. |
+| [#273](https://github.com/ehoeve786/pocketpilot/pull/273) | `99613af` | 2026-12-24 17:56 Z → 18:14 Z | **Review: agent.** Prompt caching, retries, key cooldowns. |
+| [#279](https://github.com/ehoeve786/pocketpilot/pull/279) | `ac59f3e` | 2026-12-24 19:30 Z → 19:41 Z | **Gradle bumps** (Dependabot #274–#278): Kotlin 2.5.0, compileSdk 37.1, MCP SDK 0.17. |
+| [#280](https://github.com/ehoeve786/pocketpilot/pull/280), [#281](https://github.com/ehoeve786/pocketpilot/pull/281), [#282](https://github.com/ehoeve786/pocketpilot/pull/282) | `863af9e`, `87285b8`, `96c19e3` | 2026-12-24 20:18 Z → 21:42 Z | **Accessibility after a force-stop,** first attempts; not enough on the owner's phone, see #283. |
+| [#283](https://github.com/ehoeve786/pocketpilot/pull/283) | `63e7127` | 2026-12-24 22:40 Z → 22:47 Z | **Accessibility re-added after a force-stop** when the exit record and settings history show the system removed it. |
+| [#284](https://github.com/ehoeve786/pocketpilot/pull/284) | `e3fdd4a` | 2026-12-24 22:56 Z → 23:02 Z | **Samsung's history cut** at 100 characters without "..." counts as cut. |
+| [#285](https://github.com/ehoeve786/pocketpilot/pull/285) | `5cbafed` | 2026-12-24 23:25 Z → 23:32 Z | **Service notifications** start with their real text (were stuck on "Stopped" or without the rule count). |
+| [#287](https://github.com/ehoeve786/pocketpilot/pull/287) | `2dbc5d2` | 2026-12-25 21:26 Z → 21:33 Z | **Google Gemini can connect** as a custom app. |
+| [#288](https://github.com/ehoeve786/pocketpilot/pull/288) | `4abf2c7` | 2026-12-25 22:05 Z → 22:12 Z | **Approving a client again replaces** its earlier permissions. |
+| [#289](https://github.com/ehoeve786/pocketpilot/pull/289) | `d81d5c1` | 2026-12-25 22:30 Z → 22:38 Z | **"Disconnect everything" with full storage** closes the networks first; ended access stays ended. |
+| [#290](https://github.com/ehoeve786/pocketpilot/pull/290) | `8d1e4bf` | 2026-12-25 23:03 Z → 23:09 Z | **Pairing code no longer covers the browser.** Notification with "Copy code"; approval opens after the code. |
+| This change | – | 2026-12-25 | **Pairing code left out of the notification.** Names the app and its site instead; at most 4 pop up a minute. |
 
 Closed TODOs: **TODO 1** (Kotlin bump, done in #250 2026-12-09 12:59 Z; Hilt stayed 2.59); **TODO 7**, **TODO 8** and **TODO 12** (capped privileged output, battery stats age, Kotlin plugin pin; all in #253 2026-12-10 00:18 Z); **TODO 10** (agent relay, added in #238/#240/#241, live 2026-12-08 21:05 Z, **removed in #257** 2026-12-10 17:54 Z); TODO 11 (MCP selector spin, passed 2026-12-09).
 
@@ -67,11 +88,19 @@ Earlier battery work, #224 (idle drain, 2026-12-01 01:58 Z → 03:29 Z), and the
 
 ### Current state
 
+- **On the phone (2026-12-25):** 688 (#285) installed 2026-12-24 ≈23:33 Z and confirmed. 692 (#290) was sent on 2026-12-25; it is not confirmed as installed.
+- **Confirmed by the owner on 2026-12-24:** Accessibility came back 4 s after a force-stop without opening PocketPilot (686, #283); both service notifications show the right text (688, #285).
+- **Checks after the review fixes (2026-12-24):**
+  - Pass: CANLens start/stop on the hotspot, quick toggles of "Pause all automations", shell step timeout, coming back after a force-stop, SSH host-key fingerprints. Partly: `device.battery_usage` (per-app CPU needs more drain).
+  - Skipped: turning automations on from the background; there is no way to do that.
+  - Open: Uber unassign time (should be about 1 s), Courier extend/start and Uber accept, "Who's calling?" and unknown missed caller, pausing while a rule speaks, place rules after Location off and on, overlays hidden during an approval, SSH live window after the screen was off, a wrong wireless debugging code, public access turning itself off when idle, a banking app's notification action.
+- **Not tried on the phone yet:** connecting Gemini (#287), approving with fewer permissions (#288), "Disconnect everything" with full storage (#289, simulated in tests only), the new pairing (#290 and this change).
+- **Gemini, open:** its app may refuse some of PocketPilot's tool schemas, as Agent mode saw before `GeminiSchema`. Check with a real prompt first. The callback format comes from other projects, not from Google's guide.
 - **Battery rule false failure (2026-12-10):** fixed in [#255](https://github.com/ehoeve786/pocketpilot/pull/255) (`9b714a4`). **Passed on 0.1.650:** run `01M9FQ9HJXYAT1A360N0NZXYKS` (trigger "Phone started", 03:16) saved `restrictedAppCount="5"`, `.exit="0"`, `.stderr=""`, passed on the first loop and sent no notification (relayed by the Dispatcher 2026-12-10 10:48 Z).
-- `main` is green in CI. **On the phone: 0.1.655** (release APK of #257, relay removed, `main` at `78d6a39`), installed ≈2026-12-10 18:00 Z (0.1.653 of #256 before it). The [read] and some [screen] steps of "On-device tests (PocketPilot)" were run on 0.1.637 (#252) on 2026-12-09 ≈21:05–21:10 Z (see Results there). Steps 12, 13, 16, 18 and the step 7 re-check passed on 0.1.655 on 2026-12-11 (results under each step). Still open: step 17 (needs a battery crossing) and the "Pending checks from earlier PRs" not covered by those steps.
+- `main` is green in CI. **On the phone on 2026-12-10: 0.1.655** (release APK of #257, relay removed, `main` at `78d6a39`), installed ≈2026-12-10 18:00 Z (0.1.653 of #256 before it). The [read] and some [screen] steps of "On-device tests (PocketPilot)" were run on 0.1.637 (#252) on 2026-12-09 ≈21:05–21:10 Z (see Results there). Steps 12, 13, 16, 18 and the step 7 re-check passed on 0.1.655 on 2026-12-11 (results under each step). Still open: step 17 (needs a battery crossing) and the "Pending checks from earlier PRs" not covered by those steps.
 - **Emulator tests → required check (owner decision, relayed 2026-12-10 18:10 Z):** make "Emulator tests" a required status check on `main` once it has been green for 7 days without flakes. Counting from #252's merge (2026-12-09): every run since is green (cancelled runs were superseded pushes). Due **2026-12-16**; re-check the runs then and change the branch protection only with the owner's OK.
 - **Install history:** 0.1.605 (#233, confirmed 2026-12-07) → #237 build ≈2026-12-08 16:15 Z → #240 ≈20:42 Z → #243 (`f171119`) ≈23:12 Z → 0.1.632 (#250) ≈2026-12-09 13:50 Z, smoke check passed → 0.1.635 (#251) ≈19:05 Z → 0.1.637 (#252) → 0.1.646 (#254) ≈2026-12-10 00:55 Z → 0.1.650 (#255) → 0.1.653 (#256) → 0.1.655 (#257) ≈18:00 Z. Pids for some are in the git history of this file.
-- No open PRs. Dependabot's [#226](https://github.com/ehoeve786/pocketpilot/pull/226) was closed 2026-12-09, replaced by [#250](https://github.com/ehoeve786/pocketpilot/pull/250) (TODO 1).
+- Dependabot's [#226](https://github.com/ehoeve786/pocketpilot/pull/226) was closed 2026-12-09, replaced by [#250](https://github.com/ehoeve786/pocketpilot/pull/250) (TODO 1).
 - **Agent relay removed** in [#257](https://github.com/ehoeve786/pocketpilot/pull/257) (`78d6a39`, merged 2026-12-10 17:54 Z) at the owner's request; on the phone since 0.1.655. **Owner:** remove the claude.ai "Relay" connector if it is still listed. History: Agent relay (reference) below.
 - The agent relay was added in #238/#240/#241 (2026-12-08) and removed in #257; see the Done table.
 - The review follow-ups are merged in [#247](https://github.com/ehoeve786/pocketpilot/pull/247) (`219bc92`); the four findings left by choice are listed with reasons in AGENTS.md.

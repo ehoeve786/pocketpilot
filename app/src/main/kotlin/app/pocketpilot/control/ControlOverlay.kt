@@ -48,6 +48,11 @@ class ControlOverlay(
 
     private var hideJob: Job? = null
 
+    @Volatile private var lastActedAt: Long? = null
+
+    /** True while a connected app or agent run is acting on the phone, or did a moment ago. */
+    val actedRecently: Boolean get() = lastActedAt?.let { SystemClock.elapsedRealtime() - it < HIDE_AFTER_MS } ?: false
+
     @Volatile private var lastActing: SessionKind? = null
 
     /** When a connected app last acted, so Stop halts it even if an agent run acted after it. */
@@ -56,6 +61,7 @@ class ControlOverlay(
     @Synchronized
     override fun acting(session: Session) {
         lastActing = session.kind
+        lastActedAt = SystemClock.elapsedRealtime()
         if (session.kind == SessionKind.MCP_CLIENT) lastClientAt = SystemClock.elapsedRealtime()
         val text = context.getString(R.string.control_overlay_text, who(session))
         val stopLabel = context.getString(R.string.control_stop)

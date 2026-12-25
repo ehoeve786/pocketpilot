@@ -309,7 +309,9 @@ private fun waitingPage(
             title = "Enter the code",
             body =
                 "<h1>Enter the code from your phone</h1>" +
-                    "<p>Tap PocketPilot's approval notification on the phone to see the code, then type it here.</p>" +
+                    "<p>Tap the PocketPilot notification on the phone to see the code. " +
+                    "Type it here. On this same phone, tap Copy code on the notification and paste it. " +
+                    "No notification? Open PocketPilot on the phone.</p>" +
                     (if (wrongCode) "<p><strong>That code is not right. Check the phone and try again.</strong></p>" else "") +
                     "<form method=\"post\" action=\"/authorize/pair\">" +
                     "<input type=\"hidden\" name=\"request\" value=\"$id\">" +
@@ -324,8 +326,8 @@ private fun waitingPage(
         head = """<meta http-equiv="refresh" content="2;url=/authorize/wait?request=${java.net.URLEncoder.encode(id, "UTF-8")}">""",
         body =
             "<h1>Approve on your phone</h1>" +
-                "<p>PocketPilot is asking the phone's owner to approve this connection. Open the notification on the phone, " +
-                "check the app and permissions, and tap Allow.</p><p>This page continues by itself.</p>",
+                "<p>PocketPilot is asking the phone's owner to approve this connection. " +
+                "If the approval did not open, tap the notification or open PocketPilot, check the app and permissions, and tap Allow.</p><p>This page continues by itself.</p>",
     )
 }
 

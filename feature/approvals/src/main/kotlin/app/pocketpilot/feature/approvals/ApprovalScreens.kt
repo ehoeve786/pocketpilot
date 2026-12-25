@@ -67,6 +67,8 @@ fun ConsentScreen(
     ui: ConsentUi,
     onAllow: (Set<String>) -> Unit,
     onDeny: () -> Unit,
+    /** Copies the code and leaves this screen, for a browser on this phone. */
+    onCopyCode: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Keyed on the request, not the whole ui, so pairing does not undo the owner's choices.
@@ -94,12 +96,15 @@ fun ConsentScreen(
                     style = MaterialTheme.typography.titleMedium,
                     fontFamily = FontFamily.Monospace,
                 )
+                OutlinedButton(onClick = onCopyCode) { Text(stringResource(R.string.feature_approvals_pairing_copy)) }
                 Text(stringResource(R.string.feature_approvals_pairing_wait), style = MaterialTheme.typography.bodySmall)
             }
             ui.options.forEach { option ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
                         checked = option.scope in chosen,
+                        // Choices made before the code is in would be lost when this screen closes for it.
+                        enabled = ui.paired,
                         onCheckedChange = { on -> chosen = if (on) chosen + option.scope else chosen - option.scope },
                     )
                     Column {

@@ -85,6 +85,9 @@ class AuthorizationServer(
     private val random: SecureRandom = SecureRandom(),
 ) {
     private var state: OAuthState = store.load()
+
+    /** Whether the saved state still holds access that was revoked: neither saving nor deleting it worked. */
+    private var savedIsStale = false
     private val codes = HashMap<String, AuthorizationCode>()
     private val waiting = HashMap<String, PendingAuthorization>()
 
@@ -96,6 +99,28 @@ class AuthorizationServer(
 
     init {
         dropRemovedRelayGrants()
+        dropSupersededGrants()
+    }
+
+    /**
+     * Until 2026-12-25 approving a client again kept its earlier grants. Only the newest of a client's grants stays (they
+     * are kept in the order given), even if the client never fetched tokens for it: the owner's last answer counts, and
+     * the client signs in again. This holds in memory even when the save fails.
+     */
+    private fun dropSupersededGrants() {
+        val newest =
+            state.grants
+                // Still here if dropping them could not be saved; they must not win over a phone grant.
+                .filterNot { REMOVED_RELAY_SCOPE in it.scopes }
+                .associateBy(Grant::clientId)
+                .values
+                .map(Grant::id)
+                .toSet()
+        if (newest.size == state.grants.size) return
+        // Not revoke: a cleanup that cannot be saved is tried again at the next start, not worth signing every app out.
+        val next = state.withoutGrants { it.id !in newest }
+        runCatching { store.save(next) }
+        adopt(next)
     }
 
     /**
@@ -155,7 +180,7 @@ class AuthorizationServer(
             if (!isAllowedRedirect(uri)) {
                 throw OAuthException(
                     "invalid_redirect_uri",
-                    "Redirect URIs must be Claude's or Grok's callback, or http on localhost: $uri",
+                    "Redirect URIs must be Claude's, Grok's or Gemini's callback, or http on localhost: $uri",
                 )
             }
         }
@@ -277,7 +302,10 @@ class AuthorizationServer(
     @Synchronized
     fun isPaired(requestId: String): Boolean = waiting[requestId]?.request?.paired == true
 
-    /** The owner approved [requestId] with [scopes]. */
+    /**
+     * The owner approved [requestId] with [scopes]. This replaces whatever the same client was allowed before, for any
+     * address (the client chooses the address it names), so approving fewer scopes takes the others away.
+     */
     @Synchronized
     fun approve(
         requestId: String,
@@ -297,6 +325,8 @@ class AuthorizationServer(
                 createdAtMillis = now,
                 resource = pendingAuth.resource,
             )
+        // First, so that when saving fails the earlier access has ended and no new access was given.
+        endGrants(grant.clientId)
         update { it.copy(grants = it.grants + grant) }
         replaceOlderConnections(grant)
         val code = "ppac_" + randomToken(TOKEN_BYTES)
@@ -413,27 +443,17 @@ class AuthorizationServer(
     /** Revokes every grant of [clientId] and forgets the client, from the Clients screen. */
     @Synchronized
     fun revokeClient(clientId: String) {
-        val grantIds =
-            state.grants
-                .filter { it.clientId == clientId }
-                .map(Grant::id)
-                .toSet()
-        revoke { s ->
-            s.copy(
-                clients = s.clients.filterNot { it.id == clientId },
-                grants = s.grants.filterNot { it.id in grantIds },
-                tokens = s.tokens.filterNot { it.grantId in grantIds },
-            )
-        }
-        codes.values.removeAll { it.clientId == clientId }
+        endGrants(clientId) { s -> s.copy(clients = s.clients.filterNot { it.id == clientId }) }
     }
 
     /** The kill switch: every client loses access at once. */
     @Synchronized
     fun revokeAll() {
-        revoke { OAuthState() }
         codes.clear()
         waiting.keys.toList().forEach(::deny)
+        // Written even when memory is empty: the saved state may be one that could not be read at the start.
+        savedIsStale = true
+        revoke { OAuthState() }
     }
 
     /** RFC 7009: revoking either token of a grant ends the grant. Unknown tokens are ignored. */
@@ -443,8 +463,21 @@ class AuthorizationServer(
         state.tokens.firstOrNull { it.hash == hash }?.let { revokeGrant(it.grantId) }
     }
 
-    private fun revokeGrant(grantId: String) {
-        revoke { s -> s.copy(grants = s.grants.filterNot { it.id == grantId }, tokens = s.tokens.filterNot { it.grantId == grantId }) }
+    private fun revokeGrant(grantId: String) = revoke { s -> s.withoutGrants { it.id == grantId } }
+
+    /** Ends every grant of [clientId] with its tokens and codes not exchanged yet, and applies [andThen] in the same save. */
+    private fun endGrants(
+        clientId: String,
+        andThen: (OAuthState) -> OAuthState = { it },
+    ) {
+        codes.values.removeAll { it.clientId == clientId }
+        revoke { s -> andThen(s.withoutGrants { it.clientId == clientId }) }
+    }
+
+    /** This state without the grants that match [ended], and without their tokens. */
+    private fun OAuthState.withoutGrants(ended: (Grant) -> Boolean): OAuthState {
+        val ids = grants.filter(ended).map(Grant::id).toSet()
+        return copy(grants = grants.filterNot { it.id in ids }, tokens = tokens.filterNot { it.grantId in ids })
     }
 
     // Internals
@@ -455,21 +488,30 @@ class AuthorizationServer(
      */
     private fun update(change: (OAuthState) -> OAuthState) {
         val next = change(state)
-        store.save(next)
+        save(next)
         adopt(next)
     }
 
     /**
-     * Adopts a revocation even when its save fails, then rethrows: the revoked access ends now, in memory, and the
-     * owner sees the error. Until a later save succeeds, the revoked grant would come back only at the next start.
+     * Adopts a revocation even when its save fails (full storage), so the revoked access ends now. What was saved before
+     * is then deleted, or the access would come back at the next start, and that may make room to save again. Until a
+     * save succeeds, a restart signs every app out. Throws only when deleting fails too; the next revocation tries again.
      */
     private fun revoke(change: (OAuthState) -> OAuthState) {
         val next = change(state)
-        try {
-            store.save(next)
-        } finally {
-            adopt(next)
-        }
+        // Nothing to take away, such as a new app's first approval, so nothing worth deleting the saved state for.
+        if (next == state && !savedIsStale) return
+        adopt(next)
+        savedIsStale = true
+        val failure = runCatching { save(next) }.exceptionOrNull() ?: return
+        runCatching { store.clear() }.onFailure { throw failure }
+        savedIsStale = false
+        runCatching { save(next) }
+    }
+
+    private fun save(next: OAuthState) {
+        store.save(next)
+        savedIsStale = false
     }
 
     private fun adopt(next: OAuthState) {
@@ -492,7 +534,7 @@ class AuthorizationServer(
 
     /**
      * How the client shows next to its sign-in host, on the consent prompt and the Clients screen. A client whose
-     * redirect URIs are all one known app's callback is that app ("Claude", "Grok"): only that app can receive its
+     * redirect URIs are all one known app's callback is that app ("Claude", "Grok", "Gemini"): only that app can receive its
      * codes, whatever name it chose. Any other client shows its self-chosen name, labelled unverified.
      */
     private fun shownName(client: OAuthClient): String = client.verifiedApp ?: verifiedApp(client.redirectUris) ?: client.name
@@ -591,37 +633,47 @@ class AuthorizationServer(
         private const val MAX_PAIRING_TRIES = 5
         private const val PAIRING_CODE_LENGTH = 6
         private const val PAIRING_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
-        private const val CLAUDE_CALLBACK_PATH = "/api/mcp/auth_callback"
-        private const val GROK_CALLBACK_PATH = "/connectors-oauth-exchange-code"
+
+        /** An app's https sign-in callback: the paths that may receive a code. */
+        private class Callback(
+            val app: String,
+            val path: Regex,
+        )
+
+        private val CLAUDE = Callback("Claude", Regex("/api/mcp/auth_callback"))
+
+        /** Grok (web) sends its callback with a trailing slash, so both forms are allowed. */
+        private val GROK = Callback("Grok", Regex("/connectors-oauth-exchange-code/?"))
 
         /**
-         * The https callbacks that may receive a code, by host. Host and path must match exactly. Grok (web) sends its
-         * callback with a trailing slash, so both forms are listed.
+         * Gemini signs in through Google's OAuth relay, which passes a code on to whichever Google project the path
+         * names. So only the ids of Gemini's custom apps are allowed: 24 hex digits, or an id and the server's name.
          */
+        private val GEMINI = Callback("Gemini", Regex("/[ra]/user_bound_custom-mcp-[A-Za-z0-9_-]{1,128}"))
+
+        /** The https callbacks that may receive a code, by host. Gemini registers its live, sandbox and test hosts together. */
         private val HTTPS_CALLBACKS =
             mapOf(
-                "claude.ai" to setOf(CLAUDE_CALLBACK_PATH),
-                "claude.com" to setOf(CLAUDE_CALLBACK_PATH),
-                "grok.com" to setOf(GROK_CALLBACK_PATH, "$GROK_CALLBACK_PATH/"),
+                "claude.ai" to CLAUDE,
+                "claude.com" to CLAUDE,
+                "grok.com" to GROK,
+                "oauth-redirect.googleusercontent.com" to GEMINI,
+                "oauth-redirect-sandbox.googleusercontent.com" to GEMINI,
+                "oauth-redirect-test.googleusercontent.com" to GEMINI,
             )
 
-        /** The app each host in [HTTPS_CALLBACKS] belongs to, as the phone names it. */
-        private val APP_NAMES =
-            mapOf(
-                "claude.ai" to "Claude",
-                "claude.com" to "Claude",
-                "grok.com" to "Grok",
-            )
+        /** The app whose https callback [uri] is, or null. Nothing but host and path may be there: no port, user or query. */
+        private fun callbackApp(uri: URI): String? {
+            if (uri.scheme != "https" || uri.rawQuery != null || uri.rawFragment != null) return null
+            return HTTPS_CALLBACKS[uri.rawAuthority?.lowercase()]?.takeIf { it.path.matches(uri.rawPath) }?.app
+        }
 
         /** The app every one of [redirectUris] belongs to, by its exact callback; null when they do not all name one app. */
         fun verifiedApp(redirectUris: List<String>): String? =
             redirectUris
                 .map { uri ->
                     val parsed = runCatching { URI(uri) }.getOrNull() ?: return null
-                    if (parsed.scheme != "https" || parsed.fragment != null || parsed.rawQuery != null) return null
-                    val host = parsed.host?.lowercase() ?: return null
-                    if (HTTPS_CALLBACKS[host]?.contains(parsed.path) != true) return null
-                    APP_NAMES[host] ?: return null
+                    callbackApp(parsed) ?: return null
                 }.distinct()
                 .singleOrNull()
 
@@ -663,12 +715,12 @@ class AuthorizationServer(
             return MessageDigest.isEqual(computed.toByteArray(), challenge.toByteArray())
         }
 
-        /** Claude's or Grok's own OAuth callback, or a loopback address for tools on this phone. Nothing else may receive a code. */
+        /** Claude's, Grok's or Gemini's own OAuth callback, or a loopback address for tools on this phone. Nothing else may receive a code. */
         fun isAllowedRedirect(uri: String): Boolean {
             val parsed = runCatching { URI(uri) }.getOrNull() ?: return false
             if (parsed.fragment != null || parsed.host.isNullOrEmpty()) return false
             return when (parsed.scheme) {
-                "https" -> HTTPS_CALLBACKS[parsed.host.lowercase()]?.contains(parsed.path) == true
+                "https" -> callbackApp(parsed) != null
                 "http" -> parsed.host in setOf("localhost", "127.0.0.1", "[::1]", "::1")
                 else -> false
             }

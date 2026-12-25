@@ -40,4 +40,14 @@ class FileOAuthStoreTest {
                 .verifiedApp,
         )
     }
+
+    @Test
+    fun `a cleared store loads empty, and clearing twice is fine`() {
+        val file = Files.createTempDirectory("oauth-store").toFile().resolve("oauth.json")
+        val store = FileOAuthStore(file)
+        store.save(OAuthState(clients = listOf(OAuthClient("c1", "Claude", listOf("https://example.com/cb"), 0))))
+        store.clear()
+        store.clear()
+        assertEquals(OAuthState(), FileOAuthStore(file).load())
+    }
 }

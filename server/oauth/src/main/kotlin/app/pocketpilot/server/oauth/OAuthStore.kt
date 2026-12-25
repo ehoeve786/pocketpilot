@@ -4,6 +4,7 @@ import app.pocketpilot.core.common.writeAtomically
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.file.Files
 
 /** A registered client (RFC 7591). PocketPilot only has public clients, so there is no secret. */
 @Serializable
@@ -14,7 +15,7 @@ data class OAuthClient(
     val redirectUris: List<String>,
     val createdAtMillis: Long,
     /**
-     * The app its redirect URIs prove it is, such as "Claude" or "Grok", set at registration; null when they prove
+     * The app its redirect URIs prove it is, such as "Claude", "Grok" or "Gemini", set at registration; null when they prove
      * nothing (loopback, or callbacks of more than one app) and for clients registered before this field.
      */
     val verifiedApp: String? = null,
@@ -64,6 +65,9 @@ interface OAuthStore {
     fun load(): OAuthState
 
     fun save(state: OAuthState)
+
+    /** Forgets what was saved. Unlike [save] this must work with full storage. */
+    fun clear()
 }
 
 class InMemoryOAuthStore(
@@ -74,6 +78,8 @@ class InMemoryOAuthStore(
     override fun save(state: OAuthState) {
         this.state = state
     }
+
+    override fun clear() = save(OAuthState())
 }
 
 /**
@@ -98,4 +104,8 @@ class FileOAuthStore(
             }
 
     override fun save(state: OAuthState) = writeAtomically(file, json.encodeToString(OAuthState.serializer(), state))
+
+    override fun clear() {
+        Files.deleteIfExists(file.toPath())
+    }
 }

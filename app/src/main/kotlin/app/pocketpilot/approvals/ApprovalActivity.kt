@@ -1,5 +1,6 @@
 package app.pocketpilot.approvals
 
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
@@ -9,6 +10,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pocketpilot.R
 import app.pocketpilot.core.model.RiskTier
@@ -30,8 +34,41 @@ class ApprovalActivity : ComponentActivity() {
 
     @Inject lateinit var gate: BiometricGate
 
+    /** The approval on screen, or the one a tapped notification is for. */
+    private var onScreen by mutableStateOf<String?>(null)
+
+    /** The approval the owner tapped, still to show after one that had to come first. */
+    private var tapped: String? = null
+
+    /** Whether the card on screen could be answered, unlike a sign-in waiting for its code. */
+    private var answering = false
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        open(intent)
+    }
+
+    private fun open(intent: Intent) {
+        onScreen = intent.getStringExtra(EXTRA_ID) ?: return
+        tapped = onScreen
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(EXTRA_ID, onScreen)
+        outState.putString(KEY_TAPPED, tapped)
+        outState.putBoolean(KEY_ANSWERING, answering)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            open(intent)
+        } else {
+            onScreen = savedInstanceState.getString(EXTRA_ID)
+            tapped = savedInstanceState.getString(KEY_TAPPED)
+            answering = savedInstanceState.getBoolean(KEY_ANSWERING)
+        }
         enableEdgeToEdge()
         // An approval must not be captured by a screenshot, the recents preview or a screen recording.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -47,8 +84,25 @@ class ApprovalActivity : ComponentActivity() {
         }
         setContent {
             val items = center.items.collectAsStateWithLifecycle().value
-            val first = items.firstOrNull()
-            LaunchedEffect(first == null) { if (first == null) finish() }
+            val first = cardToShow(items, onScreen?.takeIf { id -> items.any { it.id == id } } ?: tapped)
+            LaunchedEffect(first, onScreen) {
+                when {
+                    first == null -> {
+                        finish()
+                    }
+
+                    // The one this opened for is answered. A sign-in waiting for its code has its notification, and must
+                    // not cover the browser.
+                    first.codeToEnter != null && answering && onScreen != first.id && tapped != first.id && center.canNotify() -> {
+                        finish()
+                    }
+
+                    else -> {
+                        onScreen = first.id
+                        answering = first.codeToEnter == null
+                    }
+                }
+            }
             PocketPilotTheme {
                 when (first) {
                     is ApprovalItem.Consent -> {
@@ -60,6 +114,11 @@ class ApprovalActivity : ComponentActivity() {
                                 }
                             },
                             onDeny = { center.answerConsent(first.id, null) },
+                            // Back to the browser; this opens again once the code is in.
+                            onCopyCode = {
+                                copyPairingCode(this, first.request.pairingCode)
+                                finish()
+                            },
                         )
                     }
 
@@ -126,9 +185,13 @@ class ApprovalActivity : ComponentActivity() {
         )
     }
 
-    private companion object {
-        const val DIM = 0.3f
-        const val BLUR_RADIUS = 48
+    companion object {
+        /** The approval to show first. */
+        const val EXTRA_ID = "id"
+        private const val KEY_TAPPED = "tapped"
+        private const val KEY_ANSWERING = "answering"
+        private const val DIM = 0.3f
+        private const val BLUR_RADIUS = 48
 
         /** What a client that names no scopes gets preselected: reading only. Acting on the phone is the owner's choice. */
         val DEFAULT_SCOPES = setOf("screen:read", "apps:read", "device:read")

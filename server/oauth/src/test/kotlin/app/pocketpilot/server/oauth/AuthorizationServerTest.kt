@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
 class AuthorizationServerTest {
     private var now = 1_000_000L
     private val store = InMemoryOAuthStore()
-    private val server = AuthorizationServer(store, Clock { now })
+    private var server = AuthorizationServer(store, Clock { now })
     private val redirect = "https://claude.ai/api/mcp/auth_callback"
     private val verifier = "a-code-verifier-that-is-long-enough-for-pkce-0123456789"
 
@@ -376,6 +376,38 @@ class AuthorizationServerTest {
     }
 
     @Test
+    fun `Gemini's six callbacks register together and name it`() {
+        val hosts = listOf("oauth-redirect", "oauth-redirect-sandbox", "oauth-redirect-test").map { "https://$it.googleusercontent.com" }
+        val six = hosts.flatMap { host -> listOf("r", "a").map { "$host/$it/user_bound_custom-mcp-52daa21ec0e98956d5f21956" } }
+        val gemini = server.register("Claude", six)
+        assertEquals("Gemini", gemini.verifiedApp)
+        val withServerName = "${hosts.first()}/r/user_bound_custom-mcp-52daa21ec0e98956d5f21956-phone_tail1_ts_net"
+        assertEquals("Gemini", server.register("x", listOf(withServerName)).verifiedApp)
+        assertNull(AuthorizationServer.verifiedApp(six + "https://claude.ai/api/mcp/auth_callback"))
+    }
+
+    @Test
+    fun `other projects on Google's sign-in relay are refused`() {
+        val relay = "https://oauth-redirect.googleusercontent.com"
+        val id = "user_bound_custom-mcp-52daa21ec0e98956d5f21956"
+        listOf(
+            "$relay/r/some-project",
+            "$relay/r/user_bound_custom-mcp-",
+            "$relay/r/$id/extra",
+            "$relay/r/x-$id",
+            "$relay/x/$id",
+            "$relay/r/$id?next=https://evil.example",
+            "$relay/r/$id#x",
+            "$relay/r/..%2F$id",
+            "$relay:8443/r/$id",
+            "https://user@oauth-redirect.googleusercontent.com/r/$id",
+            "http://oauth-redirect.googleusercontent.com/r/$id",
+            "https://oauth-redirect.googleusercontent.com.evil.example/r/$id",
+            "https://evil.googleusercontent.com/r/$id",
+        ).forEach { uri -> assertFailsWith<OAuthException>(uri) { server.register("Gemini", listOf(uri)) } }
+    }
+
+    @Test
     fun `the phone cannot approve before the browser sends the code shown on it`() {
         val client = server.register("Claude", listOf(redirect))
         val id = beginFor(client.id)
@@ -445,6 +477,90 @@ class AuthorizationServerTest {
     }
 
     @Test
+    fun `approving the same client again replaces what it was allowed before`() {
+        val client = server.register("Claude", listOf(redirect))
+        val wide =
+            exchange(client.id, authorize(client.id, setOf(Scope.SCREEN_READ, Scope.UI_INTERACT), "https://phone.example.ts.net/mcp"))
+        // Another address does not keep the old grant: the client chooses what it names.
+        val narrow = exchange(client.id, authorize(client.id, setOf(Scope.SCREEN_READ), "https://other.example/mcp"))
+        assertNull(server.authenticate(wide.accessToken))
+        assertFailsWith<OAuthException> {
+            server.token(mapOf("grant_type" to "refresh_token", "refresh_token" to wide.refreshToken))
+        }
+        assertEquals(setOf(Scope.SCREEN_READ), assertNotNull(server.authenticate(narrow.accessToken)).scopes)
+        assertEquals(
+            setOf(Scope.SCREEN_READ),
+            server.clients.value
+                .single()
+                .scopes,
+        )
+        assertNull(AuthorizationServer(store, Clock { now }).authenticate(wide.accessToken))
+    }
+
+    @Test
+    fun `a new approval ends the earlier access even when it cannot be saved`() {
+        val flaky = FlakyStore()
+        server = AuthorizationServer(flaky, Clock { now })
+        val client = server.register("Claude", listOf(redirect))
+        val wide = exchange(client.id, authorize(client.id, setOf(Scope.SCREEN_READ, Scope.UI_INTERACT)))
+        val id = beginFor(client.id)
+        pairWithPhoneCode(id)
+        flaky.full = true
+        assertFailsWith<IllegalStateException> { server.approve(id, setOf(Scope.SCREEN_READ)) }
+        assertNull(server.authenticate(wide.accessToken))
+        assertNull(AuthorizationServer(flaky, Clock { now }).authenticate(wide.accessToken))
+        // With room again the same request can be approved.
+        flaky.full = false
+        server.approve(id, setOf(Scope.SCREEN_READ))
+        assertIs<AuthorizationStatus.Redirect>(server.authorizationStatus(id))
+    }
+
+    @Test
+    fun `earlier grants saved next to a newer one are dropped on start`() {
+        val twice = OAuthClient("ppc_twice", "Unverified: Claude", listOf(redirect), now)
+        val once = OAuthClient("ppc_once", "Unverified: Grok", listOf(redirect), now)
+        val saved =
+            OAuthState(
+                clients = listOf(twice, once),
+                grants =
+                    listOf(
+                        Grant("g_wide", twice.id, setOf("screen:read", "ui:interact"), now),
+                        Grant("g_once", once.id, setOf("screen:read"), now),
+                        Grant("g_narrow", twice.id, setOf("screen:read"), now),
+                    ),
+                tokens =
+                    listOf(
+                        TokenRecord("h_wide", "g_wide", TokenKind.REFRESH, now + 1000),
+                        TokenRecord("h_narrow", "g_narrow", TokenKind.REFRESH, now + 1000),
+                    ),
+            )
+        val store = InMemoryOAuthStore(saved)
+        AuthorizationServer(store, Clock { now })
+        assertEquals(listOf("g_once", "g_narrow"), store.load().grants.map(Grant::id))
+        assertEquals(listOf("h_narrow"), store.load().tokens.map(TokenRecord::hash))
+        assertEquals(saved.clients, store.load().clients)
+    }
+
+    @Test
+    fun `a code from before a new approval is refused`() {
+        val client = server.register("Claude", listOf(redirect))
+        val old = authorize(client.id, setOf(Scope.SCREEN_READ, Scope.UI_INTERACT))
+        val new = authorize(client.id)
+        assertEquals("invalid_grant", assertFailsWith<OAuthException> { exchange(client.id, old) }.code)
+        assertNotNull(server.authenticate(exchange(client.id, new).accessToken))
+    }
+
+    @Test
+    fun `an approval leaves other clients and a declined sign-in leaves the grant`() {
+        val claude = server.register("Claude", listOf(redirect))
+        val tokens = exchange(claude.id, authorize(claude.id))
+        val other = server.register("ChatGPT", listOf(redirect))
+        authorize(other.id)
+        server.deny(beginFor(claude.id))
+        assertNotNull(server.authenticate(tokens.accessToken))
+    }
+
+    @Test
     fun `a grant from before resources were kept is replaced too`() {
         val old = server.register("Claude", listOf(redirect))
         authorize(old.id)
@@ -488,23 +604,12 @@ class AuthorizationServerTest {
 
     @Test
     fun `a failed save leaves the state as it was`() {
-        var failing = false
-        val flaky =
-            object : OAuthStore {
-                val inner = InMemoryOAuthStore()
-
-                override fun load() = inner.load()
-
-                override fun save(state: OAuthState) {
-                    if (failing) error("disk full")
-                    inner.save(state)
-                }
-            }
+        val flaky = FlakyStore()
         val server = AuthorizationServer(flaky, Clock { now })
         val kept = server.register("Claude", listOf(redirect))
-        failing = true
+        flaky.full = true
         assertFailsWith<IllegalStateException> { server.register("Claude", listOf(redirect)) }
-        failing = false
+        flaky.full = false
         // The client whose save failed is not kept in memory either, so the next save does not write it.
         server.register("Claude", listOf(redirect))
         assertEquals(2, flaky.load().clients.size)
@@ -571,19 +676,8 @@ class AuthorizationServerTest {
     }
 
     @Test
-    fun `a revocation takes effect in memory even when its save fails`() {
-        var failing = false
-        val flaky =
-            object : OAuthStore {
-                val inner = InMemoryOAuthStore()
-
-                override fun load() = inner.load()
-
-                override fun save(state: OAuthState) {
-                    if (failing) error("disk full")
-                    inner.save(state)
-                }
-            }
+    fun `a revocation holds, also after a restart, when it cannot be saved`() {
+        val flaky = FlakyStore()
         val server = AuthorizationServer(flaky, Clock { now })
 
         // Different names, so approving one does not replace the others as an earlier copy of the same connection.
@@ -623,15 +717,101 @@ class AuthorizationServerTest {
         val byToken = signIn("one")
         val byClient = signIn("two")
         val byAll = signIn("three")
-        failing = true
-        assertFailsWith<IllegalStateException> { server.revokeToken(byToken.refreshToken) }
+        flaky.full = true
+        server.revokeToken(byToken.refreshToken)
         assertNull(server.authenticate(byToken.accessToken))
         val clientId = assertNotNull(server.authenticate(byClient.accessToken)).clientId
-        assertFailsWith<IllegalStateException> { server.revokeClient(clientId) }
+        server.revokeClient(clientId)
         assertNull(server.authenticate(byClient.accessToken))
         assertNotNull(server.authenticate(byAll.accessToken))
-        assertFailsWith<IllegalStateException> { server.revokeAll() }
+        // Nothing of it comes back after a restart, and the next save that works writes what is left.
+        assertTrue(AuthorizationServer(flaky, Clock { now }).clients.value.isEmpty())
+        flaky.full = false
+        server.register("four", listOf(redirect))
+        assertNotNull(AuthorizationServer(flaky, Clock { now }).authenticate(byAll.accessToken))
+        flaky.full = true
+        server.revokeAll()
         assertNull(server.authenticate(byAll.accessToken))
         assertTrue(server.clients.value.isEmpty())
+        assertTrue(AuthorizationServer(flaky, Clock { now }).clients.value.isEmpty())
+    }
+
+    @Test
+    fun `a new app's approval that cannot be saved leaves the other apps signed in after a restart`() {
+        val flaky = FlakyStore()
+        server = AuthorizationServer(flaky, Clock { now })
+        val claude = server.register("Claude", listOf(redirect))
+        val tokens = exchange(claude.id, authorize(claude.id))
+        val id = beginFor(server.register("Other", listOf(redirect)).id)
+        pairWithPhoneCode(id)
+        flaky.full = true
+        assertFailsWith<IllegalStateException> { server.approve(id, setOf(Scope.SCREEN_READ)) }
+        assertNotNull(AuthorizationServer(flaky, Clock { now }).authenticate(tokens.accessToken))
+    }
+
+    @Test
+    fun `the kill switch clears a saved state that could not be read at the start`() {
+        val client = server.register("Claude", listOf(redirect))
+        val tokens = exchange(client.id, authorize(client.id))
+        val unreadable =
+            object : OAuthStore by store {
+                override fun load() = OAuthState()
+            }
+        AuthorizationServer(unreadable, Clock { now }).revokeAll()
+        assertNull(AuthorizationServer(store, Clock { now }).authenticate(tokens.accessToken))
+    }
+
+    @Test
+    fun `a revocation that can be neither saved nor deleted ends access and says so`() {
+        val flaky = FlakyStore()
+        server = AuthorizationServer(flaky, Clock { now })
+        val client = server.register("Claude", listOf(redirect))
+        val tokens = exchange(client.id, authorize(client.id))
+        flaky.full = true
+        flaky.locked = true
+        assertFailsWith<IllegalStateException> { server.revokeAll() }
+        assertNull(server.authenticate(tokens.accessToken))
+        // Trying again says so again while it still fails, and then removes what was saved.
+        assertFailsWith<IllegalStateException> { server.revokeAll() }
+        flaky.locked = false
+        server.revokeAll()
+        assertNull(AuthorizationServer(flaky, Clock { now }).authenticate(tokens.accessToken))
+    }
+
+    @Test
+    fun `when deleting makes room, the other apps stay signed in after a restart`() {
+        val flaky = FlakyStore()
+        server = AuthorizationServer(flaky, Clock { now })
+        val kept = server.register("Claude", listOf(redirect))
+        val keptTokens = exchange(kept.id, authorize(kept.id))
+        val removed = server.register("Other", listOf(redirect))
+        val removedTokens = exchange(removed.id, authorize(removed.id))
+        flaky.full = true
+        flaky.clearMakesRoom = true
+        server.revokeClient(removed.id)
+        val restarted = AuthorizationServer(flaky, Clock { now })
+        assertNotNull(restarted.authenticate(keptTokens.accessToken))
+        assertNull(restarted.authenticate(removedTokens.accessToken))
+    }
+
+    /** A store whose saves fail while [full], and whose deletes fail while [locked]. */
+    private class FlakyStore : OAuthStore {
+        var full = false
+        var locked = false
+        var clearMakesRoom = false
+        private val inner = InMemoryOAuthStore()
+
+        override fun load() = inner.load()
+
+        override fun save(state: OAuthState) {
+            if (full) error("disk full")
+            inner.save(state)
+        }
+
+        override fun clear() {
+            if (locked) error("locked")
+            inner.clear()
+            if (clearMakesRoom) full = false
+        }
     }
 }

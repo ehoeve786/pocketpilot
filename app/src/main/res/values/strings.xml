@@ -78,7 +78,7 @@
     <string name="shell_title">Shell commands</string>
     <string name="shell_explainer">Lets AI apps and Agent mode run any shell command through Shizuku, and commands in Termux. You see each command in full and approve it before it runs.</string>
     <string name="shell_remote_title">Also for remote clients</string>
-    <string name="shell_remote_explainer">Lets clients that sign in remotely, such as Claude or Grok, use shell and Termux commands too. Each new command still asks you on this phone first. Off takes it away at once.</string>
+    <string name="shell_remote_explainer">Lets clients that sign in remotely, such as Claude, Grok or Gemini, use shell and Termux commands too. Each new command still asks you on this phone first. Off takes it away at once.</string>
     <string name="shell_warning">Shell is on. A shell command can change or delete anything Shizuku can reach, so read each one before you allow it.</string>
     <string name="backend_accessibility">Accessibility</string>
     <string name="backend_shizuku">Shizuku</string>
@@ -88,7 +88,7 @@
     <string name="crash_copy">Copy details</string>
     <string name="crash_dismiss">Dismiss</string>
     <string name="remote_title">Remote access</string>
-    <string name="remote_off">Off. Turn on Tailscale to reach this phone from your other devices, or from cloud AI apps such as Claude and Grok.</string>
+    <string name="remote_off">Off. Turn on Tailscale to reach this phone from your other devices, or from cloud AI apps such as Claude, Grok and Gemini.</string>
     <string name="remote_turn_on">Turn on Tailscale</string>
     <string name="remote_turn_off">Turn off</string>
     <string name="remote_connecting">Connecting to Tailscale…</string>
@@ -100,7 +100,7 @@
     <string name="remote_error">Tailscale problem: %1$s</string>
     <string name="remote_connected">On your tailnet as %1$s</string>
     <string name="remote_public">Public access (Funnel)</string>
-    <string name="remote_public_explainer">Lets cloud apps such as Claude and Grok reach this phone. Each app still needs your approval here.</string>
+    <string name="remote_public_explainer">Lets cloud apps such as Claude, Grok and Gemini reach this phone. Each app still needs your approval here.</string>
     <string name="remote_public_auto_off_label">Turn off after this long without requests</string>
     <string name="remote_public_auto_off_hours">%1$d h</string>
     <string name="remote_public_auto_off_never">Never</string>
@@ -109,12 +109,20 @@
     <string name="remote_public_starting">Opening Funnel…</string>
     <string name="remote_public_url">Connector URL</string>
     <string name="remote_copy_url">Copy URL</string>
-    <string name="remote_claude_steps">In Claude, open Settings, then Connectors, add a custom connector with this URL, and tap Connect. In Grok, open grok.com/connectors, choose New Connector, then Custom, and paste this URL. Approve the request when this phone asks.</string>
+    <string name="remote_claude_steps">In Claude, open Settings, then Connectors, add a custom connector with this URL, and tap Connect. In Grok, open grok.com/connectors, choose New Connector, then Custom, and paste this URL. In Gemini, on gemini.google.com, open Settings, then Connected Apps, add a custom app and paste this URL. Approve the request when this phone asks.</string>
     <string name="approvals_channel">Approvals</string>
     <string name="prompts_channel">Rule questions</string>
     <string name="prompts_text">A rule is waiting for your answer</string>
+    <string name="approvals_not_saved">Not approved: PocketPilot could not save it. Free up storage, then try again.</string>
+    <string name="access_end_not_saved">Access ended, but PocketPilot could not save that. It may come back after a restart: free up storage, then use Disconnect everything again.</string>
     <string name="approvals_title">PocketPilot needs your approval</string>
     <string name="approvals_consent_text">%1$s wants to connect to this phone</string>
+    <string name="approvals_quiet_channel">More sign-in requests</string>
+    <string name="approvals_code_text">From %1$s. Tap to see the code for the browser.</string>
+    <string name="approvals_copy_code">Copy code</string>
+    <string name="approvals_code_label">PocketPilot code</string>
+    <string name="approvals_code_not_copied">Not copied: an app is using the phone. Tap the notification to see the code, or try again in a moment.</string>
+    <string name="approvals_code_copied">Code copied</string>
     <string name="approvals_confirm_text">%1$s wants to run %2$s</string>
     <string name="agent_channel">Agent runs</string>
     <string name="agent_notification_title">Agent: %1$s</string>
@@ -165,7 +173,7 @@
     <string name="setup_listener_reason">Lets AI apps read your notifications and reply or press their buttons. Notifications from banking and authenticator apps are never shared.</string>
     <string name="setup_listener_action">Allow notification access</string>
     <string name="setup_remote_title">Reach the phone from anywhere</string>
-    <string name="setup_remote_reason">Apps on this phone can connect right away. For cloud apps such as Claude or Grok, or a computer, turn on Tailscale or your own WireGuard network under Settings.</string>
+    <string name="setup_remote_reason">Apps on this phone can connect right away. For cloud apps such as Claude, Grok or Gemini, or a computer, turn on Tailscale or your own WireGuard network under Settings.</string>
     <string name="setup_remote_action">Open remote access</string>
     <string name="setup_client_title">Connect your AI</string>
     <string name="setup_client_reason">Add PocketPilot to Claude Code with the copied command, add the remote address as a connector in the Claude app, or set up a model under the AI tab for apps without MCP, such as DeepSeek, Qwen or a local model.</string>
