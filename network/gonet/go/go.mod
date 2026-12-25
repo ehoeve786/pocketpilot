@@ -8,7 +8,7 @@ require (
 	golang.org/x/mobile v0.0.0-20260908204917-8b95e45f8d3e
 	golang.org/x/net v0.65.0
 	gvisor.dev/gvisor v0.0.0-20261117040555-0303b2605d5e
-	tailscale.com v1.106.7
+	tailscale.com v1.106.8
 )
 
 require (
