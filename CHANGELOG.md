@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Remote access: approving a connected app again now replaces what it was allowed before. Until now its earlier permissions kept working next to the new ones, so approving fewer took nothing away. Extra earlier permissions already saved are removed when the app starts.
 - Remote access: Google Gemini can connect as a custom app. Its sign-in callbacks on Google's OAuth relay are allowed, only with a Gemini custom app's id (`user_bound_custom-mcp-…`), and it shows as "Gemini".
 - Notifications: "PocketPilot server is on" could keep saying "Stopped" while the server ran, and "Automations are on" could lose its number of rules. Android can show a service's first notification after a newer one, so the first one now has the right text (or "Starting…").
 - Accessibility re-add: a history old value of 100 characters now counts as cut, because Samsung cuts at exactly 100 with no "...". Before this, a cut inside PocketPilot's entry was read as a whole value that did not name it. Device-tested on 686: after a force-stop the service was back in 4 s, without opening the app.
