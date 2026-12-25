@@ -8,6 +8,7 @@ import android.widget.Toast
 import app.pocketpilot.R
 import app.pocketpilot.control.ControlOverlay
 import app.pocketpilot.designsystem.copySensitive
+import app.pocketpilot.server.oauth.AuthorizationServer
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -19,19 +20,24 @@ import javax.inject.Inject
 class CopyCodeReceiver : BroadcastReceiver() {
     @Inject lateinit var control: ControlOverlay
 
+    @Inject lateinit var oauth: AuthorizationServer
+
     override fun onReceive(
         context: Context,
         intent: Intent,
     ) {
         if (control.actedRecently) {
             Toast.makeText(context, R.string.approvals_code_not_copied, Toast.LENGTH_LONG).show()
-        } else {
-            copyPairingCode(context, intent.getStringExtra(EXTRA_CODE) ?: return)
+            return
         }
+        val id = intent.getStringExtra(EXTRA_ID)
+        val request = oauth.pending.value.firstOrNull { it.id == id && !it.paired } ?: return
+        copyPairingCode(context, request.pairingCode)
     }
 
     companion object {
-        const val EXTRA_CODE = "code"
+        /** The sign-in whose code to copy. */
+        const val EXTRA_ID = "id"
     }
 }
 

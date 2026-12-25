@@ -37,6 +37,9 @@ class ApprovalActivity : ComponentActivity() {
     /** The approval on screen, or the one a tapped notification is for. */
     private var onScreen by mutableStateOf<String?>(null)
 
+    /** The approval the owner tapped, still to show after one that had to come first. */
+    private var tapped: String? = null
+
     /** Whether the card on screen could be answered, unlike a sign-in waiting for its code. */
     private var answering = false
 
@@ -47,11 +50,13 @@ class ApprovalActivity : ComponentActivity() {
 
     private fun open(intent: Intent) {
         onScreen = intent.getStringExtra(EXTRA_ID) ?: return
+        tapped = onScreen
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(EXTRA_ID, onScreen)
+        outState.putString(KEY_TAPPED, tapped)
         outState.putBoolean(KEY_ANSWERING, answering)
     }
 
@@ -61,6 +66,7 @@ class ApprovalActivity : ComponentActivity() {
             open(intent)
         } else {
             onScreen = savedInstanceState.getString(EXTRA_ID)
+            tapped = savedInstanceState.getString(KEY_TAPPED)
             answering = savedInstanceState.getBoolean(KEY_ANSWERING)
         }
         enableEdgeToEdge()
@@ -78,7 +84,7 @@ class ApprovalActivity : ComponentActivity() {
         }
         setContent {
             val items = center.items.collectAsStateWithLifecycle().value
-            val first = cardToShow(items, onScreen)
+            val first = cardToShow(items, onScreen?.takeIf { id -> items.any { it.id == id } } ?: tapped)
             LaunchedEffect(first, onScreen) {
                 when {
                     first == null -> {
@@ -87,7 +93,7 @@ class ApprovalActivity : ComponentActivity() {
 
                     // The one this opened for is answered. A sign-in waiting for its code has its notification, and must
                     // not cover the browser.
-                    first.codeToEnter != null && answering && onScreen != first.id && center.canNotify() -> {
+                    first.codeToEnter != null && answering && onScreen != first.id && tapped != first.id && center.canNotify() -> {
                         finish()
                     }
 
@@ -182,6 +188,7 @@ class ApprovalActivity : ComponentActivity() {
     companion object {
         /** The approval to show first. */
         const val EXTRA_ID = "id"
+        private const val KEY_TAPPED = "tapped"
         private const val KEY_ANSWERING = "answering"
         private const val DIM = 0.3f
         private const val BLUR_RADIUS = 48
